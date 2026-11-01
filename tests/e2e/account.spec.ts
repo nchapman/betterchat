@@ -3858,3 +3858,143 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
     );
   }
 });
+
+test('reads a public URL only with explicit consent and preserves frozen extraction evidence', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const login = async () => {
+    const setup = account.getByLabel('One-time setup token');
+    await expect(
+      setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+    ).toBeVisible();
+    if (await setup.isVisible()) {
+      await setup.fill(setupToken);
+      await account.getByLabel('Display name').fill('Browser Owner');
+    }
+    await account.getByLabel('Username').fill('browser_owner');
+    await account.getByLabel('Password').fill(password);
+    await account
+      .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+      .click();
+    await expect(
+      account.getByRole('button', { name: 'Connections', exact: true }),
+    ).toBeEnabled();
+  };
+  await login();
+  const created = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/chat/conversations') &&
+      r.request().method() === 'POST',
+  );
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await created;
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  const composer = account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true });
+  const prompt = `Read selected URL evidence ${crypto.randomUUID()}`;
+  await composer.fill(prompt);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const open = account.getByRole('button', {
+    name: 'Web search and sources',
+    exact: true,
+  });
+  await open.click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Web search and sources',
+    exact: true,
+  });
+  const active = dialog.getByRole('region', { name: 'Active web context' });
+  await dialog
+    .getByLabel('Public URL', { exact: true })
+    .fill('http://127.0.0.1/');
+  const rejected = page.waitForResponse(
+    (r) => r.url().endsWith('/chat/web/extract') && r.status() === 400,
+  );
+  await dialog.getByRole('button', { name: 'Read URL', exact: true }).click();
+  await rejected;
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await dialog
+    .getByLabel('Public URL', { exact: true })
+    .fill('https://example.com/');
+  await dialog.getByRole('button', { name: 'Read URL', exact: true }).click();
+  await expect(
+    dialog.getByRole('region', { name: 'URL reading preview' }),
+  ).toContainText('URL reading fixture budget 91 code URL_ORCHID');
+  await expect(dialog).toContainText(
+    'No web sources are included in future requests.',
+  );
+  const use = dialog.getByRole('button', {
+    name: 'Use selected sources',
+    exact: true,
+  });
+  await expect(use).toBeDisabled();
+  await dialog
+    .getByRole('checkbox', {
+      name: 'Store selected excerpts and send them to this chat’s model',
+      exact: true,
+    })
+    .check();
+  await use.click();
+  await expect(active).toContainText('URL reading fixture');
+  await dialog.getByRole('button', { name: 'Close web search' }).click();
+  await expect(composer).toHaveValue(prompt);
+  await page.reload();
+  await login();
+  await expect(composer).toHaveValue(prompt);
+  await open.click();
+  await expect(active).toContainText('URL reading fixture');
+  await expect(active).toContainText('Requested URL: https://example.com/');
+  await dialog.getByRole('button', { name: 'Close web search' }).click();
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  const calls = (await (
+    await request.get('http://127.0.0.1:4175/requests')
+  ).json()) as { prompt: string; messages: unknown[] }[];
+  expect(
+    JSON.stringify(calls.find((call) => call.prompt === prompt)?.messages),
+  ).toContain('URL reading fixture budget 91 code URL_ORCHID');
+  await open.click();
+  await dialog
+    .getByRole('button', { name: 'Remove web context', exact: true })
+    .click();
+  await expect(dialog).toContainText(
+    'No web sources are included in future requests.',
+  );
+  await dialog.getByRole('button', { name: 'Close web search' }).click();
+  await composer.fill('Keep this draft while inspecting frozen URL evidence');
+  await account
+    .getByRole('button', { name: /^Sources / })
+    .filter({ visible: true })
+    .last()
+    .click();
+  const sources = page.getByRole('dialog', {
+    name: 'Answer sources',
+    exact: true,
+  });
+  await expect(sources).toContainText('URL extraction excerpts (Parallel)');
+  await expect(sources).toContainText('Requested URL: https://example.com/');
+  await expect(sources).toContainText(
+    'Checked URL chain: https://example.com/',
+  );
+  await expect(sources).toContainText('URL_ORCHID');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await sources.getByRole('button', { name: 'Close answer sources' }).click();
+  await expect(composer).toHaveValue(
+    'Keep this draft while inspecting frozen URL evidence',
+  );
+});

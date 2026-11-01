@@ -30,6 +30,7 @@ import {
 
 import {
   webContextSchema,
+  webExtractInputSchema,
   webCapabilitiesSchema,
   type SearchProvider,
 } from '../../shared/web-search';
@@ -368,6 +369,31 @@ function createClient(
         throw new ChatApiError(
           0,
           'Unexpected search response. No sources were attached.',
+        );
+      return result.data;
+    },
+    async webExtract(url: string, signal: AbortSignal) {
+      const input = webExtractInputSchema.safeParse({ url });
+      if (!input.success)
+        throw new ChatApiError(
+          400,
+          'Enter an absolute HTTP(S) URL without credentials (maximum 2,000 characters).',
+        );
+      const response = await request(
+        '/extract',
+        { method: 'POST', body: JSON.stringify(input.data) },
+        signal,
+        false,
+        'web',
+        45_000,
+      );
+      const result = webContextSchema.safeParse(
+        await response.json().catch(() => undefined),
+      );
+      if (!result.success)
+        throw new ChatApiError(
+          0,
+          'Unexpected URL reading response. No sources were attached.',
         );
       return result.data;
     },

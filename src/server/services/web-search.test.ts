@@ -167,3 +167,237 @@ it('enforces per-account rate limits without affecting another account', async (
     ).sources,
   ).toEqual([]);
 });
+
+const extractionConfig = {
+  ...config,
+  extractionEgressConfirmed: true,
+  extractParallelUrl: 'http://fixture/parallel/extract',
+};
+const checker = async (url: string) => ({
+  requestedUrl: url,
+  finalUrl: 'https://example.com/',
+  checkedUrls: [url, 'https://example.com/'],
+});
+it('uses only the preflight final URL with the exact extraction signature and preserves scoped frozen provenance', async () => {
+  let now = Date.now();
+  const fixture = createWebSearchFixture();
+  const service = new WebSearchService(
+    extractionConfig,
+    async (url, init) => {
+      expect(String(url)).toBe(extractionConfig.extractParallelUrl);
+      expect(init?.redirect).toBe('error');
+      expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'x-api-key': 'fixture-search-key',
+      });
+      return fixture.app.request(String(url), init);
+    },
+    () => now,
+    checker,
+  );
+  const result = await service.extract(
+    'alice',
+    'https://example.com/start',
+    new AbortController().signal,
+  );
+  expect(result.extraction).toEqual({
+    requestedUrl: 'https://example.com/start',
+    checkedUrls: ['https://example.com/start', 'https://example.com/'],
+  });
+  expect(result.sources[0]!.excerpt).toContain('URL_ORCHID');
+  const selected = service.select('alice', result.id, [result.sources[0]!.id]);
+  result.extraction!.checkedUrls.length = 0;
+  expect(service.select('alice', result.id, [result.sources[0]!.id])).toEqual(
+    selected,
+  );
+  expect(() => service.select('bob', result.id, ['not-an-id'])).toThrow(
+    'unavailable',
+  );
+  now += 300001;
+  expect(() =>
+    service.select('alice', result.id, [result.sources[0]!.id]),
+  ).toThrow('expired');
+});
+it.each([
+  { ...config },
+  { ...extractionConfig, parallelKey: undefined },
+  { ...extractionConfig, retentionConfirmed: false },
+])(
+  'keeps extraction unavailable without all acknowledgements and Parallel',
+  async (settings) => {
+    const service = new WebSearchService(
+      settings,
+      async () => {
+        throw new Error('must not call');
+      },
+      Date.now,
+      checker,
+    );
+    expect(service.capabilities().urlReading).toBe(false);
+    await expect(
+      service.extract(
+        'alice',
+        'https://example.com/',
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ status: 503 });
+  },
+);
+it.each([
+  { results: [], errors: [] },
+  {
+    results: [{ url: 'https://evil.example/', excerpts: ['bad'] }],
+    errors: [],
+  },
+  { results: [{ url: 'https://example.com/', excerpts: [''] }], errors: [] },
+  {
+    results: [{ url: 'https://example.com/', excerpts: ['ok'] }],
+    errors: ['partial'],
+  },
+  {
+    results: Array.from({ length: 21 }, () => ({
+      url: 'https://example.com/',
+      excerpts: ['ok'],
+    })),
+    errors: [],
+  },
+])(
+  'rejects failed, empty, duplicate or unexpected extraction results',
+  async (body) => {
+    let calls = 0;
+    const service = new WebSearchService(
+      extractionConfig,
+      async () => {
+        calls++;
+        return Response.json({ extract_id: 'id', ...body });
+      },
+      Date.now,
+      checker,
+    );
+    await expect(
+      service.extract(
+        'alice',
+        'https://example.com/',
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ status: 502 });
+    expect(calls).toBe(1);
+  },
+);
+it('shares rate limits between URL reading and search', async () => {
+  const fixture = createWebSearchFixture();
+  const service = new WebSearchService(
+    extractionConfig,
+    async (url, init) => fixture.app.request(String(url), init),
+    Date.now,
+    checker,
+  );
+  for (let i = 0; i < 20; i++)
+    await service.extract(
+      'alice',
+      'https://example.com/',
+      new AbortController().signal,
+    );
+  await expect(
+    service.search('alice', 'brave', 'query', new AbortController().signal),
+  ).rejects.toMatchObject({ status: 429 });
+});
+
+it.each([401, 403, 429, 503, 'invalid', 'oversized'] as const)(
+  'does not fall back after extraction response %s',
+  async (kind) => {
+    let calls = 0;
+    const service = new WebSearchService(
+      extractionConfig,
+      async () => {
+        calls++;
+        if (typeof kind === 'number')
+          return new Response('secret provider error', { status: kind });
+        return new Response(
+          kind === 'oversized' ? 'x'.repeat(256001) : 'not json',
+        );
+      },
+      Date.now,
+      checker,
+    );
+    await expect(
+      service.extract(
+        'alice',
+        'https://example.com/',
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ status: kind === 429 ? 429 : 502 });
+    expect(calls).toBe(1);
+  },
+);
+it('bounds extraction excerpts and labels dropped text', async () => {
+  const service = new WebSearchService(
+    extractionConfig,
+    async () =>
+      Response.json({
+        extract_id: 'id',
+        results: [
+          {
+            url: 'https://example.com/',
+            title: 't'.repeat(301),
+            excerpts: ['x'.repeat(2000)],
+          },
+        ],
+        errors: [],
+      }),
+    Date.now,
+    checker,
+  );
+  const result = await service.extract(
+    'alice',
+    'https://example.com/',
+    new AbortController().signal,
+  );
+  expect(result.limited).toBe(true);
+  expect(result.sources[0]!.excerpt).toHaveLength(1800);
+  expect(result.sources[0]!.title).toHaveLength(300);
+  expect(result.sources[0]!.truncated).toBe(true);
+});
+it('holds shared concurrency during preflight and rechecks cancellation before contacting the provider', async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  const service = new WebSearchService(
+    extractionConfig,
+    async () => {
+      calls++;
+      return Response.json({ results: [] });
+    },
+    Date.now,
+    async (url) => {
+      entered();
+      await waiting;
+      return checker(url);
+    },
+  );
+  const abort = new AbortController();
+  const pending = service.extract(
+    'alice',
+    'https://example.com/',
+    abort.signal,
+  );
+  await started;
+  await expect(
+    service.search('alice', 'brave', 'test', new AbortController().signal),
+  ).rejects.toMatchObject({ status: 429 });
+  abort.abort();
+  release();
+  await expect(pending).rejects.toMatchObject({ status: 504 });
+  expect(calls).toBe(0);
+  await service
+    .search('alice', 'brave', 'test', new AbortController().signal)
+    .catch(() => {});
+  expect(calls).toBe(1);
+});

@@ -115,3 +115,23 @@ it('resolves frozen image metadata without a fetchable URL or original file', ()
   expect(source?.provenance).toContain('Original bytes: 1234');
   expect(resolveAnswerSource('#source-image-2', sources)).toBeUndefined();
 });
+
+it('preserves frozen extraction type and checked URL provenance without changing old search labels', () => {
+  const extraction = {
+    requestedUrl: 'https://example.com/start',
+    checkedUrls: ['https://example.com/start', 'https://example.com/end'],
+  };
+  const sources = answerSources({
+    ...evidence,
+    webSources: { ...evidence.webSources!, extraction },
+  });
+  const web = sources.find((source) => source.kind === 'web')!;
+  expect(web.provenance).toContain('URL extraction excerpts (Parallel)');
+  expect(web.provenance).toContain(`Requested URL: ${extraction.requestedUrl}`);
+  expect(web.provenance).toContain(
+    `Checked URL chain: ${extraction.checkedUrls.join(' → ')}`,
+  );
+  expect(
+    answerSources(evidence).find((source) => source.kind === 'web')!.provenance,
+  ).not.toContain('URL extraction excerpts (Parallel)');
+});

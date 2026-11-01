@@ -62,6 +62,14 @@ export function answerSources(
       excerpt: source.excerpt,
       url: source.url,
       provenance: [
+        ...(web.extraction
+          ? [
+              'URL extraction excerpts (Parallel)',
+              `Requested URL: ${web.extraction.requestedUrl}`,
+              `Checked URL chain: ${web.extraction.checkedUrls.join(' → ')}`,
+              'Provider-processed untrusted text. Parallel independently resolves and follows redirects and may cache results; checks do not pin its fetch or guarantee fresh contents.',
+            ]
+          : []),
         `Provider: ${web.provider}`,
         `Query: ${web.query}`,
         `Retrieved: ${web.searchedAt}`,

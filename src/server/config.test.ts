@@ -64,3 +64,25 @@ describe('server configuration', () => {
     expect(() => readConfig({ ALLOWED_ORIGINS })).toThrow('ALLOWED_ORIGINS');
   });
 });
+
+it('requires a separate explicit extraction egress acknowledgement and validates its endpoint', () => {
+  expect(
+    readConfig({ PARALLEL_API_KEY: 'key', SEARCH_RETENTION_CONFIRMED: 'true' })
+      .webSearch.extractionEgressConfirmed,
+  ).toBe(false);
+  expect(
+    readConfig({
+      EXTRACTION_EGRESS_CONFIRMED: 'true',
+      EXTRACT_PARALLEL_URL: 'http://gateway/extract',
+    }).webSearch,
+  ).toMatchObject({
+    extractionEgressConfirmed: true,
+    extractParallelUrl: 'http://gateway/extract',
+  });
+  expect(() => readConfig({ EXTRACTION_EGRESS_CONFIRMED: 'yes' })).toThrow(
+    'EXTRACTION_EGRESS_CONFIRMED',
+  );
+  expect(() => readConfig({ EXTRACT_PARALLEL_URL: 'file:///secret' })).toThrow(
+    'EXTRACT_PARALLEL_URL',
+  );
+});

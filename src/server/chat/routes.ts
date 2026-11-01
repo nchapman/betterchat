@@ -57,6 +57,7 @@ import {
 } from '../services/web-search.js';
 import {
   webSearchInputSchema,
+  webExtractInputSchema,
   webSelectionSchema,
 } from '../../shared/web-search.js';
 
@@ -268,6 +269,34 @@ export function chatRoutes(
       context.get('userId'),
       input.data.provider,
       input.data.query,
+      context.req.raw.signal,
+    );
+    if (!accounts.authenticate(context.get('sessionToken')))
+      return context.json(
+        { error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } },
+        401,
+      );
+    return context.json(result);
+  });
+  app.post('/web/extract', async (context) => {
+    const input = webExtractInputSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_URL',
+            message: 'Enter an absolute HTTP(S) URL without credentials.',
+          },
+        },
+        400,
+      );
+    if (!webSearch)
+      throw new WebSearchError(503, 'URL reading is not configured.');
+    const result = await webSearch.extract(
+      context.get('userId'),
+      input.data.url,
       context.req.raw.signal,
     );
     if (!accounts.authenticate(context.get('sessionToken')))

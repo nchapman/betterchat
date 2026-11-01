@@ -11,9 +11,22 @@ export function WebSources({ value }: { value: WebContext }) {
         {value.query} · {value.searchedAt}
       </p>
       <p>
-        Search excerpts, not full-page reads.{' '}
+        {value.extraction
+          ? 'URL extraction excerpts (Parallel)'
+          : 'Search excerpts, not full-page reads.'}{' '}
         {value.limited ? 'Some results were omitted or shortened.' : ''}
       </p>
+      {value.extraction && (
+        <div>
+          <p>Requested URL: {value.extraction.requestedUrl}</p>
+          <p>Checked URL chain: {value.extraction.checkedUrls.join(' → ')}</p>
+          <p>
+            Provider-processed contents are untrusted text. Parallel
+            independently resolves and follows redirects and may cache results;
+            these checks do not pin its fetch or guarantee fresh contents.
+          </p>
+        </div>
+      )}
       {value.sources.map((source, index) => (
         <details key={source.id}>
           <summary>
@@ -51,11 +64,14 @@ export function WebSearch({
     useState<Awaited<ReturnType<Client['webCapabilities']>>>();
   const [state, setState] = useState<Conversation>();
   const [provider, setProvider] = useState<SearchProvider>('parallel'),
-    [query, setQuery] = useState('');
+    [query, setQuery] = useState(''),
+    [url, setUrl] = useState('');
   const [result, setResult] = useState<WebContext>(),
     [selected, setSelected] = useState<string[]>([]),
     [approved, setApproved] = useState(false);
-  const [busy, setBusy] = useState<'load' | 'search' | 'save' | null>(null),
+  const [busy, setBusy] = useState<
+      'load' | 'search' | 'extract' | 'save' | null
+    >(null),
     [error, setError] = useState('');
   useEffect(() => () => request.current?.abort(), []);
   function start() {
@@ -88,24 +104,28 @@ export function WebSearch({
       if (request.current?.signal === signal) setBusy(null);
     }
   }
-  async function search() {
+  async function search(extract = false) {
+    const label = extract ? 'URL reading' : 'Search';
     const signal = start();
-    setBusy('search');
+    setBusy(extract ? 'extract' : 'search');
     setResult(undefined);
     setSelected([]);
     setApproved(false);
     try {
-      const found = await client.webSearch(provider, query, signal);
+      const found = extract
+        ? await client.webExtract(url, signal)
+        : await client.webSearch(provider, query, signal);
       if (signal.aborted) return;
       setResult(found);
       setSelected(found.sources.map((source) => source.id));
     } catch (cause) {
+      if (request.current?.signal !== signal) return;
       setError(
         signal.aborted
-          ? 'Search cancelled. The provider may have completed the request; no sources were attached.'
+          ? `${label} cancelled. The provider may have completed the request; no sources were attached.`
           : cause instanceof Error
-            ? cause.message
-            : 'Search failed. No sources were attached.',
+            ? `${label} failed. ${cause.message}`
+            : `${label} failed. No sources were attached.`,
       );
     } finally {
       if (request.current?.signal === signal) setBusy(null);
@@ -179,8 +199,7 @@ export function WebSearch({
         <p>
           Search runs only when you click Search web. Only your query goes to
           the selected service; no automatic search or provider fallback.
-          Parallel is recommended. Arbitrary URL reading is not implemented;
-          Brave search does not provide it.
+          Parallel is recommended. Brave search does not read arbitrary URLs.
         </p>
         <p>
           Attaching results stores them with this chat and shares them with its
@@ -238,28 +257,72 @@ export function WebSearch({
             </button>
           </fieldset>
         </form>
-        {busy && (
-          <p role="status">
-            {busy === 'search'
-              ? 'Searching the selected service…'
-              : busy === 'save'
-                ? 'Saving source selection…'
-                : 'Loading sources…'}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void search(true);
+          }}
+        >
+          <fieldset disabled={!!busy || !capabilities?.urlReading}>
+            <legend>Read a URL</legend>
+            <p>
+              Clicking Read URL checks the target from this server and shares
+              the URL with Parallel, without browser cookies or account
+              credentials. Only public HTTP(S) URLs on standard ports are
+              supported, not JavaScript or authenticated pages. Do not submit
+              signed or private URLs.
+            </p>
+            <p>
+              Parallel independently resolves and follows redirects and may
+              cache results. Our checks do not pin the vendor fetch or guarantee
+              fresh contents.
+            </p>
+            <label>
+              Public URL
+              <input
+                type="url"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                maxLength={2000}
+                required
+              />
+            </label>
+            <button type="submit" disabled={!url.trim()}>
+              Read URL
+            </button>
+          </fieldset>
+        </form>
+        {capabilities && !capabilities.urlReading && (
+          <p>
+            URL reading unavailable. Separate Parallel extraction requires
+            operator credentials, storage approval, and egress confirmation.
           </p>
         )}
-        {busy === 'search' && (
+        {busy && (
+          <p role="status">
+            {busy === 'extract'
+              ? 'Reading URL with Parallel…'
+              : busy === 'search'
+                ? 'Searching the selected service…'
+                : busy === 'save'
+                  ? 'Saving source selection…'
+                  : 'Loading sources…'}
+          </p>
+        )}
+        {(busy === 'search' || busy === 'extract') && (
           <button type="button" onClick={() => request.current?.abort()}>
-            Cancel search
+            {busy === 'extract' ? 'Cancel URL reading' : 'Cancel search'}
           </button>
         )}
         {result && (
-          <section aria-label="Search preview">
+          <section
+            aria-label={
+              result.extraction ? 'URL reading preview' : 'Search preview'
+            }
+          >
             <WebSources value={result} />
             {!result.sources.length && (
-              <p>
-                No usable results. Try a different query; no sources were
-                attached.
-              </p>
+              <p>No usable results. No sources were attached.</p>
             )}
             <fieldset
               disabled={!!busy || conversation.run?.status === 'running'}

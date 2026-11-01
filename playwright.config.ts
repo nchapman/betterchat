@@ -38,7 +38,8 @@ export default defineConfig({
       url: 'http://127.0.0.1:4175/healthz',
     },
     {
-      command: 'pnpm exec tsx tests/fixtures/reset-auth-db.ts && pnpm start',
+      command:
+        'pnpm exec tsx tests/fixtures/reset-auth-db.ts && pnpm exec tsx tests/fixtures/account-server.ts',
       url: 'http://127.0.0.1:4176/healthz',
       reuseExistingServer: false,
       env: {
@@ -49,6 +50,8 @@ export default defineConfig({
         PARALLEL_API_KEY: 'fixture-search-key',
         BRAVE_SEARCH_API_KEY: 'fixture-search-key',
         SEARCH_RETENTION_CONFIRMED: 'true',
+        EXTRACTION_EGRESS_CONFIRMED: 'true',
+        EXTRACT_PARALLEL_URL: 'http://127.0.0.1:4175/search/parallel/extract',
         SEARCH_PARALLEL_URL: 'http://127.0.0.1:4175/search/parallel',
         SEARCH_BRAVE_URL: 'http://127.0.0.1:4175/search/brave',
         DATA_DIR: AUTH_E2E_DATA_DIR,

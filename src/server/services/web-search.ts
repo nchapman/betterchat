@@ -1,3 +1,4 @@
+import { checkPublicUrl, PublicUrlError } from './public-url.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -16,6 +17,8 @@ export class WebSearchError extends Error {
   }
 }
 type Config = {
+  extractionEgressConfirmed?: boolean;
+  extractParallelUrl?: string | undefined;
   parallelKey?: string | undefined;
   braveKey?: string | undefined;
   retentionConfirmed: boolean;
@@ -43,6 +46,7 @@ export class WebSearchService {
     private config: Config,
     private fetcher: typeof fetch = fetch,
     private now: () => number = Date.now,
+    private checker: typeof checkPublicUrl = checkPublicUrl,
   ) {}
   capabilities() {
     return {
@@ -50,7 +54,10 @@ export class WebSearchService {
         Boolean(this.config.parallelKey) && this.config.retentionConfirmed,
       brave: Boolean(this.config.braveKey) && this.config.retentionConfirmed,
       retentionConfirmed: this.config.retentionConfirmed,
-      urlReading: false as const,
+      urlReading:
+        Boolean(this.config.parallelKey) &&
+        this.config.retentionConfirmed &&
+        this.config.extractionEgressConfirmed === true,
     };
   }
   private prune() {
@@ -81,17 +88,42 @@ export class WebSearchService {
       ),
     });
   }
+  async extract(
+    ownerId: string,
+    url: string,
+    callerSignal: AbortSignal,
+  ): Promise<WebContext> {
+    if (!this.capabilities().urlReading)
+      throw new WebSearchError(
+        503,
+        'URL reading requires Parallel credentials, storage rights, and operator confirmation of trusted extraction egress.',
+      );
+    return this.execute(ownerId, 'parallel', 'Read URL', callerSignal, url);
+  }
   async search(
     ownerId: string,
     provider: SearchProvider,
     query: string,
     callerSignal: AbortSignal,
   ): Promise<WebContext> {
+    return this.execute(ownerId, provider, query, callerSignal);
+  }
+  private async execute(
+    ownerId: string,
+    provider: SearchProvider,
+    query: string,
+    callerSignal: AbortSignal,
+    extractionUrl?: string,
+  ): Promise<WebContext> {
     if (!this.capabilities()[provider])
       throw new WebSearchError(
         503,
         'This search provider is unavailable. The operator must configure credentials and confirm result-storage rights.',
       );
+    if (extractionUrl !== undefined && !this.capabilities().urlReading)
+      throw new WebSearchError(503, 'URL reading is unavailable.');
+    if (callerSignal.aborted)
+      throw new WebSearchError(504, 'Request cancelled.');
     this.prune();
     if (this.active.has(ownerId) || this.active.size >= 4)
       throw new WebSearchError(
@@ -107,11 +139,23 @@ export class WebSearchService {
     rate.count++;
     this.rate.set(ownerId, rate);
     this.active.add(ownerId);
-    const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(20_000)]);
+    const signal = AbortSignal.any([
+      callerSignal,
+      AbortSignal.timeout(extractionUrl === undefined ? 20_000 : 30_000),
+    ]);
     try {
+      signal.throwIfAborted();
+      const checked =
+        extractionUrl === undefined
+          ? undefined
+          : await this.checker(extractionUrl, signal);
+      signal.throwIfAborted();
       const url = new URL(
         provider === 'parallel'
-          ? (this.config.parallelUrl ?? 'https://api.parallel.ai/v1/search')
+          ? checked
+            ? (this.config.extractParallelUrl ??
+              'https://api.parallel.ai/v1/extract')
+            : (this.config.parallelUrl ?? 'https://api.parallel.ai/v1/search')
           : (this.config.braveUrl ??
               'https://api.search.brave.com/res/v1/llm/context'),
       );
@@ -138,12 +182,27 @@ export class WebSearchService {
               },
         ...(provider === 'parallel'
           ? {
-              body: JSON.stringify({
-                search_queries: [query],
-                mode: 'basic',
-                max_chars_total: 9000,
-                advanced_settings: { max_results: 5 },
-              }),
+              body: JSON.stringify(
+                checked
+                  ? {
+                      urls: [checked.finalUrl],
+                      max_chars_total: 1800,
+                      advanced_settings: {
+                        excerpt_settings: { max_chars_per_result: 1800 },
+                        full_content: false,
+                        fetch_policy: {
+                          timeout_seconds: 10,
+                          disable_cache_fallback: true,
+                        },
+                      },
+                    }
+                  : {
+                      search_queries: [query],
+                      mode: 'basic',
+                      max_chars_total: 9000,
+                      advanced_settings: { max_results: 5 },
+                    },
+              ),
             }
           : {}),
       });
@@ -186,8 +245,42 @@ export class WebSearchService {
       }
       signal.throwIfAborted();
       const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const items =
-        provider === 'parallel'
+      const extracted = checked
+        ? z
+            .object({
+              extract_id: z.string().min(1).max(1000),
+              results: rawSource
+                .extend({ excerpts: z.string().array().max(100) })
+                .array()
+                .max(20),
+              errors: z.unknown().array().max(20),
+            })
+            .parse(body)
+        : undefined;
+      if (
+        extracted &&
+        (extracted.errors.length || extracted.results.length !== 1)
+      )
+        throw new WebSearchError(
+          502,
+          'Extraction returned errors or no unique result.',
+        );
+      if (extracted && checked) {
+        const returned = sourceUrlSchema.parse(extracted.results[0]!.url);
+        const normalized = new URL(returned);
+        normalized.hash = '';
+        if (
+          normalized.href !== checked.finalUrl ||
+          !extracted.results[0]!.excerpts.some((text) => text.trim())
+        )
+          throw new WebSearchError(
+            502,
+            'Extraction returned an unexpected URL or empty excerpts.',
+          );
+      }
+      const items = extracted
+        ? extracted.results
+        : provider === 'parallel'
           ? parallelResponse.parse(body).results
           : (braveResponse.parse(body).grounding.generic ?? []);
       const sources: WebContext['sources'] = [];
@@ -227,6 +320,14 @@ export class WebSearchService {
         searchedAt: new Date(this.now()).toISOString(),
         sources,
         limited,
+        ...(checked
+          ? {
+              extraction: {
+                requestedUrl: checked.requestedUrl,
+                checkedUrls: checked.checkedUrls,
+              },
+            }
+          : {}),
       });
       if (this.receipts.size >= 200)
         this.receipts.delete(this.receipts.keys().next().value!);
@@ -242,6 +343,8 @@ export class WebSearchService {
           504,
           'Search cancelled or timed out. No sources were attached.',
         );
+      if (cause instanceof PublicUrlError)
+        throw new WebSearchError(cause.status, cause.message);
       if (cause instanceof WebSearchError) throw cause;
       throw new WebSearchError(
         502,

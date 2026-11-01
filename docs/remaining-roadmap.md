@@ -50,8 +50,12 @@ rendering, search, document, and Docker evidence remains in their feature guides
 
 ## Web
 
-- Parallel extraction and arbitrary URL reading, with DNS/IP/redirect SSRF policy,
-  metadata/private-network blocking, bounded content, and source inspection.
+- Broader deployment URL/egress hardening. Explicit Parallel URL extraction is now
+  implemented with public-only DNS-pinned header checks, bounded redirects,
+  private/metadata blocking, separate consent and frozen source inspection
+  (`url-reading.md`). Parallel's independent DNS/redirect/cache behavior remains
+  a trusted-processor boundary, not an end-to-end pinning guarantee; local
+  gateways require equivalent restrictions or isolated egress.
 - Authenticated live Parallel/Brave provider validation. Protocol fixtures are
   verified; direct provider credentials were absent in the execution environment.
 - Broader execution integration, provider-retention
@@ -87,7 +91,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
   including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
   all three engines. Current history and consented-vision coverage brings the matrix
-  to 42 cases per engine (126 total); OAuth flows still need coverage.
+  to 43 cases per engine (129 total), including URL-reading consent and provenance;
+  OAuth flows still need coverage.
 - Broader request-rate controls and deployment abuse boundaries. Per-account PDF
   and vision concurrency/rate budgets, child-close lease retention, and early
   stale/busy preflight checks are implemented (`resource-admission.md`).

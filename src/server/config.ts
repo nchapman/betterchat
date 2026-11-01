@@ -31,6 +31,8 @@ const environmentSchema = z.object({
   PARALLEL_API_KEY: z.string().min(1).max(4000).optional(),
   BRAVE_SEARCH_API_KEY: z.string().min(1).max(4000).optional(),
   SEARCH_RETENTION_CONFIRMED: z.enum(['true', 'false']).default('false'),
+  EXTRACTION_EGRESS_CONFIRMED: z.enum(['true', 'false']).default('false'),
+  EXTRACT_PARALLEL_URL: z.url({ protocol: /^https?$/ }).optional(),
   SEARCH_PARALLEL_URL: z.url({ protocol: /^https?$/ }).optional(),
   SEARCH_BRAVE_URL: z.url({ protocol: /^https?$/ }).optional(),
   ALLOWED_ORIGINS: z
@@ -69,6 +71,8 @@ export function readConfig(environment: NodeJS.ProcessEnv) {
       braveKey: env.BRAVE_SEARCH_API_KEY,
       retentionConfirmed: env.SEARCH_RETENTION_CONFIRMED === 'true',
       parallelUrl: env.SEARCH_PARALLEL_URL,
+      extractionEgressConfirmed: env.EXTRACTION_EGRESS_CONFIRMED === 'true',
+      extractParallelUrl: env.EXTRACT_PARALLEL_URL,
       braveUrl: env.SEARCH_BRAVE_URL,
     },
     setupToken: env.SETUP_TOKEN,

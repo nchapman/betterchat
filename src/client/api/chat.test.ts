@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createAccountChatClient } from './chat';
 
 const conversation = {
@@ -228,4 +228,88 @@ it('validates image consent, uniqueness and limit before posting; validates snap
   await expect(
     client.setImages(conversation.id, input, signal),
   ).rejects.toThrow();
+});
+
+it('posts validated URL extraction with a 45 second deadline and validates evidence', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  const context = {
+    id: conversation.id,
+    provider: 'parallel',
+    query: 'URL extraction',
+    searchedAt: '2026-01-01T00:00:00.000Z',
+    sources: [],
+    limited: false,
+    extraction: {
+      requestedUrl: 'https://example.com/',
+      checkedUrls: ['https://example.com/'],
+    },
+  };
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response(context));
+  const client = createAccountChatClient(
+    'https://chat.example',
+    { csrfToken: 'csrf' },
+    fetcher,
+  );
+  try {
+    expect(
+      await client.webExtract(
+        'https://example.com/',
+        new AbortController().signal,
+      ),
+    ).toEqual(context);
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://chat.example/api/v1/chat/web/extract',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ url: 'https://example.com/' }),
+      }),
+    );
+    expect(timeout).toHaveBeenCalledWith(45_000);
+    for (const url of [
+      'file:///secret',
+      'https://user:pass@example.com',
+      'https://example.com/' + 'a'.repeat(2000),
+    ]) {
+      await expect(
+        client.webExtract(url, new AbortController().signal),
+      ).rejects.toThrow('Enter an absolute HTTP(S) URL without credentials');
+    }
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockResolvedValueOnce(
+      response({
+        ...context,
+        extraction: { requestedUrl: 'bad', checkedUrls: [] },
+      }),
+    );
+    await expect(
+      client.webExtract('https://example.com/', new AbortController().signal),
+    ).rejects.toThrow();
+    for (const payload of [
+      response({ wrong: true }),
+      new Response('<html>not JSON</html>'),
+    ]) {
+      fetcher.mockResolvedValueOnce(payload);
+      await expect(
+        client.webExtract('https://example.com/', new AbortController().signal),
+      ).rejects.toThrow(
+        'Unexpected URL reading response. No sources were attached.',
+      );
+    }
+    fetcher.mockResolvedValueOnce(
+      response(
+        {
+          error: {
+            code: 'WEB_EXTRACT_FAILED',
+            message: 'URL reading timed out.',
+          },
+        },
+        504,
+      ),
+    );
+    await expect(
+      client.webExtract('https://example.com/', new AbortController().signal),
+    ).rejects.toThrow('URL reading timed out.');
+  } finally {
+    timeout.mockRestore();
+  }
 });

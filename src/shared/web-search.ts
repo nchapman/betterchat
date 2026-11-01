@@ -33,6 +33,13 @@ export const webContextSchema = z
     searchedAt: z.iso.datetime(),
     sources: webSourceSchema.array().max(5),
     limited: z.boolean(),
+    extraction: z
+      .object({
+        requestedUrl: sourceUrlSchema,
+        checkedUrls: sourceUrlSchema.array().min(1).max(4),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type WebContext = z.infer<typeof webContextSchema>;
@@ -68,5 +75,9 @@ export const webCapabilitiesSchema = z.object({
   parallel: z.boolean(),
   brave: z.boolean(),
   retentionConfirmed: z.boolean(),
-  urlReading: z.literal(false),
+  urlReading: z.boolean(),
 });
+
+export const webExtractInputSchema = z
+  .object({ url: sourceUrlSchema })
+  .strict();

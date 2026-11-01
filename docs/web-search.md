@@ -1,9 +1,9 @@
 # Explicit web search and source context
 
-This is a bounded search slice, not completion of Stage 5. It implements Parallel
-Search and Brave LLM Context through the authenticated application API. It does
-**not** implement arbitrary URL reading, Parallel extraction, automatic model tool
-calls, MCP, or a general citation/document panel.
+This guide describes bounded Parallel Search and Brave LLM Context through the
+authenticated application API. Separately consented Parallel URL extraction is
+now implemented; see [URL reading and its trust boundary](url-reading.md).
+Neither feature is an automatic model tool or completion of Stage 5.
 
 ## Operator setup
 
@@ -83,7 +83,7 @@ exports/text backups. Unselected search previews are not exported. Old runs are
 not a durable tool-execution ledger: the existing chat representation retains
 only its latest run metadata. Source IDs carry no permission by themselves.
 
-## Verification and limits
+## Original search milestone verification and limits
 
 - `pnpm check`: **145 unit/integration tests** across 23 files, plus formatting,
   lint, and all three TypeScript projects.
@@ -108,9 +108,10 @@ only its latest run metadata. Source IDs carry no permission by themselves.
   375 px. This proves fixture-to-local-model integration, **not live web search**.
 
 No direct Parallel/Brave credentials were available for authenticated live-provider
-validation. That gate remains pending. Generic inline citation association,
-URL extraction/SSRF protections, durable tool execution, edit/retry/restart tool
-semantics, per-user search connections, and MCP/OAuth are not implemented here.
+validation. That gate remains pending. Later slices added [source attribution](citations.md),
+[explicit HTTP MCP](mcp.md), and [Parallel URL extraction](url-reading.md).
+Automatic tool loops, shared execution/approval infrastructure, per-user search
+connections and MCP OAuth remain outstanding; see [remaining work](remaining-roadmap.md).
 
 Review triage: retain post-search session revalidation because initial middleware
 already authorizes the outbound call and the second check prevents disclosure
