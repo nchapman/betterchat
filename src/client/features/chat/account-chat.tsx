@@ -4,6 +4,7 @@ import {
   useMemo,
   useState,
   type ReactNode,
+  type CSSProperties,
 } from 'react';
 import { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
@@ -25,6 +26,13 @@ import {
 import { ChatSession } from './spike-chat';
 import { CommandPalette } from './command-palette';
 import { createDraftPersistence } from '../../platform/drafts';
+import { AppearanceSettings } from '../appearance/appearance-settings';
+import { SidebarResize } from './sidebar-resize';
+import {
+  readSidebarWidth,
+  saveSidebarWidth,
+  SIDEBAR_DEFAULT,
+} from './sidebar-width';
 import './chat.css';
 
 type Auth = { csrfToken: string; sessionToken?: string };
@@ -44,6 +52,12 @@ export function AccountChat({
   accountControls: ReactNode;
   canManageProviders?: boolean;
 }) {
+  const [sidebarPreference, setSidebarPreference] = useState(() =>
+    typeof window === 'undefined'
+      ? { width: SIDEBAR_DEFAULT, failed: false }
+      : readSidebarWidth(() => window.localStorage),
+  );
+  const [sidebarDragging, setSidebarDragging] = useState(false);
   const { csrfToken, sessionToken } = auth;
   const client = useMemo(
     () =>
@@ -274,7 +288,10 @@ export function AccountChat({
   const activeConversation = conversations.find((item) => item.id === activeId);
   return (
     <section
-      className={`account-chat ${historyOpen ? 'history-open' : ''}`}
+      className={`account-chat ${historyOpen ? 'history-open' : ''} ${sidebarDragging ? 'sidebar-dragging' : ''}`}
+      style={
+        { '--sidebar-width': `${sidebarPreference.width}px` } as CSSProperties
+      }
       aria-label="Your chats"
     >
       <aside
@@ -502,6 +519,20 @@ export function AccountChat({
         )}
         <div className="sidebar-account">{accountControls}</div>
       </aside>
+      <SidebarResize
+        width={sidebarPreference.width}
+        onChange={(width) =>
+          setSidebarPreference((previous) =>
+            previous.width === width ? previous : { ...previous, width },
+          )
+        }
+        onCommit={(width) =>
+          setSidebarPreference(
+            saveSidebarWidth(() => window.localStorage, width),
+          )
+        }
+        onDragging={setSidebarDragging}
+      />
       <div className="workspace-main">
         <header className="workspace-header">
           <button
@@ -523,6 +554,7 @@ export function AccountChat({
             onNew={() => void createConversation()}
             onOpen={(result) => void openSearchResult(result)}
           />
+          <AppearanceSettings />
           <ProviderSettings
             client={client}
             providers={providers}
@@ -542,6 +574,12 @@ export function AccountChat({
             }}
           />
         </header>
+        {sidebarPreference.failed && (
+          <p role="status" className="sidebar-width-warning">
+            Sidebar width could not be loaded or saved in this browser. It may
+            reset on reload.
+          </p>
+        )}
         <div className="account-chat-sessions">
           {conversations
             .filter((conversation) => visitedIds.has(conversation.id))

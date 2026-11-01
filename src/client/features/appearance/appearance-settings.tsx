@@ -1,0 +1,67 @@
+import { useId, useRef } from 'react';
+import { parseTheme } from '../../platform/appearance';
+import { chooseTheme, useAppearance } from './appearance-store';
+
+export function AppearanceSettings() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const { theme, error, reducedMotion } = useAppearance();
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        ref={trigger}
+        onClick={() => dialog.current?.showModal()}
+      >
+        Appearance
+      </button>
+      <dialog
+        ref={dialog}
+        className="settings-dialog"
+        aria-label="Appearance"
+        onClose={() => trigger.current?.focus()}
+      >
+        <button
+          type="button"
+          className="text-button close-settings"
+          onClick={() => dialog.current?.close()}
+        >
+          Close appearance
+        </button>
+        <h2>Appearance</h2>
+        <p className="field-help">
+          Applies only to this browser, across accounts and servers. No
+          conversation data is stored with these preferences.
+        </p>
+        <label htmlFor={id}>Theme</label>
+        <select
+          id={id}
+          value={theme}
+          onChange={(event) =>
+            chooseTheme(parseTheme(event.currentTarget.value))
+          }
+        >
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        <p className="field-help">
+          System follows your device’s light or dark appearance, including
+          changes while this tab is open.
+        </p>
+        <p className="field-help">
+          Reduced motion follows your device setting:{' '}
+          {reducedMotion ? 'on' : 'off'}. With reduced motion enabled, animated
+          transitions and smooth scrolling are disabled.
+        </p>
+        {error && (
+          <p role="alert" className="error-message">
+            {error}
+          </p>
+        )}
+      </dialog>
+    </>
+  );
+}

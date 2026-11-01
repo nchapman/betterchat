@@ -8,6 +8,212 @@ test.describe.configure({ mode: 'default' });
 const setupToken = 'e2e-owner-bootstrap-token-32chars';
 const password = 'a sufficiently long password';
 
+test('persists appearance and keyboard/pointer sidebar sizing without losing the composer draft', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const login = async () => {
+    const setup = account.getByLabel('One-time setup token');
+    await expect(
+      setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+    ).toBeVisible();
+    if (await setup.isVisible()) {
+      await setup.fill(setupToken);
+      await account.getByLabel('Display name').fill('Browser Owner');
+    }
+    await account.getByLabel('Username').fill('browser_owner');
+    await account.getByLabel('Password').fill(password);
+    await account
+      .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+      .click();
+    await expect(
+      account.getByRole('button', { name: 'New chat', exact: true }),
+    ).toBeEnabled();
+  };
+  await login();
+  const composer = account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true });
+  if ((await composer.count()) === 0)
+    await account
+      .getByRole('button', { name: 'New chat', exact: true })
+      .click();
+  await composer.fill(
+    'Appearance sample\n```js\nconst value = "visible";\n```\nEnd sample.',
+  );
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account
+      .getByRole('status', { name: 'Generation status' })
+      .filter({ visible: true }),
+  ).toHaveText('Ready');
+  const draft = '  Preserve my appearance draft 🌱\nnext line  ';
+  await composer.fill(draft);
+  const background = () =>
+    page.evaluate(
+      () => getComputedStyle(document.documentElement).backgroundColor,
+    );
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        background: getComputedStyle(document.documentElement).backgroundColor,
+        selected: document.documentElement.dataset.theme,
+        scheme: getComputedStyle(document.documentElement).colorScheme,
+        media: matchMedia('(prefers-color-scheme: dark)').matches,
+        stored: localStorage.getItem('betterchat.theme.v1'),
+      })),
+    )
+    .toEqual({
+      background: 'rgb(24, 29, 25)',
+      selected: 'dark',
+      scheme: 'dark',
+      media: true,
+      stored: null,
+    });
+  await account
+    .getByRole('button', { name: 'Appearance', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Appearance', exact: true });
+  const theme = dialog.getByRole('combobox', { name: 'Theme' });
+  await expect(theme).toHaveValue('system');
+  await expect(dialog).toContainText('device setting: on');
+  await theme.selectOption('light');
+  await expect.poll(background).toBe('rgb(247, 246, 242)');
+  await theme.selectOption('dark');
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await expect.poll(background).toBe('rgb(24, 29, 25)');
+  await theme.selectOption('system');
+  await expect.poll(background).toBe('rgb(247, 246, 242)');
+  await page.emulateMedia({
+    colorScheme: 'dark',
+    reducedMotion: 'no-preference',
+  });
+  await expect(dialog).toContainText('device setting: off');
+  await expect.poll(background).toBe('rgb(24, 29, 25)');
+  await theme.selectOption('light');
+  await theme.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(
+    account.getByRole('button', { name: 'Appearance', exact: true }),
+  ).toBeFocused();
+  const resize = page.getByRole('separator', { name: 'Resize chat sidebar' });
+  // WebKit's default macOS tab mode skips the intervening palette button.
+  await page.keyboard.press('Shift+Tab');
+  if (!(await resize.evaluate((element) => document.activeElement === element)))
+    await page.keyboard.press('Shift+Tab');
+  await expect(resize).toBeFocused();
+  await resize.press('End');
+  await expect(resize).toHaveAttribute('aria-valuenow', '380');
+  await resize.press('ArrowRight');
+  await expect(resize).toHaveAttribute('aria-valuenow', '380');
+  await resize.press('Home');
+  await expect(resize).toHaveAttribute('aria-valuenow', '220');
+  await resize.press('ArrowRight');
+  await expect(resize).toHaveAttribute('aria-valuenow', '230');
+  await expect(resize).toHaveCSS('outline-style', 'solid');
+  await resize.press('Enter');
+  const box = (await resize.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 65, box.y + 80);
+  await page.mouse.up();
+  await expect(resize).toHaveAttribute('aria-valuenow', '325');
+  await expect(composer).toHaveValue(draft);
+  await page.reload();
+  await login();
+  await expect(resize).toHaveAttribute('aria-valuenow', '325');
+  await expect.poll(background).toBe('rgb(247, 246, 242)');
+  await expect(composer).toHaveValue(draft);
+  // Theme colors must remain readable, including highlighted code and primary actions.
+  const contrast = () =>
+    page.evaluate(() => {
+      const luminance = (color: string) => {
+        const rgb = color
+          .match(/[\d.]+/g)!
+          .slice(0, 3)
+          .map(Number)
+          .map((v) => {
+            const c = v / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+        return rgb[0]! * 0.2126 + rgb[1]! * 0.7152 + rgb[2]! * 0.0722;
+      };
+      const surface = getComputedStyle(
+        document.querySelector('.account-chat')!,
+      ).backgroundColor;
+      const color = getComputedStyle(
+        document.querySelector('.hljs-keyword')!,
+      ).color;
+      const a = luminance(surface),
+        b = luminance(color);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+  expect(await contrast()).toBeGreaterThanOrEqual(4.5);
+  const otherTab = await page.context().newPage();
+  await otherTab.goto('/');
+  await otherTab
+    .getByRole('button', { name: 'Appearance', exact: true })
+    .filter({ visible: true })
+    .click();
+  await otherTab
+    .getByRole('dialog', { name: 'Appearance', exact: true })
+    .getByRole('combobox', { name: 'Theme' })
+    .selectOption('dark');
+  await expect.poll(background).toBe('rgb(24, 29, 25)');
+  expect(await contrast()).toBeGreaterThanOrEqual(4.5);
+  await otherTab.close();
+  await page.setViewportSize({ width: 760, height: 812 });
+  await resize.focus();
+  await resize.press('End');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    760,
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(resize).toBeHidden();
+  await expect(
+    account.getByRole('button', { name: 'Appearance', exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await expect(composer).toHaveValue(draft);
+});
+
+test('keeps appearance usable when browser preference storage fails', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem,
+      set = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key === 'betterchat.theme.v1') throw new Error('denied');
+      return get.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'betterchat.theme.v1') throw new Error('quota');
+      return set.call(this, key, value);
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Appearance', exact: true });
+  await expect(dialog.getByRole('alert')).toContainText('could not be loaded');
+  await dialog.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+  await expect(dialog.getByRole('alert')).toContainText('could not be saved');
+  expect(
+    await page.evaluate(
+      () => getComputedStyle(document.documentElement).backgroundColor,
+    ),
+  ).toBe('rgb(24, 29, 25)');
+});
+
 test('manages saved connections and preserves provider selection through reload and deletion', async ({
   page,
 }) => {

@@ -67,7 +67,7 @@ button:disabled {
   cursor: not-allowed;
 }
 textarea:focus-visible {
-  outline: 3px solid #81a98b;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 .pending-command {
@@ -82,7 +82,8 @@ textarea:focus-visible {
 .account-chat {
   height: 100dvh;
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  position: relative;
+  grid-template-columns: var(--sidebar-width, 260px) minmax(0, 1fr);
   background: var(--surface);
 }
 .workspace-sidebar {
@@ -91,6 +92,7 @@ textarea:focus-visible {
   min-height: 0;
   padding: 1.25rem 0.8rem 1rem;
   background: var(--sidebar);
+  overflow-y: auto;
   border-right: 1px solid var(--border);
 }
 .sidebar-brand {
@@ -107,8 +109,8 @@ textarea:focus-visible {
 }
 .account-chat-history {
   overflow-y: auto;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 8rem;
+  min-height: 8rem;
 }
 .account-chat-history-item {
   display: flex;
@@ -148,9 +150,10 @@ textarea:focus-visible {
   min-height: 0;
 }
 .workspace-header {
-  height: 4rem;
+  min-height: 4rem;
   flex-shrink: 0;
-  padding: 0 1.5rem;
+  padding: 0.5rem 1.5rem;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -380,6 +383,12 @@ textarea:focus-visible {
   display: none;
 }
 @media (max-width: 759px) {
+  .workspace-header > span {
+    display: none;
+  }
+  .workspace-header {
+    gap: 0.5rem;
+  }
   .account-chat {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -414,5 +423,44 @@ textarea:focus-visible {
   }
   .account-chat .chat-viewport {
     padding: 1rem;
+  }
+}
+
+/* Absolutely positioned so the separator never creates a third grid column. */
+.sidebar-resize {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sidebar-width, 260px) - 4px);
+  width: 8px;
+  height: auto;
+  margin: 0;
+  border: 0;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+.sidebar-resize:hover,
+.sidebar-resize:focus-visible {
+  background: var(--border);
+}
+.sidebar-resize:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+.account-chat.sidebar-dragging,
+.account-chat.sidebar-dragging * {
+  user-select: none;
+  cursor: col-resize;
+}
+.sidebar-width-warning {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  font-size: 0.8rem;
+}
+@media (max-width: 759px) {
+  .sidebar-resize {
+    display: none;
   }
 }

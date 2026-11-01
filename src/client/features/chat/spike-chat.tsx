@@ -28,6 +28,7 @@ import type { ModelCatalog } from '../../../shared/models';
 import type { ProviderSummary } from '../../../shared/providers';
 import './chat.css';
 import { ProviderReasoning } from './provider-reasoning';
+import { useAppearance } from '../appearance/appearance-store';
 
 export function SpikeChat({
   serverUrl,
@@ -353,6 +354,7 @@ export function ChatSession({
   }, [conversation, onConversationChange]);
   const running = conversation.run?.status === 'running';
   const blocked = busy || disconnected || Boolean(pending) || missingProvider;
+  const { reducedMotion } = useAppearance();
   const runtime = useExternalStoreRuntime<ChatMessage>({
     messages: conversation.messages,
     isRunning: running,
@@ -598,7 +600,10 @@ export function ChatSession({
               />
             </section>
           )}
-          <ThreadPrimitive.ScrollToBottom className="text-button">
+          <ThreadPrimitive.ScrollToBottom
+            className="text-button"
+            behavior={reducedMotion ? 'instant' : 'auto'}
+          >
             Jump to latest
           </ThreadPrimitive.ScrollToBottom>
         </ThreadPrimitive.Viewport>

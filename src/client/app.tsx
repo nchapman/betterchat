@@ -1,3 +1,4 @@
+import { AppearanceSettings } from './features/appearance/appearance-settings';
 import { ServerConnection } from './features/connection/server-connection';
 
 export function App() {
@@ -10,7 +11,7 @@ export function App() {
           </span>
           BetterChat
         </a>
-        <span className="development-label">Foundation preview</span>
+        <AppearanceSettings />
       </header>
       <main>
         <div className="intro">

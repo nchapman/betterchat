@@ -54,9 +54,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
   policy. Explicit provider reasoning now has separate collapsed display, durable
   checkpoints, exports, and context omission; see `reasoning.md`. Safe explicit
   previews support a bounded flowchart/sequence subset; see `diagrams.md`.
-- Complete accessibility, keyboard/mobile-keyboard, theme/reduced-motion and
-  long-transcript performance gates. Existing scrolling and mobile geometry are
-  not substitutes for the complete acceptance matrix.
+- Complete accessibility, keyboard/mobile-keyboard, and long-transcript performance
+  gates. Light/dark/system themes, reduced-motion handling, and keyboard/pointer
+  sidebar resizing are implemented; see `appearance.md`. Existing scrolling and
+  mobile geometry are not substitutes for the complete acceptance matrix.
 - Hosted-model verification and model-specific multimodal/tool compatibility.
   The live local GGUF model and optional models.dev matching/discovery are already
   validated; do not replace exact endpoint IDs with guessed catalog entries.

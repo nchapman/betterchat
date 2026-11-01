@@ -119,23 +119,23 @@
 }
 .rich-text .hljs-keyword,
 .rich-text .hljs-selector-tag {
-  color: #914094;
+  color: light-dark(#914094, #e4a4e7);
 }
 .rich-text .hljs-string,
 .rich-text .hljs-attr {
-  color: #286c42;
+  color: light-dark(#286c42, #9bd6a8);
 }
 .rich-text .hljs-number,
 .rich-text .hljs-literal {
-  color: #92511d;
+  color: light-dark(#92511d, #edbb91);
 }
 .rich-text .hljs-comment {
-  color: #646a69;
+  color: light-dark(#646a69, #acb5b2);
   font-style: italic;
 }
 .rich-text .hljs-title,
 .rich-text .hljs-built_in {
-  color: #285fa1;
+  color: light-dark(#285fa1, #9bc5fa);
 }
 .diagram-preview {
   max-width: 100%;

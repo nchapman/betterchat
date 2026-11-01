@@ -6,18 +6,22 @@
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
-  color: #242924;
-  background: #f7f6f2;
+  color: var(--text);
+  background: light-dark(#f7f6f2, #181d19);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   color-scheme: light dark;
-  --surface: #fffefa;
-  --sidebar: #f0efea;
-  --border: #ddded5;
-  --muted: #656a61;
-  --accent: #345740;
-  --tint: #e9eee6;
+  --text: light-dark(#242924, #e3e7df);
+  --surface: light-dark(#fffefa, #202621);
+  --sidebar: light-dark(#f0efea, #181d19);
+  --border: light-dark(#ddded5, #3d463d);
+  --muted: light-dark(#656a61, #acb5a9);
+  --accent: light-dark(#345740, #a2c9a8);
+  --on-accent: light-dark(#fff, #18241b);
+  --tint: light-dark(#e9eee6, #2d3a2f);
+  --error: light-dark(#a3382d, #ffb4a6);
+  --focus: light-dark(#3c7451, #a2c9a8);
 }
 
 * {
@@ -37,10 +41,8 @@ button {
 a {
   color: inherit;
 }
-button:focus-visible,
-input:focus-visible,
-a:focus-visible {
-  outline: 3px solid #81a98b;
+:focus-visible {
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 .app-shell {
@@ -108,7 +110,7 @@ a:focus-visible {
   height: 1.9rem;
   border-radius: 0.65rem;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-family: Georgia, serif;
   font-size: 1.5rem;
 }
@@ -192,8 +194,8 @@ h2 {
   background: currentColor;
 }
 .status-pill.error {
-  color: #a3382d;
-  background: #fbede7;
+  color: var(--error);
+  background: light-dark(#fbede7, #422a25);
 }
 label {
   display: block;
@@ -220,7 +222,7 @@ button {
   border-radius: 0.5rem;
   padding: 0.7rem 1rem;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 0.875rem;
   font-weight: 550;
 }
@@ -234,7 +236,7 @@ button:hover {
   color: var(--muted);
 }
 .error-message {
-  color: #a3382d;
+  color: var(--error);
   font-size: 0.8rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -308,25 +310,29 @@ footer {
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #e3e7df;
-    background: #181d19;
-    --surface: #202621;
-    --sidebar: #181d19;
-    --border: #3d463d;
-    --muted: #acb5a9;
-    --accent: #a2c9a8;
-    --tint: #2d3a2f;
-  }
-  button,
-  .brand-mark {
-    color: #18241b;
-  }
-  .text-button {
-    color: var(--accent);
-  }
-  .error-message {
-    color: #ffb4a6;
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+}
+select {
+  max-width: 100%;
+  padding: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
