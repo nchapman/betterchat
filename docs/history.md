@@ -6,7 +6,7 @@ The sidebar has separate active/archived lists and keeps pinned chats first. Sel
 
 The migration backfills existing transcripts. SQLite triggers transactionally update/remove index entries with saved snapshots and deletions. Automatic titles are not separately indexed because their source message is already indexed. Conversation IDs have an FTS index used for targeted index cleanup; user searches are restricted to title/body columns. Index data belongs in the same instance backup as the database. Application-level deletion removes searchable entries; it is not a forensic secure-erasure guarantee for SQLite/WAL or existing backups.
 
-Exports use authenticated GET requests, safe generated filenames, and attachment responses. JSON is versioned as `betterchat.conversation` v1 and contains the app-owned conversation snapshot. It contains provider/model IDs but no connection credentials. Markdown preserves message text and explicitly labels outdated answers; active markup is escaped. These downloads are not a complete user backup or import format. PDF export, versioned backup/import, projects, and file-inclusive portability are still outstanding.
+Exports use authenticated GET requests, safe generated filenames, and attachment responses. JSON is versioned as `betterchat.conversation` v1 and contains the app-owned conversation snapshot. It contains provider/model IDs but no connection credentials. Markdown preserves message text and explicitly labels outdated answers; active markup is escaped. These downloads are not a complete user backup or import format. PDF export, versioned backup/import, and file-inclusive portability are still outstanding. [Projects](projects.md) now organize chats and provide instruction/model defaults.
 
 ## API
 

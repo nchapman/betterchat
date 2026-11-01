@@ -15,6 +15,12 @@ import {
   historyUpdateSchema,
 } from '../../shared/history.js';
 
+import type { ProjectService } from '../services/projects.js';
+import {
+  projectInputSchema,
+  createConversationSchema,
+} from '../../shared/projects.js';
+
 interface Variables {
   userId: string;
   sessionToken: string;
@@ -25,6 +31,7 @@ export function chatRoutes(
   accounts: AccountService,
   models?: ModelCatalogService,
   providers?: ProviderService,
+  projects?: ProjectService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -166,6 +173,38 @@ export function chatRoutes(
       );
     return context.json(await models.list());
   });
+  if (projects) {
+    app.get('/projects', (context) =>
+      context.json(projects.list(context.get('userId'))),
+    );
+    app.post('/projects/:id?', async (context) => {
+      const input = projectInputSchema.safeParse(
+        await context.req.json().catch(() => null),
+      );
+      if (!input.success)
+        return context.json(
+          {
+            error: {
+              code: 'INVALID_PROJECT',
+              message:
+                'Provide a project name (1–80 characters), instructions (up to 8000 characters), and a valid model ID.',
+            },
+          },
+          400,
+        );
+      return context.json(
+        projects.save(
+          context.get('userId'),
+          input.data,
+          context.req.param('id'),
+        ),
+      );
+    });
+    app.delete('/projects/:id', (context) => {
+      projects.delete(context.get('userId'), context.req.param('id'));
+      return context.json({ deleted: true });
+    });
+  }
   app.get('/search', (context) => {
     const query = context.req.query('q')?.trim() ?? '';
     if (!query || query.length > 200)
@@ -195,6 +234,10 @@ export function chatRoutes(
         },
         400,
       );
+    if (input.data.projectId) {
+      if (!projects) throw new ChatError(404, 'Project not found.');
+      projects.get(context.get('userId'), input.data.projectId);
+    }
     return context.json(
       service.updateHistory(
         context.req.param('id'),
@@ -234,9 +277,38 @@ export function chatRoutes(
   app.get('/conversations', (context) =>
     context.json(service.list(context.get('userId'))),
   );
-  app.post('/conversations', (context) =>
-    context.json(service.create(context.get('userId')), 201),
-  );
+  app.post('/conversations', async (context) => {
+    const text = await context.req.text();
+    const input = createConversationSchema.safeParse(
+      text
+        ? (() => {
+            try {
+              return JSON.parse(text) as unknown;
+            } catch {
+              return null;
+            }
+          })()
+        : {},
+    );
+    if (!input.success)
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_PROJECT',
+            message: 'Provide a valid project ID or omit it.',
+          },
+        },
+        400,
+      );
+    if (input.data.projectId) {
+      if (!projects) throw new ChatError(404, 'Project not found.');
+      projects.get(context.get('userId'), input.data.projectId);
+    }
+    return context.json(
+      service.create(context.get('userId'), input.data.projectId),
+      201,
+    );
+  });
   app.delete('/conversations/:id', (context) => {
     service.delete(context.req.param('id'), context.get('userId'));
     return context.json({ deleted: true });
@@ -262,11 +334,19 @@ export function chatRoutes(
         throw new ProviderError(404, 'Provider connection not found.');
       providers.resolve(context.get('userId'), command.data.providerId);
     }
+    const conversation = service.snapshot(
+      context.req.param('id'),
+      context.get('userId'),
+    );
+    const defaults = conversation.projectId
+      ? projects?.get(context.get('userId'), conversation.projectId)
+      : undefined;
     return context.json(
       service.command(
         context.req.param('id'),
         command.data,
         context.get('userId'),
+        defaults,
       ),
       202,
     );

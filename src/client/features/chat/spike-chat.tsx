@@ -218,6 +218,8 @@ function AssistantMessage() {
   );
 }
 
+import type { Project } from '../../../shared/projects';
+
 export function ChatSession({
   client,
   initial,
@@ -226,6 +228,7 @@ export function ChatSession({
   providersRevision = 0,
   focusMessage,
   allowModelSelection = false,
+  project,
 }: {
   client: ReturnType<typeof createChatClient>;
   initial: Conversation;
@@ -234,6 +237,7 @@ export function ChatSession({
   providersRevision?: number;
   focusMessage?: { id: string; request: number } | undefined;
   allowModelSelection?: boolean;
+  project?: Project | undefined;
 }) {
   const [store] = useState(() => new ChatStore(client, initial));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -278,7 +282,7 @@ export function ChatSession({
           setDiscovery({
             providerId,
             error:
-              'Discovery unavailable. Configure a connection or enter a model ID. Blank uses the selected connection’s default.',
+              'Discovery unavailable. Configure a connection or enter a model ID. Blank uses the project model default, then the selected connection’s default.',
           });
       });
     return () => controller.abort();
@@ -288,6 +292,7 @@ export function ChatSession({
     ((conversation.run?.providerId ?? '') === providerId
       ? conversation.run?.model
       : undefined) ??
+    (project?.model || undefined) ??
     provider?.model ??
     modelCatalog?.defaultModel ??
     '';
@@ -353,6 +358,31 @@ export function ChatSession({
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ThreadPrimitive.Root className="chat-thread">
+        {conversation.projectId && (
+          <details className="project-context">
+            <summary>
+              Project: {project?.name ?? 'Unavailable — reload projects'}
+            </summary>
+            <p>
+              Instructions for the next response (resolved on the server when
+              sending):
+            </p>
+            <pre>{project?.instructions || 'No project instructions.'}</pre>
+            <p>
+              Project model default:{' '}
+              {project?.model || 'Selected connection default'}. An explicit
+              model selection takes priority.
+            </p>
+          </details>
+        )}
+        {conversation.run && (
+          <details className="project-context">
+            <summary>Instructions used for last response</summary>
+            <pre>
+              {conversation.run.instructions || 'No custom instructions.'}
+            </pre>
+          </details>
+        )}
         {allowModelSelection && (
           <div className="model-picker">
             <label htmlFor={`${modelOptionsId}-provider`}>Connection</label>

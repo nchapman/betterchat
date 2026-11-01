@@ -406,6 +406,148 @@ test('renames, pins, archives, searches, and exports history without losing draf
   ).toHaveCount(0);
 });
 
+test('organizes project chats and sends inspectable project instructions and model defaults', async ({
+  page,
+  request,
+}) => {
+  const projectName = `Research ${crypto.randomUUID().slice(0, 8)}`;
+  const prompt = `Explain project ${projectName}`;
+  const instructions = `Answer concisely for ${projectName}.`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'Projects', exact: true }).click();
+  const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await projects.getByLabel('Project name').fill(projectName);
+  await projects.getByLabel('Project instructions').fill(instructions);
+  await projects.getByLabel('Default model ID').fill('fixture-alternate');
+  await projects
+    .getByRole('button', { name: 'Save project', exact: true })
+    .click();
+  await expect(
+    projects.getByRole('button', {
+      name: `Edit project ${projectName}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await projects.getByRole('button', { name: 'Close projects' }).click();
+  await account.getByLabel('Project view').selectOption({ label: projectName });
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByText(`Project: ${projectName}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    account.getByRole('combobox', { name: 'Model', exact: true }),
+  ).toHaveValue('fixture-alternate');
+  await account.getByRole('textbox', { name: 'Message' }).fill(prompt);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(account.getByText(`Fixture: ${prompt} — done.`)).toBeVisible();
+  const sent = (
+    (await (await request.get('http://127.0.0.1:4175/requests')).json()) as {
+      prompt: string;
+      model: string;
+      messages: { role: string; content: string }[];
+    }[]
+  ).find((item) => item.prompt === prompt);
+  expect(sent).toMatchObject({
+    model: 'fixture-alternate',
+    messages: [
+      { role: 'system', content: instructions },
+      { role: 'user', content: prompt },
+    ],
+  });
+  await account
+    .getByText('Instructions used for last response', { exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account.getByText(instructions, { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await account
+    .getByRole('textbox', { name: 'Message' })
+    .fill('keep this project draft');
+  await account.getByRole('button', { name: 'Projects', exact: true }).click();
+  await projects.getByLabel('Project name').fill(`${projectName} updated`);
+  await projects
+    .getByLabel('Project instructions')
+    .fill('Updated instructions for future responses.');
+  await projects
+    .getByRole('button', { name: 'Save project', exact: true })
+    .click();
+  await expect(
+    projects.getByRole('button', {
+      name: `Edit project ${projectName} updated`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await projects
+    .getByRole('button', { name: 'Delete project', exact: true })
+    .click();
+  await projects
+    .getByRole('button', { name: 'Confirm project deletion', exact: true })
+    .click();
+  await expect(projects.getByRole('alert')).toContainText('Move all chats out');
+  await projects
+    .getByRole('button', { name: 'Cancel deletion', exact: true })
+    .click();
+  await projects.getByRole('button', { name: 'Close projects' }).click();
+  await expect(
+    account.getByText(instructions, { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await account
+    .getByRole('button', { name: 'Chat details', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Chat details' })
+    .getByLabel('Chat project')
+    .selectOption('');
+  await expect(
+    account.getByText(`Project: ${projectName} updated`, { exact: true }),
+  ).toHaveCount(0);
+  await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    'keep this project draft',
+  );
+  await account.getByRole('button', { name: 'Projects', exact: true }).click();
+  await projects
+    .getByRole('button', { name: 'Delete project', exact: true })
+    .click();
+  await projects
+    .getByRole('button', { name: 'Confirm project deletion', exact: true })
+    .click();
+  await expect(
+    projects.getByRole('button', {
+      name: `Edit project ${projectName} updated`,
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await projects.getByRole('button', { name: 'Close projects' }).click();
+  await expect(account.getByLabel('Project view')).toHaveValue('all');
+  await page.reload();
+  // Remote bearer sessions intentionally remain in memory only.
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Account' })
+      .getByRole('button', { name: prompt, exact: true }),
+  ).toBeVisible();
+});
+
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({
   page,
 }) => {

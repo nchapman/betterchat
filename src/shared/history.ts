@@ -7,13 +7,15 @@ export const historyUpdateSchema = z
     title: z.string().trim().min(1).max(120).optional(),
     pinned: z.boolean().optional(),
     archived: z.boolean().optional(),
+    projectId: z.uuid().nullable().optional(),
   })
   .strict()
   .refine(
     (value) =>
       value.title !== undefined ||
       value.pinned !== undefined ||
-      value.archived !== undefined,
+      value.archived !== undefined ||
+      value.projectId !== undefined,
     'Provide a history change.',
   );
 export type HistoryUpdate = z.infer<typeof historyUpdateSchema>;

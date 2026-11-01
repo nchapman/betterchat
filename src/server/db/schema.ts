@@ -103,6 +103,21 @@ export const providers = sqliteTable(
   ],
 );
 
+export const projects = sqliteTable(
+  'projects',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    instructions: text('instructions').notNull(),
+    model: text('model').notNull(),
+    revision: integer('revision').notNull().default(0),
+  },
+  (table) => [index('projects_owner_id_idx').on(table.ownerId)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type ConversationRow = typeof conversations.$inferSelect;

@@ -8,6 +8,7 @@ import {
   type HistoryUpdate,
 } from '../../../shared/history';
 
+import type { Project } from '../../../shared/projects';
 type Client = ReturnType<typeof createAccountChatClient>;
 export function HistorySearch({
   client,
@@ -98,9 +99,11 @@ export function HistoryActions({
   client,
   conversation,
   onChange,
+  projects,
 }: {
   client: Client;
   conversation: Conversation;
+  projects?: Project[] | undefined;
   onChange: (conversation: Conversation) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -207,6 +210,31 @@ export function HistoryActions({
             Save title
           </button>
         </form>
+        <label>
+          Chat project
+          <select
+            value={conversation.projectId ?? ''}
+            disabled={blocked || !projects}
+            onChange={(event) =>
+              void update({ projectId: event.target.value || null })
+            }
+          >
+            <option value="">No project</option>
+            {conversation.projectId &&
+              !projects?.some(
+                (project) => project.id === conversation.projectId,
+              ) && (
+                <option value={conversation.projectId}>
+                  Unavailable project
+                </option>
+              )}
+            {projects?.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="chat-actions">
           <button
             type="button"

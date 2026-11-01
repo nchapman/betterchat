@@ -6,7 +6,10 @@ const requestSchema = z.object({
   model: z.enum(['fixture-model', 'fixture-alternate']),
   stream: z.literal(true),
   messages: z.array(
-    z.object({ role: z.enum(['user', 'assistant']), content: z.string() }),
+    z.object({
+      role: z.enum(['system', 'user', 'assistant']),
+      content: z.string(),
+    }),
   ),
 });
 

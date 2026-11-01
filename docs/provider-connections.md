@@ -11,7 +11,7 @@ All routes use the existing account cookie + CSRF token or bearer session. Paths
 - `POST /providers/:id`: update a visible, manageable connection. Omitted credentials retain existing values; `apiKey: ""` and `headers: {}` explicitly clear them.
 - `DELETE /providers/:id`: delete a manageable connection.
 - `GET /models?providerId=…`: authorized endpoint discovery and optional exact-ID models.dev enrichment, cached for one minute per connection.
-- Chat commands accept `providerId` and optional `model`; the run retains both. Omitting `model` uses the selected connection's default. Omitting `providerId` uses the legacy environment-configured provider, if present.
+- Chat commands accept `providerId` and optional `model`; the run retains both. Omitting `model` uses the project's model default when present, otherwise the selected connection's default. Omitting `providerId` uses the legacy environment-configured provider, if present.
 
 Only the instance owner can configure endpoints in this slice, including private personal connections. Members may use shared connections, but cannot configure arbitrary server-side endpoints until a member egress policy is implemented. Private connections are hidden from other accounts. Shared connections are intentionally usable by all authenticated, active accounts. Local/private-network endpoints are permitted for trusted owner configuration. Base URLs cannot contain embedded credentials, query strings, or fragments. Transport, authorization, and cookie headers cannot be overridden through custom headers; use the API-key field for bearer authorization. Requests do not follow redirects.
 

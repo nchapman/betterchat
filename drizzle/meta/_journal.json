@@ -36,6 +36,13 @@
       "when": 1793515359713,
       "tag": "0004_history_search",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1793517077867,
+      "tag": "0005_projects",
+      "breakpoints": true
     }
   ]
 }

@@ -73,6 +73,30 @@ const command = (
 });
 
 describe('gated streaming slice over the actual AI SDK/provider boundary', () => {
+  it('sends resolved instructions as a system message and records the selected project model', async () => {
+    const state = service.create();
+    service.command(state.id, command(state, 'project request'), undefined, {
+      model: 'fixture-alternate',
+      instructions: 'Answer with concise research notes.',
+    });
+    const done = await terminal(state.id);
+    expect(done.run).toMatchObject({
+      status: 'completed',
+      model: 'fixture-alternate',
+      instructions: 'Answer with concise research notes.',
+    });
+    expect(fixture.requests[0]).toMatchObject({
+      model: 'fixture-alternate',
+      messages: [
+        { role: 'system', content: 'Answer with concise research notes.' },
+        { role: 'user', content: 'project request' },
+      ],
+    });
+    expect(done.messages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+    ]);
+  });
   it('streams text into app-owned messages and sends only server history to the model', async () => {
     const state = await client.create(signal());
     const accepted = await client.command(

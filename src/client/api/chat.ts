@@ -15,6 +15,8 @@ import {
   type ProviderInput,
 } from '../../shared/providers';
 
+import { projectSchema, type ProjectInput } from '../../shared/projects';
+
 export class ChatApiError extends Error {
   constructor(
     public readonly status: number,
@@ -76,6 +78,31 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async projects(signal: AbortSignal) {
+      return projectSchema
+        .array()
+        .max(20)
+        .parse(await (await request('', {}, signal, false, 'projects')).json());
+    },
+    async saveProject(input: ProjectInput, signal: AbortSignal, id?: string) {
+      const response = await request(
+        id ? `/${encodeURIComponent(id)}` : '',
+        { method: 'POST', body: JSON.stringify(input) },
+        signal,
+        false,
+        'projects',
+      );
+      return projectSchema.parse(await response.json());
+    },
+    async deleteProject(id: string, signal: AbortSignal) {
+      await request(
+        `/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        signal,
+        false,
+        'projects',
+      );
+    },
     async providers(signal: AbortSignal) {
       const response = await request('', {}, signal, false, 'providers');
       return providerSummarySchema
@@ -144,7 +171,15 @@ function createClient(
       const response = await request('', {}, signal);
       return conversationSchema.array().parse(await response.json());
     },
-    create: (signal: AbortSignal) => json('', { method: 'POST' }, signal),
+    create: (signal: AbortSignal, projectId?: string) =>
+      json(
+        '',
+        {
+          method: 'POST',
+          ...(projectId ? { body: JSON.stringify({ projectId }) } : {}),
+        },
+        signal,
+      ),
     get: (id: string, signal: AbortSignal) =>
       json(`/${encodeURIComponent(id)}`, {}, signal),
     command: (id: string, command: ChatCommand, signal: AbortSignal) =>

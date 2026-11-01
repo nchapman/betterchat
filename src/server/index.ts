@@ -15,6 +15,7 @@ import { SqliteConversationPersistence } from './chat/persistence.js';
 
 import { ModelCatalogService } from './services/model-catalog.js';
 import { ProviderService } from './services/providers.js';
+import { ProjectService } from './services/projects.js';
 import { SecretBox, loadSecretKey } from './services/secret-box.js';
 import { providers as providerTable } from './db/schema.js';
 
@@ -47,9 +48,9 @@ const chat = new ConversationService(
   async function* (messages, signal, model, context) {
     if (context?.providerId && context.ownerId) {
       const connection = providers.resolve(context.ownerId, context.providerId);
-      yield* createGenerator(connection)(messages, signal, model);
+      yield* createGenerator(connection)(messages, signal, model, context);
     } else if (generator) {
-      yield* generator(messages, signal, model);
+      yield* generator(messages, signal, model, context);
     } else {
       throw new Error(
         'Select a configured provider connection before sending.',
@@ -76,6 +77,7 @@ const app = createApp({
   ...(spike ? { spike } : {}),
   chat,
   providers,
+  projects: new ProjectService(database.db),
   ...(spikeConfig
     ? {
         models: new ModelCatalogService({

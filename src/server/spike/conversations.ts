@@ -70,7 +70,7 @@ export class ConversationService {
     persistence?.recoverInterrupted();
   }
 
-  create(ownerId?: string): Conversation {
+  create(ownerId?: string, projectId?: string): Conversation {
     for (const [id, entry] of this.entries) {
       if (
         Date.now() - entry.lastAccess > 3_600_000 &&
@@ -92,6 +92,7 @@ export class ConversationService {
     const state: Conversation = {
       id: randomUUID(),
       revision: 0,
+      ...(projectId ? { projectId } : {}),
       messages: [],
       run: null,
     };
@@ -166,6 +167,7 @@ export class ConversationService {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
       ...(input.archived !== undefined ? { archived: input.archived } : {}),
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
     };
     try {
       this.publish(entry);
@@ -230,7 +232,12 @@ export class ConversationService {
     for (const listener of entry.listeners) listener();
   }
 
-  command(id: string, command: ChatCommand, ownerId?: string): Conversation {
+  command(
+    id: string,
+    command: ChatCommand,
+    ownerId?: string,
+    defaults?: { model: string; instructions: string },
+  ): Conversation {
     const entry = this.entry(id, ownerId);
     const hash = createHash('sha256')
       .update(JSON.stringify(command))
@@ -302,9 +309,12 @@ export class ConversationService {
     const modelMessages = structuredClone(
       state.messages.filter((message) => !message.outdated),
     );
-    const model = command.model;
+    const model = command.model ?? (defaults?.model || undefined);
     const run: NonNullable<Conversation['run']> = {
       ...(model ? { model } : {}),
+      ...(defaults?.instructions
+        ? { instructions: defaults.instructions }
+        : {}),
       ...(command.providerId ? { providerId: command.providerId } : {}),
       id: randomUUID(),
       status: 'running',
@@ -368,6 +378,7 @@ export class ConversationService {
         {
           ...(entry.ownerId ? { ownerId: entry.ownerId } : {}),
           ...(run.providerId ? { providerId: run.providerId } : {}),
+          ...(run.instructions ? { instructions: run.instructions } : {}),
         },
       )) {
         if (controller.signal.aborted || entry.state.run !== run) break;

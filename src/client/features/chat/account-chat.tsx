@@ -9,6 +9,8 @@ import { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
 import type { ProviderSummary } from '../../../shared/providers';
 import { ProviderSettings } from './provider-settings';
+import { ProjectSettings } from './project-settings';
+import type { Project } from '../../../shared/projects';
 import { HistoryActions, HistorySearch } from './history-controls';
 import {
   conversationTitle as title,
@@ -54,6 +56,28 @@ export function AccountChat({
     id: string;
     request: number;
   }>();
+  const [projectList, setProjectList] = useState<Project[]>();
+  const [projectsError, setProjectsError] = useState('');
+  const [projectsRevision, setProjectsRevision] = useState(0);
+  const [projectFilter, setProjectFilter] = useState('all');
+  useEffect(() => {
+    const controller = new AbortController();
+    void client
+      .projects(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setProjectList(items);
+          setProjectsError('');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setProjectsError(
+            'Could not load projects. Open Projects and reload to retry.',
+          );
+      });
+    return () => controller.abort();
+  }, [client, projectsRevision]);
   const [providers, setProviders] = useState<ProviderSummary[]>();
   const [providersError, setProvidersError] = useState('');
   const [providersRevision, setProvidersRevision] = useState(0);
@@ -106,7 +130,12 @@ export function AccountChat({
     setBusy(true);
     setError('');
     try {
-      const created = await client.create(controller.signal);
+      const created = await client.create(
+        controller.signal,
+        projectFilter === 'all' || projectFilter === 'unassigned'
+          ? undefined
+          : projectFilter,
+      );
       setConversations((items) => [created, ...items]);
       setVisitedIds((ids) => new Set(ids).add(created.id));
       setActiveId(created.id);
@@ -170,6 +199,7 @@ export function AccountChat({
       setVisitedIds((ids) => new Set(ids).add(snapshot.id));
       setActiveId(snapshot.id);
       setShowArchived(Boolean(snapshot.archived));
+      setProjectFilter('all');
       setHistoryOpen(false);
       setFocusMessage(
         result.messageId
@@ -187,7 +217,14 @@ export function AccountChat({
     }
   }
   const visibleConversations = conversations
-    .filter((item) => Boolean(item.archived) === showArchived)
+    .filter(
+      (item) =>
+        Boolean(item.archived) === showArchived &&
+        (projectFilter === 'all' ||
+          (projectFilter === 'unassigned'
+            ? !item.projectId
+            : item.projectId === projectFilter)),
+    )
     .toSorted((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   const activeConversation = conversations.find((item) => item.id === activeId);
   return (
@@ -216,6 +253,40 @@ export function AccountChat({
             New chat
           </button>
         </div>
+        <ProjectSettings
+          client={client}
+          projects={projectList}
+          error={projectsError}
+          onReload={() => setProjectsRevision((value) => value + 1)}
+          onSaved={(project) => {
+            setProjectList((items) => [
+              ...(items ?? []).filter((item) => item.id !== project.id),
+              project,
+            ]);
+            setProjectsRevision((value) => value + 1);
+          }}
+          onDeleted={(id) => {
+            setProjectList((items) => items?.filter((item) => item.id !== id));
+            setProjectFilter((value) => (value === id ? 'all' : value));
+            setProjectsRevision((value) => value + 1);
+          }}
+        />
+        <label>
+          Project view
+          <select
+            value={projectFilter}
+            onChange={(event) => setProjectFilter(event.target.value)}
+          >
+            <option value="all">All projects</option>
+            <option value="unassigned">No project</option>
+            {projectList?.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {projectsError && <p role="alert">{projectsError}</p>}
         <HistorySearch
           client={client}
           onOpen={(result) => void openSearchResult(result)}
@@ -313,6 +384,7 @@ export function AccountChat({
             client={client}
             conversation={activeConversation}
             onChange={updateConversation}
+            projects={projectList}
           />
         )}
         <div className="sidebar-account">{accountControls}</div>
@@ -365,6 +437,9 @@ export function AccountChat({
                   providers={providers}
                   providersRevision={providersRevision}
                   allowModelSelection
+                  project={projectList?.find(
+                    (project) => project.id === conversation.projectId,
+                  )}
                 />
               </div>
             ))}

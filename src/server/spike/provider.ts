@@ -14,7 +14,7 @@ export type Generate = (
   messages: ChatMessage[],
   signal: AbortSignal,
   model?: string,
-  context?: { ownerId?: string; providerId?: string },
+  context?: { ownerId?: string; providerId?: string; instructions?: string },
 ) => AsyncIterable<ModelEvent>;
 
 export function createGenerator(config: ProviderConfig): Generate {
@@ -26,9 +26,10 @@ export function createGenerator(config: ProviderConfig): Generate {
     // Do not forward credentials through redirects to an unexpected host.
     fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }),
   });
-  return async function* generate(messages, signal, model) {
+  return async function* generate(messages, signal, model, context) {
     const result = streamText({
       model: provider.chatModel(model ?? config.model),
+      ...(context?.instructions ? { system: context.instructions } : {}),
       messages: messages.map(({ role, text }) => ({ role, content: text })),
       abortSignal: signal,
       maxOutputTokens: 2_048,

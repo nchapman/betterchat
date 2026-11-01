@@ -17,6 +17,7 @@ export const chatRunSchema = z.object({
   replacesResponse: z.boolean(),
   error: z.string().optional(),
   finishReason: z.string().optional(),
+  instructions: z.string().max(8000).optional(),
   model: modelIdSchema.optional(),
   providerId: z.uuid().optional(),
 });
@@ -26,6 +27,7 @@ export const conversationSchema = z.object({
   title: z.string().max(120).optional(),
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
+  projectId: z.uuid().nullable().optional(),
   messages: z.array(chatMessageSchema),
   run: chatRunSchema.nullable(),
 });
