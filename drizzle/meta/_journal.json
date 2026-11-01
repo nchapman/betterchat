@@ -71,6 +71,20 @@
       "when": 1793527236353,
       "tag": "0009_mcp",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1793533579481,
+      "tag": "0010_rich_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1793535164766,
+      "tag": "0011_document_queue_order",
+      "breakpoints": true
     }
   ]
 }

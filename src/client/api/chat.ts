@@ -252,6 +252,23 @@ function createClient(
         )
       ).blob();
     },
+    async documentAction(
+      id: string,
+      action: 'retry' | 'cancel',
+      signal: AbortSignal,
+    ) {
+      return documentSchema.parse(
+        await (
+          await request(
+            `/${encodeURIComponent(id)}/${action}`,
+            { method: 'POST' },
+            signal,
+            false,
+            'documents',
+          )
+        ).json(),
+      );
+    },
     async deleteDocument(id: string, signal: AbortSignal) {
       await request(
         `/${encodeURIComponent(id)}`,

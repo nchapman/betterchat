@@ -49,7 +49,7 @@ export function BackupSettings({
     setError('');
     if (!file) return;
     if (file.size > MAX_BACKUP_BYTES) {
-      setError('Choose a text backup no larger than 8 MB.');
+      setError('Choose a JSON backup no larger than 8 MB.');
       return;
     }
     setBusy(true);
@@ -57,7 +57,7 @@ export function BackupSettings({
       const parsed = backupSchema.safeParse(JSON.parse(await file.text()));
       if (!parsed.success)
         throw new Error(
-          'This is not a valid BetterChat version-1 text backup. Check the version, limits, IDs, and project references.',
+          'This is not a valid BetterChat version-1 JSON backup. Check the version, limits, IDs, and project references.',
         );
       setPending({ requestId: crypto.randomUUID(), backup: parsed.data });
     } catch (cause) {
@@ -125,15 +125,16 @@ export function BackupSettings({
           </button>
         </header>
         <p>
-          Text backup v1 includes your chats, projects, recorded instructions,
-          and original supported UTF-8 documents. It does not contain passwords,
-          sessions, provider credentials, or unsupported binary files. Keep it
-          private. Stop all responses before exporting. The text-backup limit is
-          8 MB; for larger accounts, use individual Chat details exports or an
-          operator-managed volume backup.
+          JSON backup v1 includes your chats, projects, recorded instructions,
+          and original supported documents, including PDF, DOCX, and XLSX bytes.
+          It does not contain passwords, sessions, or provider credentials. Keep
+          it private. Finish all responses and document processing before
+          exporting; retry or delete unsuccessful documents first. The backup
+          limit is 8 MB, including base64 expansion of binary files. For larger
+          accounts, use an operator-managed volume backup.
         </p>
         <button type="button" disabled={busy} onClick={() => void download()}>
-          Download text backup
+          Download JSON backup
         </button>
         <fieldset disabled={busy}>
           <legend>Import as new copies</legend>
@@ -141,7 +142,9 @@ export function BackupSettings({
             Import is additive: existing chats are not overwritten. IDs are
             remapped and unfinished responses are marked failed, never resumed.
             Connection references are retained; choose an authorized connection
-            if one is unavailable on this instance.
+            if one is unavailable on this instance. Imported PDF and Office
+            originals are queued for fresh local extraction; saved chat evidence
+            remains historical data. Check Documents and knowledge for progress.
           </p>
           <label>
             Backup file
@@ -159,8 +162,8 @@ export function BackupSettings({
                 {pending.backup.projects.length} projects.
               </p>
               <p>
-                {pending.backup.documents?.length ?? 0} original UTF-8 documents
-                are included.
+                {pending.backup.documents?.length ?? 0} original documents are
+                included.
               </p>
               <label>
                 <input

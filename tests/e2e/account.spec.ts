@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { richDocumentFixtures } from '../fixtures/rich-documents';
 
 // These browser flows share the single-owner bootstrap database.
 test.describe.configure({ mode: 'default' });
@@ -651,7 +652,7 @@ test('downloads a private text backup and safely retries an additive import with
   const dialog = page.getByRole('dialog', { name: 'Backup and restore' });
   const downloading = page.waitForEvent('download');
   await dialog
-    .getByRole('button', { name: 'Download text backup', exact: true })
+    .getByRole('button', { name: 'Download JSON backup', exact: true })
     .click();
   const downloaded = await downloading;
   const original = JSON.parse(
@@ -1133,14 +1134,14 @@ test('uploads private files, previews multi-document evidence, sends it explicit
     'No document excerpts are included in future requests.',
   );
   await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
-    name: 'unsupported.pdf',
+    name: 'unsupported.doc',
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF fake fixture'),
   });
   await dialog
     .getByRole('button', { name: 'Upload document', exact: true })
     .click();
-  await expect(dialog.getByRole('alert')).toContainText('not supported yet');
+  await expect(dialog.getByRole('alert')).toContainText('Choose a supported');
 });
 
 test('searches explicitly with both providers and attaches, inspects, and removes web evidence', async ({
@@ -2098,4 +2099,244 @@ test('sets up the owner and resumes remote authentication through bearer session
   );
   expect(recovered.status).toBe(200);
   expect(recovered.conversation.messages).toHaveLength(2);
+});
+
+test('processes PDF and Office files, consents to evidence, and restores exact binary originals', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const marker = crypto.randomUUID().slice(0, 8);
+  const fixtures = richDocumentFixtures().map((fixture) => ({
+    ...fixture,
+    name: `${marker}-${fixture.name}`,
+  }));
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Documents and knowledge',
+    exact: true,
+  });
+  for (const fixture of fixtures) {
+    await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
+      name: fixture.name,
+      mimeType: 'application/octet-stream',
+      buffer: fixture.bytes,
+    });
+    await dialog
+      .getByRole('button', { name: 'Upload document', exact: true })
+      .click();
+    await expect(
+      dialog
+        .getByRole('region', { name: fixture.name, exact: true })
+        .getByRole('status'),
+    ).toHaveText('Processing: ready', { timeout: 20_000 });
+    await dialog
+      .getByRole('checkbox', { name: `Select ${fixture.name}`, exact: true })
+      .check();
+    const downloading = page.waitForEvent('download');
+    await dialog
+      .getByRole('button', { name: `Download ${fixture.name}`, exact: true })
+      .click();
+    const downloaded = await downloading;
+    expect(downloaded.suggestedFilename()).toBe(fixture.name);
+    expect(await readFile((await downloaded.path())!)).toEqual(fixture.bytes);
+  }
+  await dialog
+    .getByRole('button', { name: 'Preview excerpts', exact: true })
+    .click();
+  const preview = dialog.getByRole('region', { name: 'Document preview' });
+  for (const fixture of fixtures)
+    await expect(preview).toContainText(fixture.text);
+  await expect(preview).toContainText('Page 1');
+  await expect(preview).toContainText('Sheet: Mission budget');
+  await preview
+    .getByRole('checkbox', {
+      name: 'Store these excerpts and send them to this chat’s model',
+      exact: true,
+    })
+    .check();
+  await preview
+    .getByRole('button', { name: 'Use document excerpts', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'Active document context' }),
+  ).toContainText('CEDAR');
+  await dialog
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+  const prompt = `Compare rich document missions ${marker}`;
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(prompt);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  const calls = await (
+    await request.get('http://127.0.0.1:4175/requests')
+  ).json();
+  const call = calls.find((item: { prompt: string }) => item.prompt === prompt);
+  for (const fixture of fixtures)
+    expect(call.messages[0]).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining(fixture.text),
+    });
+  await account
+    .getByRole('button', { name: 'Backup / restore', exact: true })
+    .click();
+  const backupDialog = page.getByRole('dialog', { name: 'Backup and restore' });
+  const exporting = page.waitForEvent('download');
+  await backupDialog
+    .getByRole('button', { name: 'Download JSON backup', exact: true })
+    .click();
+  const exported = JSON.parse(
+    await readFile((await (await exporting).path())!, 'utf8'),
+  );
+  const originals = exported.documents.filter((file: { name: string }) =>
+    fixtures.some((fixture) => fixture.name === file.name),
+  );
+  expect(originals).toHaveLength(3);
+  for (const fixture of fixtures)
+    expect(
+      Buffer.from(
+        originals.find((file: { name: string }) => file.name === fixture.name)
+          .originalBase64,
+        'base64',
+      ),
+    ).toEqual(fixture.bytes);
+  await backupDialog
+    .getByRole('button', { name: 'Close backup settings', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  for (const fixture of fixtures) {
+    page.once('dialog', (confirmation) => confirmation.accept());
+    await dialog
+      .getByRole('button', { name: `Delete ${fixture.name}`, exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('region', { name: fixture.name, exact: true }),
+    ).toHaveCount(0);
+  }
+  await dialog
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Backup / restore', exact: true })
+    .click();
+  await backupDialog.getByLabel('Backup file').setInputFiles({
+    name: 'rich-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        ...exported,
+        conversations: [],
+        projects: [],
+        documents: originals.map((file: object) => ({
+          ...file,
+          content: 'FORGED DERIVED TEXT',
+        })),
+      }),
+    ),
+  });
+  await backupDialog
+    .getByRole('checkbox', {
+      name: 'I understand this adds new copies to my account.',
+    })
+    .check();
+  await backupDialog
+    .getByRole('button', { name: 'Import backup', exact: true })
+    .click();
+  await expect(backupDialog.getByRole('status')).toContainText(
+    '3 documents imported.',
+  );
+  await backupDialog
+    .getByRole('button', { name: 'Close backup settings', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  for (const fixture of fixtures) {
+    await expect(
+      dialog
+        .getByRole('region', { name: fixture.name, exact: true })
+        .getByRole('status'),
+    ).toHaveText('Processing: ready', { timeout: 20_000 });
+    await dialog
+      .getByRole('checkbox', { name: `Select ${fixture.name}`, exact: true })
+      .check();
+    const downloading = page.waitForEvent('download');
+    await dialog
+      .getByRole('button', { name: `Download ${fixture.name}`, exact: true })
+      .click();
+    expect(await readFile((await (await downloading).path())!)).toEqual(
+      fixture.bytes,
+    );
+  }
+  await dialog
+    .getByRole('button', { name: 'Preview excerpts', exact: true })
+    .click();
+  await expect(preview).not.toContainText('FORGED DERIVED TEXT');
+  for (const fixture of fixtures)
+    await expect(preview).toContainText(fixture.text);
+  // Failed jobs keep originals and can be retried without another upload.
+  const malformed = `${marker}-malformed.pdf`;
+  await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
+    name: malformed,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4 malformed'),
+  });
+  await dialog
+    .getByRole('button', { name: 'Upload document', exact: true })
+    .click();
+  const failed = dialog.getByRole('region', { name: malformed, exact: true });
+  await expect(failed.getByRole('status')).toHaveText('Processing: failed', {
+    timeout: 20_000,
+  });
+  await expect(failed.getByRole('checkbox')).toBeDisabled();
+  const retried = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/retry') &&
+      response.request().method() === 'POST',
+  );
+  await failed
+    .getByRole('button', { name: `Retry processing ${malformed}`, exact: true })
+    .click();
+  expect((await retried).ok()).toBe(true);
+  await expect(failed.getByRole('status')).toHaveText('Processing: failed', {
+    timeout: 20_000,
+  });
+  for (const name of [...fixtures.map((fixture) => fixture.name), malformed]) {
+    page.once('dialog', (confirmation) => confirmation.accept());
+    await dialog
+      .getByRole('button', { name: `Delete ${name}`, exact: true })
+      .click();
+    await expect(dialog.getByRole('region', { name, exact: true })).toHaveCount(
+      0,
+    );
+  }
 });

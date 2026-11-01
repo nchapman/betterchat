@@ -1,21 +1,26 @@
 # Remaining first-release work
 
-Audit against PLAN.md after the text-document/operator-backup slice (`07ebbb1`) and
-the integrated explicit HTTP MCP slice. This is a remaining-work list, not release
+Audit against PLAN.md after the integrated text/PDF/Office document-processing,
+explicit HTTP MCP, draft-recovery, and command-palette slices. This is a remaining-work list, not release
 sign-off. Earlier account, provider/models.dev, durable chat, history, context,
 rendering, search, document, and Docker evidence remains in their feature guides.
 
 ## Files and knowledge
 
-- PDF, DOCX, XLSX extraction; scanned-PDF/image OCR; image inputs for capable models.
-- Isolated workers/jobs with progress, cancellation/retry/restart recovery and
-  parser resource limits. Current UTF-8 decoding is small and synchronous.
+- Scanned-PDF/image OCR and image inputs for capable models. Bounded text-bearing
+  PDF/DOCX/XLSX extraction and binary-original backup/import are implemented.
+- Filesystem-backed original/derived artifacts with migration and deletion/recovery
+  consistency; originals currently remain bounded SQLite records. Extraction versioning,
+  stronger OS sandbox/RSS controls, and broader complex-format fixtures remain.
+  Managed subprocess jobs now provide persisted states, FIFO scheduling,
+  cancellation/retry, shutdown/startup recovery, and input/output/time/heap limits.
 - Larger/indexed retrieval and supported embedding policy; representative complex
   document/table fixtures and multi-document answer-quality checks.
 - General citation/source side panel and linked attribution, not only inspectable
   copied filename/line/hash excerpts and model-written citations.
-- Binary/file-inclusive archive extensions beyond supported UTF-8 originals,
-  larger/streamed backups, large-history limits/performance, PDF conversation export.
+- Archive extensions for future image formats, larger/streamed backups,
+  large-history limits/performance, and PDF conversation export. Supported text,
+  PDF, DOCX, and XLSX originals now round-trip through bounded JSON backups.
 
 ## MCP and built-in execution
 
@@ -58,7 +63,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
 - TLS/reverse-proxy Secure-cookie and disconnect behavior, and streaming-drain/crash
   recovery. The current core-flow suite now passes in Chromium/Firefox/WebKit,
   including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
-  OAuth and future binary/multimodal flows still need their own browser coverage.
+  PDF/Office uploads, processing, evidence, and binary restoration now also pass
+  all three engines; OAuth and future multimodal flows still need coverage.
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks.
 - Existing-volume permission migration/inspection. New files use 0600 and new

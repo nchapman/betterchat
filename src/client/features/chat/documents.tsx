@@ -3,7 +3,9 @@ import type { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
 import {
   MAX_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENT_BYTES,
   TEXT_EXTENSIONS,
+  SUPPORTED_DOCUMENT_EXTENSIONS,
   type DocumentInfo,
   type DocumentContext,
   type DocumentQuery,
@@ -21,7 +23,7 @@ export function DocumentSources({ value }: { value: DocumentContext }) {
       {value.sources.map((source, index) => (
         <details key={index}>
           <summary>
-            {source.name} · lines {source.startLine}–{source.endLine}
+            {source.name} · extracted lines {source.startLine}–{source.endLine}
           </summary>
           <pre>{source.text}</pre>
           <p>File SHA-256: {source.sha256}</p>
@@ -45,6 +47,7 @@ export function Documents({
   const dialog = useRef<HTMLDialogElement>(null),
     request = useRef<AbortController>(null),
     picker = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<DocumentInfo[]>([]),
     [state, setState] = useState<Conversation>();
   const [selected, setSelected] = useState<string[]>([]),
@@ -57,6 +60,31 @@ export function Documents({
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (
+      !open ||
+      !files.some((file) => ['queued', 'processing'].includes(file.status))
+    )
+      return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void client.documents(controller.signal).then(
+        (library) => {
+          if (!controller.signal.aborted) setFiles(library);
+        },
+        () => {
+          if (!controller.signal.aborted)
+            setError(
+              'Processing status could not be refreshed. Reload documents to retry.',
+            );
+        },
+      );
+    }, 1500);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, files, client]);
   async function run(work: (signal: AbortSignal) => Promise<void>) {
     request.current?.abort();
     const controller = new AbortController();
@@ -124,6 +152,7 @@ export function Documents({
         className="text-button"
         onClick={() => {
           dialog.current?.showModal();
+          setOpen(true);
           void run(load);
         }}
       >
@@ -133,7 +162,10 @@ export function Documents({
         ref={dialog}
         className="provider-dialog"
         aria-label="Documents and knowledge"
-        onClose={() => request.current?.abort()}
+        onClose={() => {
+          setOpen(false);
+          request.current?.abort();
+        }}
       >
         <header>
           <h2>Documents and knowledge</h2>
@@ -146,10 +178,11 @@ export function Documents({
           </button>
         </header>
         <p>
-          Private reusable UTF-8 text, Markdown, CSV, and code files. Up to 20
-          files, 128,000 bytes each. PDF, Office, OCR, and images are not
-          supported yet. Extraction and keyword matching stay on this server; no
-          embeddings service is contacted.
+          Private reusable UTF-8 text, Markdown, CSV, code, PDF, DOCX, and XLSX
+          files. Up to 20 files: 128,000 bytes for text, 2,000,000 bytes for PDF
+          and Office. Parsing runs locally in a separate process, one file at a
+          time. No embeddings service is contacted. Scanned PDFs, OCR, images,
+          and legacy Office formats are not supported yet.
         </p>
         <p>
           Only approved excerpts go to the model on future sends. They remain
@@ -157,6 +190,24 @@ export function Documents({
           original file. Remove active document context to stop future
           inclusion; delete the chat to remove its saved copies.
         </p>
+        <details>
+          <summary>Extraction limits and recovery</summary>
+          <p>
+            PDF text only (up to 50 pages); DOCX main-document paragraphs and
+            tables; XLSX stored cell values with sheet/row labels. Layout,
+            charts, embedded objects, headers, and images are not reproduced.
+            Formulas are never executed; cached values can be stale. Extracted
+            line numbers refer to the preview, not the original layout.
+          </p>
+          <p>
+            Jobs have a 15-second deadline and a 128,000-byte extracted-text
+            limit. Files exceeding limits fail rather than silently truncate.
+            Closing this panel does not cancel processing. Cancel queued or
+            processing files below; retry failed, cancelled, or interrupted jobs
+            without uploading again. Uploaded originals remain available to
+            download until deleted.
+          </p>
+        </details>
         <button type="button" disabled={busy} onClick={() => void run(load)}>
           Reload documents
         </button>
@@ -165,8 +216,14 @@ export function Documents({
             event.preventDefault();
             if (!file) return;
             void run(async (signal) => {
-              if (file.size > MAX_DOCUMENT_BYTES)
-                throw new Error('File exceeds 128,000 bytes.');
+              const text = TEXT_EXTENSIONS.includes(
+                file.name.split('.').at(-1)?.toLowerCase() ?? '',
+              );
+              const limit = text ? MAX_TEXT_DOCUMENT_BYTES : MAX_DOCUMENT_BYTES;
+              if (file.size > limit)
+                throw new Error(
+                  `File exceeds ${limit.toLocaleString('en-US')} bytes.`,
+                );
               const added = await client.uploadDocument(
                 file,
                 inProject ? (state?.projectId ?? null) : null,
@@ -176,9 +233,10 @@ export function Documents({
               if (signal.aborted) return;
               setFile(null);
               if (picker.current) picker.current.value = '';
-              setSelected((ids) =>
-                ids.includes(added.id) ? ids : [...ids.slice(0, 4), added.id],
-              );
+              if (added.status === 'ready')
+                setSelected((ids) =>
+                  ids.includes(added.id) ? ids : [...ids.slice(0, 4), added.id],
+                );
             });
           }}
         >
@@ -189,7 +247,9 @@ export function Documents({
               <input
                 ref={picker}
                 type="file"
-                accept={TEXT_EXTENSIONS.map((ext) => '.' + ext).join(',')}
+                accept={SUPPORTED_DOCUMENT_EXTENSIONS.map(
+                  (ext) => '.' + ext,
+                ).join(',')}
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
               />
             </label>
@@ -218,7 +278,8 @@ export function Documents({
                   type="checkbox"
                   checked={selected.includes(document.id)}
                   disabled={
-                    !selected.includes(document.id) && selected.length >= 5
+                    document.status !== 'ready' ||
+                    (!selected.includes(document.id) && selected.length >= 5)
                   }
                   onChange={(event) => {
                     setSelected((ids) =>
@@ -236,6 +297,36 @@ export function Documents({
                 {document.projectId ? 'project-associated' : 'account library'}{' '}
                 · {document.createdAt}
               </p>
+              <p role="status">Processing: {document.status}</p>
+              {document.error && <p role="alert">{document.error}</p>}
+              {[
+                'queued',
+                'processing',
+                'failed',
+                'cancelled',
+                'interrupted',
+              ].includes(document.status) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void run(async (signal) => {
+                      await client.documentAction(
+                        document.id,
+                        ['queued', 'processing'].includes(document.status)
+                          ? 'cancel'
+                          : 'retry',
+                        signal,
+                      );
+                      await load(signal);
+                    })
+                  }
+                >
+                  {['queued', 'processing'].includes(document.status)
+                    ? 'Cancel'
+                    : 'Retry'}{' '}
+                  processing {document.name}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -293,7 +384,13 @@ export function Documents({
           </p>
           <button
             type="button"
-            disabled={!selected.length}
+            disabled={
+              !selected.length ||
+              selected.some(
+                (id) =>
+                  files.find((file) => file.id === id)?.status !== 'ready',
+              )
+            }
             onClick={() =>
               void run(async (signal) => {
                 const input = { documentIds: selected, query };

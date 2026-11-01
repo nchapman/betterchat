@@ -1,6 +1,6 @@
-# Text backups and additive restore
+# Document-inclusive JSON backups and additive restore
 
-Open **Backup / restore** in the history sidebar. **Download text backup** downloads a private, versioned JSON file containing your projects, conversations (including archived chats), original supported UTF-8 documents, model/provider references, and the latest recorded run instructions/evidence. Stop or finish every response first. Store the file securely: it contains conversation text and instructions, even though it excludes account credentials.
+Open **Backup / restore** in the history sidebar. **Download JSON backup** downloads a private, versioned JSON file containing your projects, conversations (including archived chats), original supported text/PDF/DOCX/XLSX documents, model/provider references, and the latest recorded run instructions/evidence. Finish every response and document job first; retry or delete unsuccessful documents before exporting. Store the file securely: it contains conversation text and instructions, even though it excludes account credentials.
 
 Select the file under **Import as new copies**, review the counts, and confirm. Import never overwrites existing records. Project, document, conversation, message, and run IDs are regenerated; project membership and references to included originals are remapped. Titles, pin/archive state, message text, outdated-answer markers, project settings, and run metadata are retained. Unfinished imported runs become failed and are never executed automatically. Imported content is indexed for account-private history search.
 
@@ -9,12 +9,14 @@ Provider IDs are references, not exported connections. Import does not grant acc
 ## Scope and limits
 
 - Format: `betterchat.backup`, version `1`. This is distinct from the single-conversation JSON export format.
-- Text/UTF-8-file JSON archive, **8,000,000 bytes maximum**. The import HTTP body allows another 1,000 bytes for its request envelope. Other chat endpoints retain their existing body limits.
+- Document-inclusive JSON archive, **8,000,000 bytes maximum**, including base64 expansion of binary originals. The import HTTP body allows another 1,000 bytes for its request envelope. Other chat endpoints retain their existing body limits.
 - No accounts, sessions, password hashes, account-global preferences, provider configuration/credentials, encryption keys, command-replay history, unsupported binary files, or instance configuration are exported. Project/conversation parameters and context-compaction metadata are included; summary boundaries and recorded context references are remapped on import. See [context controls](context.md). Unknown fields and versions are rejected, not silently discarded.
 - Current account limits remain 20 documents / 20 projects / 20 chats, with up to 41 stored messages per chat (new sends stop at 40, but a final answer can create the 41st after an earlier empty response). Imported text has a 32,000-character per-message limit. Imports cannot exceed destination capacity and never remove existing data to make room.
 - A valid account can exceed the 8 MB backup cap. Full-account export then fails explicitly rather than producing a partial backup. Use individual **Chat details** exports to retain transcripts, or an operator-managed volume copy. Single-chat exports are not directly accepted by this importer. Larger/streamed archives remain release work. See the verified stopped-instance restore workflow in [operations](operations.md).
 - A damaged record or invalid project reference blocks whole-account export rather than silently omitting data. Repair/restore is required. The exporter does not identify individual damaged record IDs yet.
-- This is not a disaster-recovery backup. Operator backups must include the database/WAL consistently, the encryption key, and file directories; stop the instance for a consistent full-volume copy. The separate [operator tool](operations.md) implements stopped-instance backup/restore; supported UTF-8 originals now round-trip in this user archive. PDF/Office/image and other binary portability remain pending.
+- This is not a disaster-recovery backup. Operator backups must include the database/WAL consistently, the encryption key, and file directories; stop the instance for a consistent full-volume copy. The separate [operator tool](operations.md) implements stopped-instance backup/restore; supported text/PDF/DOCX/XLSX originals now round-trip in this user archive. Image and other unsupported binary portability remain pending.
+
+Binary originals are checksum/signature/size validated on import. Their saved derived text is discarded, and fresh extraction is queued locally after the atomic import. View progress in **Documents and knowledge**; imported originals can be downloaded before processing completes. Historical conversation excerpts remain imported data, not a fresh verification of their attribution. Old version-1 backups without these optional binary fields still import.
 
 ## Retry safety and atomicity
 
@@ -35,7 +37,7 @@ Invalid formats/versions/references return 400, account/capacity/replay conflict
 
 ## Verification
 
-Current document-inclusive coverage: **155 unit/integration and 26 Chromium tests** pass. Original UTF-8 bytes/checksums, document/project ID remapping, active/latest-run evidence, atomic invalid-file rejection, and import replay are covered. A manual mobile browser export preserved the original uploaded text and the live local-model response; see [documents](documents.md). Earlier text-only slice evidence follows.
+The current rich-document flow passes in Chromium, Firefox, and WebKit (31 total suite cases per engine). It compares downloaded PDF/DOCX/XLSX bytes before and after import and checks that forged derived text is re-extracted rather than trusted. Manual mobile Chrome exported the identical originals and a persisted live-model answer totaling 288. Full current verification is recorded in [documents](documents.md). Earlier text-document coverage: **155 unit/integration and 26 Chromium tests** passed. Original UTF-8 bytes/checksums, document/project ID remapping, active/latest-run evidence, atomic invalid-file rejection, and import replay are covered. A manual mobile browser export preserved the original uploaded text and the live local-model response; see [documents](documents.md). Earlier text-only slice evidence follows.
 
 - `pnpm check`: **123 tests passed across 19 files**. Coverage includes owner isolation, credential exclusion using seeded private provider data, round-trip content/membership/ID remapping, SQLite reopen, FTS indexing, persisted receipt replay, changed-payload rejection, rollback on injected storage failure, capacity, malformed data, cookie CSRF, and unfinished-run normalization.
 - API tests accept a valid import above the ordinary 40 KB limit while still rejecting oversized requests to other chat endpoints.

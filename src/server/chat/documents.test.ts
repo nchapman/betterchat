@@ -142,6 +142,61 @@ async function finished(
     );
   });
 }
+it('authorizes rich-document recovery and returns exact originals before extraction', async () => {
+  const f = fixture();
+  const original = '%PDF-1.4\nOriginal bytes retained while queued\n';
+  const uploaded = await f.upload(f.alice, 'queued.pdf', original);
+  expect(uploaded.status).toBe(201);
+  const file = (await uploaded.json()) as DocumentInfo;
+  expect(file.status).toBe('queued');
+  expect(file).not.toHaveProperty('originalBase64');
+  for (const action of ['cancel', 'retry']) {
+    const path = `/documents/${file.id}/${action}`;
+    expect(
+      (await f.app.request(`/api/v1/chat${path}`, { method: 'POST' })).status,
+    ).toBe(401);
+    expect((await f.request(f.bob, path, 'POST')).status).toBe(404);
+    expect(
+      (
+        await f.app.request(`/api/v1/chat${path}`, {
+          method: 'POST',
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${f.alice}` },
+        })
+      ).status,
+    ).toBe(401);
+  }
+  expect(
+    (
+      await f.request(f.alice, '/documents/retrieve', 'POST', {
+        documentIds: [file.id],
+        query: '',
+      })
+    ).status,
+  ).toBe(409);
+  expect((await f.request(f.alice, '/backup')).status).toBe(409);
+  const cancelled = await f.request(
+    f.alice,
+    `/documents/${file.id}/cancel`,
+    'POST',
+  );
+  expect(cancelled.status).toBe(200);
+  expect(await cancelled.json()).toMatchObject({
+    id: file.id,
+    status: 'cancelled',
+  });
+  const retried = await f.request(
+    f.alice,
+    `/documents/${file.id}/retry`,
+    'POST',
+  );
+  expect(retried.status).toBe(200);
+  expect(await retried.json()).toMatchObject({ id: file.id, status: 'queued' });
+  expect((await f.upload(f.alice, 'queued.pdf', original)).status).toBe(201);
+  expect(f.documents.list(f.alice)).toHaveLength(1);
+  expect(
+    await (await f.request(f.alice, `/documents/${file.id}/content`)).text(),
+  ).toBe(original);
+});
 it('stores UTF-8 bytes privately, associates only owned projects, and downloads unsafe markup as an attachment', async () => {
   const f = fixture(),
     project = f.projects.save(f.alice, {
@@ -161,9 +216,7 @@ it('stores UTF-8 bytes privately, associates only owned projects, and downloads 
       .sources,
   ).toMatchObject([{ startLine: 1, endLine: 2, text: content }]);
   const download = await f.request(f.alice, `/documents/${file.id}/content`);
-  expect(download.headers.get('Content-Type')).toBe(
-    'text/plain; charset=utf-8',
-  );
+  expect(download.headers.get('Content-Type')).toBe('application/octet-stream');
   expect(download.headers.get('Content-Disposition')).toContain('attachment;');
   expect(download.headers.get('X-Content-Type-Options')).toBe('nosniff');
   expect(Buffer.from(await download.arrayBuffer())).toEqual(
@@ -206,9 +259,9 @@ it('rejects unauthenticated/CSRF writes, malformed uploads, binary data, unsuppo
     ['big.txt', 'x'.repeat(128001)],
   ])
     expect((await f.upload(f.alice, name!, text!)).status).toBe(400);
-  expect((await f.upload(f.alice, 'huge.txt', 'x'.repeat(150000))).status).toBe(
-    413,
-  );
+  expect(
+    (await f.upload(f.alice, 'huge.txt', 'x'.repeat(2_100_000))).status,
+  ).toBe(413);
   const form = new FormData();
   form.set('file', new File([new Uint8Array([0xff, 0xfe])], 'invalid.txt'));
   expect((await f.request(f.alice, '/documents', 'POST', form)).status).toBe(

@@ -322,14 +322,22 @@ export function chatRoutes(
     });
     app.get('/documents/:id/content', (c) => {
       const record = documents.get(c.get('userId'), c.req.param('id'));
-      c.header('Content-Type', 'text/plain; charset=utf-8');
+      c.header('Content-Type', 'application/octet-stream');
       c.header(
         'Content-Disposition',
-        `attachment; filename="document.txt"; filename*=UTF-8''${encodeURIComponent(record.name)}`,
+        `attachment; filename="document"; filename*=UTF-8''${encodeURIComponent(record.name)}`,
       );
       c.header('X-Content-Type-Options', 'nosniff');
-      return c.body(record.content);
+      return c.body(
+        new Uint8Array(documents.original(c.get('userId'), record.id)),
+      );
     });
+    app.post('/documents/:id/retry', (c) =>
+      c.json(documents.retry(c.get('userId'), c.req.param('id'))),
+    );
+    app.post('/documents/:id/cancel', (c) =>
+      c.json(documents.cancel(c.get('userId'), c.req.param('id'))),
+    );
     app.delete('/documents/:id', (c) => {
       documents.delete(c.get('userId'), c.req.param('id'));
       return c.body(null, 204);
@@ -473,7 +481,9 @@ export function chatRoutes(
     });
     app.post('/backup/import', async (context) => {
       const input: unknown = await context.req.json().catch(() => null);
-      return context.json(portability.import(context.get('userId'), input));
+      const result = portability.import(context.get('userId'), input);
+      documents?.wake();
+      return context.json(result);
     });
   }
   app.get('/providers', (context) =>

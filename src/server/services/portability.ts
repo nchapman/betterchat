@@ -14,6 +14,7 @@ import {
   conversations,
   projects,
   documents,
+  users,
 } from '../db/schema.js';
 import { DocumentService, validateRecord } from './documents.js';
 import type { DocumentContext } from '../../shared/documents.js';
@@ -50,6 +51,12 @@ export class PortabilityService {
           'A conversation is damaged. Repair or restore it before exporting a backup.',
         );
       }
+      const documentRecords = new DocumentService(this.db).records(ownerId);
+      if (documentRecords.some((row) => row.status !== 'ready'))
+        throw new PortabilityError(
+          409,
+          'Finish processing documents, or retry or delete unsuccessful documents before exporting.',
+        );
       const parsed = backupSchema.safeParse({
         format: 'betterchat.backup',
         version: 1,
@@ -65,7 +72,7 @@ export class PortabilityService {
           }),
         ),
         conversations: states,
-        documents: new DocumentService(this.db).records(ownerId),
+        documents: documentRecords,
       });
       if (!parsed.success)
         throw new PortabilityError(
@@ -93,6 +100,22 @@ export class PortabilityService {
         'Invalid version-1 text backup: check size, IDs, project references, and field limits. No records were imported.',
       );
     const { requestId, backup } = parsed.data;
+    if (
+      (backup.documents ?? []).some(
+        (record) => record.originalBase64 !== undefined,
+      )
+    ) {
+      const actor = this.db
+        .select()
+        .from(users)
+        .where(eq(users.id, ownerId))
+        .get();
+      if (!actor || actor.disabledAt !== null)
+        throw new PortabilityError(
+          409,
+          'Enable the account before importing rich documents.',
+        );
+    }
     try {
       for (const record of backup.documents ?? []) validateRecord(record);
     } catch {
@@ -184,6 +207,14 @@ export class PortabilityService {
           .insert(documents)
           .values({
             ...document,
+            ...(document.originalBase64
+              ? {
+                  content: '',
+                  status: 'queued' as const,
+                  queuedAt: Date.now(),
+                  error: null,
+                }
+              : { status: 'ready' as const, error: null }),
             id: documentIds.get(document.id)!,
             ownerId,
             projectId: document.projectId

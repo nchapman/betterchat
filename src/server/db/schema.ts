@@ -157,7 +157,22 @@ export const documents = sqliteTable(
     name: text('name').notNull(),
     bytes: integer('bytes').notNull(),
     sha256: text('sha256').notNull(),
-    content: text('content').notNull(),
+    content: text('content').notNull().default(''),
+    originalBase64: text('original_base64'),
+    queuedAt: integer('queued_at').notNull().default(0),
+    status: text('status', {
+      enum: [
+        'queued',
+        'processing',
+        'ready',
+        'failed',
+        'cancelled',
+        'interrupted',
+      ],
+    })
+      .notNull()
+      .default('ready'),
+    error: text('error'),
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('documents_owner_idx').on(table.ownerId)],

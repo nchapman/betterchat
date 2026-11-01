@@ -78,6 +78,8 @@ if (!accounts.hasUsers()) {
     console.info('Initial owner setup token is configured in SETUP_TOKEN.');
   else console.info(`Initial owner setup token: ${setupToken}`);
 }
+const documents = new DocumentService(database.db);
+documents.start();
 const app = createApp({
   serverId: database.serverId,
   accounts: {
@@ -93,7 +95,7 @@ const app = createApp({
   portability: new PortabilityService(database.db),
   preferences: new PreferenceService(database.db),
   webSearch: new WebSearchService(config.webSearch),
-  documents: new DocumentService(database.db),
+  documents,
   mcp,
   ...(spikeConfig
     ? {
@@ -123,6 +125,7 @@ function shutdown() {
   spike?.service.close();
   chat?.close();
   mcp.close();
+  documents.close();
   // Bound shutdown if a client holds a connection open indefinitely.
   const timeout = setTimeout(() => {
     if ('closeAllConnections' in server) server.closeAllConnections();

@@ -1,126 +1,187 @@
-# Private text documents and reusable knowledge
+# Private documents and reusable knowledge
 
-This slice supports bounded UTF-8 text, Markdown, CSV, JSON, and common source-code
-files. It does **not** complete Stage 4: PDF, DOCX/XLSX, OCR, image input, binary
-archives, asynchronous processing workers, and a general citation side panel are
-still pending. CSV/code are supplied as source text, not executed or evaluated.
+Supported formats are UTF-8 text, Markdown, CSV, JSON/common source code, text-bearing
+PDF, DOCX, and XLSX. CSV/code are reference text, never executed. This remains a
+bounded Stage 4 implementation, **not release completion**: OCR, image input,
+filesystem-backed originals/derived artifacts, indexed retrieval, larger archives,
+and a general linked citation panel remain outstanding.
 
-## Use
+## Use and consent
 
-Open **Documents and knowledge** from the chat sidebar. Upload a supported file,
-optionally associating it with the current chat's project. The library is private
-to the account and reusable across its chats/projects; associating a project is
-organization, not a separate sharing boundary. Other accounts cannot list,
-download, retrieve, select, or delete these files.
+Open **Documents and knowledge** from the history sidebar (on mobile, open history
+first). Upload a file, optionally associating it with the current chat's project.
+The account-private library is reusable across its chats/projects; association is
+organization, not sharing. Other accounts cannot download, retrieve, cancel, retry,
+or delete its files.
 
-Choose up to five files and enter keywords. **Preview excerpts** uses local
-substring matching of case-folded word terms, ranked by the number of distinct
-terms present. It is not semantic retrieval. An empty query selects the beginning
-of the chosen files. Inspect filenames, line ranges, text, and original-file
-SHA-256, then explicitly approve **Use document excerpts**. Previewing alone does
-not modify context or send anything to a model. There are no embedding calls.
+Text files become ready immediately. PDF/Office uploads persist their originals
+and enter the processing queue. The panel refreshes status while open. Closing the
+panel or disconnecting does not cancel jobs. **Cancel processing** stops queued or
+running extraction; **Retry processing** reuses the stored original after failure,
+cancellation, or interruption. Failed status refreshes explicitly offer **Reload
+documents**, rather than silently retrying authentication/network failures.
 
-Selected excerpts are copied into conversation context as untrusted **user-level**
-evidence, not system instructions. They count toward the input estimate and
-configured overflow checks. Future sends include the same selected excerpts until
-replaced or removed; retrieval is not silently rerun for every prompt. The latest
-run freezes its evidence for inspection, and **Context and instructions** shows
-what is currently selected. The app supplies source names/ranges to the model;
-model-generated attribution is not guaranteed to be correct or automatically
-linked to a citation viewer.
+Choose up to five ready files and enter keywords. **Preview excerpts** uses local
+substring matching of case-folded terms, ranked by distinct matches—not semantic
+retrieval. An empty query selects the beginning. Inspect filenames, extracted-line
+ranges, text, and original SHA-256, then explicitly approve **Use document excerpts**.
+Previewing alone changes no context and contacts no model or embeddings service.
 
-Source selection uses optimistic revisions, rejects active runs, and refreshes
-a stream-advanced revision without silently replacing another client's changed
-selection. A deleted source cannot be newly retrieved/attached. Deleting an
-original removes it from the library and retrieval, **not already copied excerpts
-or prior assistant answers**. Remove active document context to stop inclusion;
-delete the chat to remove its retained transcript/evidence. Imported detached
-source IDs are historical metadata and never grant file permissions.
+Excerpts are copied as untrusted **user-level** evidence, not system instructions.
+They count toward estimated context limits and remain selected until replaced or
+removed. The latest run freezes its evidence. Source selection checks revisions
+and rejects active generations. A deleted source cannot be newly retrieved or
+attached, but deletion does **not** erase already copied excerpts or answers.
+Remove active context to stop future inclusion; delete the chat to remove its
+retained evidence. Imported historical source IDs grant no file permissions.
 
-## Storage, bounds, and safety
+The model receives filenames and extracted-line ranges. PDF text has page labels;
+spreadsheets have sheet/row/cell labels. These are inspectable excerpts, not an
+automatic guarantee that model-written citations are correct or a general source
+viewer. Extracted line numbers do not refer to the original visual layout.
 
-- Twenty original files per account; each is 1–128,000 bytes. Supported filename
-  extensions are explicitly allow-listed; filenames are at most 160 characters
-  and cannot contain path separators or control characters.
-- Strict UTF-8 decoding; empty, binary/control-character, unsupported-extension,
-  oversized, and malformed uploads fail before storage. No parser subprocesses,
-  code execution, macros, remote URLs, or hidden external requests.
-- Originals are immutable and stored directly in SQLite with account/project
-  ownership, byte count, creation time, and SHA-256. UTF-8 BOM and CRLF bytes are
-  preserved. The bounded text slice needs no separate file/job consistency layer.
-- Retrieval accepts at most five file IDs and a 200-character query; returns at
-  most eight 1,800-character chunks. Unicode pairs are never split. Omission is
-  explicit. Empty/no-match queries cannot accidentally attach invisible evidence.
-- Previews use escaped React text, never raw HTML. Downloads are authenticated,
-  `text/plain` attachments with `nosniff`, including uploaded HTML/source files.
-- Originals and evidence are included in version-1 account JSON backups. File
-  bytes/checksums and project references are validated; imported document and
-  project IDs are remapped, including active/latest-run evidence when the original
-  is present. Import is atomic and retains existing replay safety. The 8 MB
-  archive cap remains; old backups without documents still import.
-- New server-created files use a private 077 umask. Existing installations should
-  review their volume permissions; the umask does not retroactively chmod files.
-  See [operator backup/restore and Docker verification](operations.md).
+## Format and resource limits
 
-Upload is not an idempotent command: after an uncertain response, reload the
-library before uploading again. The UI provides this recovery guidance. There
-is no automatic retry or deletion of old files to make room.
+- Twenty originals per account. Text: 1–128,000 UTF-8 bytes. PDF/DOCX/XLSX:
+  1–2,000,000 bytes. Extensions and signatures are checked; filenames are at most
+  160 characters, without path separators or control characters.
+- PDF: text only, maximum 50 pages. No rendering, scripts, or actions are executed;
+  PDF.js evaluation is disabled. Scanned/image-only PDFs need OCR and are rejected.
+  Text order/layout can differ from the rendered page; images are not read.
+- DOCX: main-document paragraphs, tabs, breaks, and table paragraph text. Headers,
+  footers, embedded objects, and layout are not reproduced.
+- XLSX: inline/shared strings and stored cell values, at most 10,000 cells.
+  Formula values are explicitly labelled cached and may be stale; formulas are
+  never calculated. Dates retain their underlying stored values. Non-worksheet
+  sheets are labelled as omitted; chart-only workbooks have no supported text.
+- External Office links are never followed; link display text can still be read.
+  XML DOCTYPE/entities, encrypted ZIPs, macros, duplicate/traversal members, and
+  unsafe parts are rejected. ZIP limits: 1,000 members, 8 MB total expansion,
+  2 MB per XML part, and XML nesting depth 128.
+- One extraction child at a time, FIFO by enqueue time; retry joins the queue's
+  back. Each child has a 15-second deadline, a 128 MB V8 heap limit, a bounded
+  protocol response, and at most 128,000 UTF-8 bytes of extracted text. Exceeding
+  these bounds fails rather than silently truncating a claimed complete reading.
+- The child receives no server environment variables. It is **not an OS sandbox**:
+  it retains the server UID/filesystem/network privileges, and the V8 heap bound
+  is not an RSS/cgroup limit. Stronger containment and broader hostile/complex
+  fixture testing remain release-hardening requirements. Do not deploy this
+  unfinished release as an untrusted public upload service.
+- Retrieval returns at most eight 1,800-character excerpts for a 200-character
+  query. Unicode pairs are not split; omission is explicit. Only extracted text,
+  not images/layout or an entire oversized original, is represented.
+
+## Persistence, recovery, and portability
+
+Original bytes remain immutable. This bounded slice keeps text and base64 binary
+originals plus extracted text in SQLite, with account/project ownership, status,
+byte count, creation time, and SHA-256. Moving bytes/artifacts into `uploads/` and
+`derived/` with transactional lifecycle recovery is still required by PLAN.md.
+
+Repeated uploads with the same account, name, project, and checksum return the
+existing file, including its failure status. Reload after an uncertain response;
+retry processing explicitly rather than uploading a duplicate. No files are
+silently removed to make room.
+
+Startup marks formerly processing files interrupted; never-started queued files
+resume. Graceful shutdown interrupts active work but preserves the queued backlog.
+Cancellation/deletion cannot be undone by late worker results. Disabled accounts
+cannot enqueue work; in-flight completion can settle safely. Storage errors pause
+the queue and emit a fixed, content-free diagnostic rather than causing an
+unhandled rejection or a busy retry loop. Repair storage and restart/wake the
+service; processing rows are recovered on startup.
+
+Downloads are authenticated `application/octet-stream` attachments with `nosniff`.
+Previews use escaped React text, not raw HTML. Downloads are available even before
+successful extraction. Deleting a file removes its original and derived text
+from the library; historical chat copies follow the retention policy above.
+
+Version-1 JSON backups include exact binary originals as base64. Imports validate
+canonical encoding, signatures, byte counts, checksums, and ownership references,
+remap IDs atomically, and **discard binary derived text in favor of fresh queued
+extraction**. Saved chat excerpts remain historical imported data. Exports require
+ready documents and finished responses; retry/delete unsuccessful documents first.
+The existing 8 MB archive limit includes base64 expansion. Old UTF-8-only backups
+remain supported. Larger/streamed archives remain work; see [backups](backups.md)
+and [stopped-instance operator backup/restore](operations.md).
 
 ## API
 
 All routes require an ordinary account session under `/api/v1/chat`; cookie writes
 require CSRF. Temporary-password sessions are blocked.
 
-- `GET /documents`: private metadata only.
-- `POST /documents`: multipart `file` and optional nonempty owned `projectId`.
-- `GET /documents/:id/content`: original UTF-8 bytes as an attachment.
-- `DELETE /documents/:id`: remove original/library entry, not copied chat evidence.
-- `POST /documents/retrieve`: `{documentIds, query}` → bounded source preview.
-- `POST /conversations/:id/documents`: `{revision, selection}`; selection is
-  `{documentIds, query}` or `null`. The server reconstructs evidence from immutable
-  owned originals; arbitrary client-provided excerpts are not accepted here.
+- `GET /documents`: private metadata and processing state; no original payload.
+- `POST /documents`: multipart `file` and optional nonempty owned `projectId`;
+  returns metadata, with `queued` for new binary files and `ready` for text.
+- `GET /documents/:id/content`: exact original bytes as a safe attachment.
+- `POST /documents/:id/cancel`: cancel queued/processing work.
+- `POST /documents/:id/retry`: enqueue failed/cancelled/interrupted extraction.
+- `DELETE /documents/:id`: delete original/derived record, not saved chat copies.
+- `POST /documents/retrieve`: `{documentIds, query}`; nonready files return 409.
+- `POST /conversations/:id/documents`: `{revision, selection}`, where selection is
+  `{documentIds, query}` or `null`. The server builds evidence from owned records,
+  never arbitrary client excerpts.
 
-The multipart body limit is 128,000 bytes plus 6,000 bytes of envelope allowance;
-other ordinary chat routes retain their smaller request limits.
+Multipart bodies allow 2,000,000 bytes plus 6,000 envelope bytes. Text files retain
+the smaller per-file limit. Ordinary chat routes retain their smaller body limits.
 
-## Verification
+## Verification and review
 
-- `pnpm check`: **155 tests across 25 files**, formatting/lint, and three TypeScript
-  projects including operator scripts. `pnpm test:e2e`: **26 Chromium tests**.
-- Real SQLite/API tests cover ownership, CSRF, project isolation, exact BOM/CRLF
-  downloads, unsafe markup, binary/unsupported/oversized rejection, multi-file
-  retrieval, preview-before-consent, stale/running selections, context overflow
-  before mutation, frozen evidence, deletion, counts, Unicode chunks, and atomic
-  checksum-validated backup/import with remapped IDs and replayed receipts.
-- The browser flow uploads two files over remote bearer transport, previews both,
-  approves excerpts, checks evidence in the model request, inspects the run,
-  verifies exact download bytes, deletes an original, removes active context, and
-  reports unsupported PDF usefully.
-- Review regressions reproduced an extra trailing excerpt newline/line number and
-  an empty-project upload returning 500. Both failed before fixes and pass now.
-  Downloads now follow the deferred object-URL cleanup pattern used for backups.
-- Manual **375px Chrome** uploaded `betterchat-manual-orbital.txt` (174 bytes),
-  inspected lines 1–4 and its checksum, selected excerpts, and inspected a
-  **207-token estimated** input before sending. The real local endpoint
-  `http://127.0.0.1:11313/v1`, model
-  `unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL`, answered **72 million credits (line 2)**
-  and **ORCHID (line 3)** with the correct filename. The response and evidence
-  persisted after reload. Viewport and document widths both measured 375px.
-  A literal-space browser locator initially timed out because the model emitted
-  narrow nonbreaking spaces (U+202F) in `72 million credits`. A subsequent reload
-  inspected the actual DOM paragraph and asserted normalized whitespace matched;
-  the stored/exported transcript also passed the content assertion. This was a
-  validation-locator issue, not lost transcript data.
-- The manual original download compared byte-for-byte with the upload; both had
-  SHA-256 `b73537eed1541a1c9169d1edfe88ad0adab6f6d05971d0ab33259a0ba39ce76e`.
-  A browser-exported account backup contained the identical original and the
-  successful live-model transcript, checked with assertions against the artifact.
-- Bounded retrieval measurement: Node v24.21.0, darwin/arm64, five 128,000-byte
-  files (640 KB/query), a 200-character query, 50 samples: **17.62ms mean / 18.44ms
-  p95** after case-folding each chunk once. This is a local single-process sample,
-  not a concurrent-load or broader release-performance guarantee.
+`pnpm check` passes formatting, lint, three TypeScript projects, and 214 tests
+across 31 files. The production browser suite runs 31 cases per engine in Chromium, Firefox, and
+WebKit. The rich-document flow uploads all three real formats over remote bearer
+transport, waits for processing, approves excerpts, checks the model request,
+compares original download bytes, exports/imports binaries with remapped IDs,
+verifies forged derived text is ignored, and retries/deletes a malformed PDF.
 
-Review triage: preserve detached historical evidence rather than dropping it on
-import; its UUID is not a download capability, and all file access is owner-checked.
-Defer broader success-response parsing polish. Previously documented web-search
-suggestions remain outside this slice; see [search review triage](web-search.md).
+Real parser and SQLite/API tests cover formats, shared strings, chart sheets,
+external relationships, hostile ZIP/XML limits, output limits, cancellation,
+ownership/CSRF, replayed uploads, FIFO retry, startup/shutdown recovery, storage
+failure, deletion/late completion, backup re-extraction, and existing text behavior.
+Chart-sheet and queue/storage regressions were observed failing before fixes.
+
+Manual **375px Chrome** uploaded `aurora.pdf` (612 bytes), `borealis.docx` (828),
+and `solstice.xlsx` (1,426), inspected their excerpts, and compared all downloaded
+originals byte-for-byte. After explicit consent, the live endpoint
+`http://127.0.0.1:11313/v1` with model
+`unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL` returned:
+
+- Aurora: **84**, **LANTERN**, citing `aurora.pdf`.
+- Borealis: **96**, **CEDAR**, citing `borealis.docx`.
+- Solstice: **108**, **IRIS**, citing `solstice.xlsx`.
+- Correct total: **288**, without double-counting the cached formula value.
+
+The first request failed under stale manual-test global settings (512 output
+tokens and unrelated instructions). Explicit conversation instructions and a
+2,048-token output budget produced the successful retry. The answer and evidence
+survived reload; a browser-exported JSON backup preserved originals and transcript.
+Viewport/document widths were both 375px. The earlier missing-control timeout was
+a closed mobile sidebar after New chat; reopening history exposed Documents and
+knowledge normally. Manual cancellation reached `cancelled`, retry reached `ready`,
+and a malformed PDF failed, retried, and was deleted without another upload.
+
+The updated production Docker image also extracted all three fixtures as UID 1000
+with `--network none`, using only production dependencies. This verifies packaging
+of the new parsers, not broader TLS/crash/disaster-recovery release gates.
+
+Source-mode parser timing on Node v24.21.0, darwin/arm64, ten sequential samples
+per format (including a fresh child each time): a 124,482-byte PDF averaged
+211.84 ms (p95 214.99 ms); the 828-byte DOCX averaged 64.37 ms (p95 66.03 ms);
+the 1,426-byte XLSX averaged 66.38 ms (p95 80.44 ms). Parent event-loop maximum
+delay was 9.29 ms during the run. Other verification was running concurrently;
+this is a bounded local sample, not a production load/RSS guarantee. The mobile
+answer screenshot is `.playwright-mcp/rich-documents-mobile.png`.
+
+Fresh discovery confirmed the exact local GGUF ID. models.dev returned 235
+providers, without that exact ID; metadata remains optional, not guessed.
+
+Review triage: fixed chart-sheet/link compatibility, FIFO retry, graceful backlog
+recovery, unhandled storage failures, and misleading no-text errors. Strengthened
+adversarial fixtures so limits are tested against otherwise-readable documents.
+Declined automatic retry of failed status refreshes in favor of the visible Reload
+control. OS sandbox/RSS enforcement and richer sanitized parser diagnostics remain
+explicit hardening work. The repeated stale-edit crash/typecheck finding is invalid:
+a validated string message ID differs from `undefined`, short-circuiting before
+`lastUser.text`; strict typechecks pass. The repeated starvation claim overlooks
+the new FIFO enqueue timestamp and regression test. No further review loop is
+needed solely to clear those repeated suggestions.

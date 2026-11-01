@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, count, eq } from 'drizzle-orm';
-import { documents, projects } from '../db/schema.js';
+import { and, count, eq, sql } from 'drizzle-orm';
+import { extractDocument } from './document-extractor.js';
+import { documents, projects, users } from '../db/schema.js';
 import type { openDatabase } from '../db/database.js';
 import { ChatError } from '../spike/conversations.js';
 import {
@@ -8,6 +9,7 @@ import {
   documentSchema,
   documentNameSchema,
   MAX_DOCUMENT_BYTES,
+  MAX_TEXT_DOCUMENT_BYTES,
   TEXT_EXTENSIONS,
   type DocumentRecord,
   type DocumentQuery,
@@ -21,9 +23,9 @@ export function validateDocument(name: string, bytes: Uint8Array) {
   )
     throw new ChatError(
       400,
-      'Choose a supported UTF-8 text, Markdown, CSV, or source-code file. PDF, Office, and images are not supported yet.',
+      'Choose a supported UTF-8 text, Markdown, CSV, or source-code file. Use PDF, DOCX or XLSX for rich documents.',
     );
-  if (bytes.byteLength < 1 || bytes.byteLength > MAX_DOCUMENT_BYTES)
+  if (bytes.byteLength < 1 || bytes.byteLength > MAX_TEXT_DOCUMENT_BYTES)
     throw new ChatError(400, 'Files must contain 1–128,000 bytes.');
   let content: string;
   try {
@@ -53,16 +55,59 @@ export function validateDocument(name: string, bytes: Uint8Array) {
     sha256: createHash('sha256').update(bytes).digest('hex'),
   };
 }
-export function validateRecord(record: DocumentRecord) {
-  const actual = validateDocument(
-    record.name,
-    new TextEncoder().encode(record.content),
+function binary(name: string) {
+  return ['pdf', 'docx', 'xlsx'].includes(
+    name.split('.').at(-1)?.toLowerCase() ?? '',
   );
+}
+function validateBinary(name: string, bytes: Uint8Array) {
+  if (
+    !documentNameSchema.safeParse(name).success ||
+    !binary(name) ||
+    !bytes.length ||
+    bytes.length > MAX_DOCUMENT_BYTES
+  )
+    throw new ChatError(
+      400,
+      'Choose a supported file of at most 2,000,000 bytes.',
+    );
+  const head = Buffer.from(bytes.subarray(0, 5));
+  if (
+    name.toLowerCase().endsWith('.pdf')
+      ? head.toString() !== '%PDF-'
+      : !head.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))
+  )
+    throw new ChatError(400, 'File signature does not match its extension.');
+  return {
+    bytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+export function validateRecord(record: DocumentRecord) {
+  let actual;
+  if (binary(record.name)) {
+    if (!record.originalBase64)
+      throw new ChatError(400, 'Missing original document.');
+    const bytes = Buffer.from(record.originalBase64, 'base64');
+    if (bytes.toString('base64') !== record.originalBase64)
+      throw new ChatError(400, 'Invalid base64.');
+    actual = validateBinary(record.name, bytes);
+  } else {
+    if (record.originalBase64 !== undefined)
+      throw new ChatError(400, 'Text originals must be stored as text.');
+    actual = validateDocument(
+      record.name,
+      new TextEncoder().encode(record.content),
+    );
+  }
   if (actual.bytes !== record.bytes || actual.sha256 !== record.sha256)
     throw new ChatError(
       400,
       'Document bytes or checksum do not match the backup.',
     );
+}
+function normalized<T extends { error: string | null }>(row: T) {
+  return { ...row, error: row.error ?? undefined };
 }
 function chunks(record: DocumentRecord): DocumentContext['sources'] {
   const output: DocumentContext['sources'] = [];
@@ -101,33 +146,246 @@ const metadata = {
   sha256: documents.sha256,
   projectId: documents.projectId,
   createdAt: documents.createdAt,
+  status: documents.status,
+  error: documents.error,
 };
 export class DocumentService {
-  constructor(private readonly db: ReturnType<typeof openDatabase>['db']) {}
+  private started = false;
+  private closed = false;
+  private active: { id: string; controller: AbortController } | undefined;
+  private running: Promise<void> | undefined;
+  private wakeRequested = false;
+  constructor(
+    private readonly db: ReturnType<typeof openDatabase>['db'],
+    private readonly extractor = extractDocument,
+  ) {}
+  private enabled(ownerId: string) {
+    const user = this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, ownerId))
+      .get();
+    if (!user || user.disabledAt !== null)
+      throw new ChatError(409, 'Account is disabled.');
+  }
+  start() {
+    if (this.started || this.closed) return;
+    this.db
+      .update(documents)
+      .set({
+        status: 'interrupted',
+        error: 'Processing was interrupted. Retry this document.',
+      })
+      .where(eq(documents.status, 'processing'))
+      .run();
+    this.started = true;
+    this.wake();
+  }
+  wake() {
+    if (!this.started || this.closed) return;
+    if (this.running) {
+      this.wakeRequested = true;
+      return;
+    }
+    this.wakeRequested = false;
+    let failed = false;
+    // Storage faults pause this run; only a later explicit wake retries.
+    this.running = this.work()
+      .catch(() => {
+        failed = true;
+        this.active?.controller.abort();
+        if (!this.closed && this.active) {
+          try {
+            this.db
+              .update(documents)
+              .set({
+                status: 'interrupted',
+                error: 'Processing was interrupted. Retry this document.',
+              })
+              .where(
+                and(
+                  eq(documents.id, this.active.id),
+                  eq(documents.status, 'processing'),
+                ),
+              )
+              .run();
+          } catch {
+            /* Storage may still be unavailable. Startup recovers processing rows. */
+          }
+        }
+        this.active = undefined;
+        console.error(
+          'Document queue storage failure; paused until next wake.',
+        );
+      })
+      .finally(() => {
+        this.running = undefined;
+        if (!failed && this.wakeRequested) this.wake();
+      });
+  }
+
+  async drain() {
+    while (this.running) await this.running;
+  }
+  private async work() {
+    while (!this.closed) {
+      const row = this.db
+        .select()
+        .from(documents)
+        .where(eq(documents.status, 'queued'))
+        .orderBy(documents.queuedAt, sql`rowid`)
+        .get();
+      if (!row) return;
+      try {
+        this.enabled(row.ownerId);
+      } catch (error) {
+        if (!(error instanceof ChatError)) throw error;
+        this.db
+          .update(documents)
+          .set({
+            status: 'interrupted',
+            error: 'Account disabled. Retry after enabling the account.',
+          })
+          .where(eq(documents.id, row.id))
+          .run();
+        continue;
+      }
+      const controller = new AbortController();
+      this.active = { id: row.id, controller };
+      this.db
+        .update(documents)
+        .set({ status: 'processing', error: null })
+        .where(eq(documents.id, row.id))
+        .run();
+      let outcome:
+        | { content: string; status: 'ready'; error: null }
+        | { status: 'failed'; error: string };
+      try {
+        const result = await this.extractor(
+          row.name,
+          Buffer.from(row.originalBase64!, 'base64'),
+          controller.signal,
+        );
+        const content = validateDocument(
+          'extracted.txt',
+          new TextEncoder().encode(result.content),
+        ).content;
+        outcome = { content, status: 'ready', error: null };
+      } catch (error) {
+        outcome = {
+          status: 'failed',
+          error:
+            error instanceof Error
+              ? error.message.slice(0, 1000)
+              : 'Extraction failed.',
+        };
+      }
+      if (!this.closed && !controller.signal.aborted)
+        this.db
+          .update(documents)
+          .set(outcome)
+          .where(
+            and(eq(documents.id, row.id), eq(documents.status, 'processing')),
+          )
+          .run();
+      this.active = undefined;
+    }
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.active?.controller.abort();
+    this.db
+      .update(documents)
+      .set({
+        status: 'interrupted',
+        error: 'Processing stopped. Retry this document.',
+      })
+      .where(eq(documents.status, 'processing'))
+      .run();
+  }
+  original(ownerId: string, id: string): Uint8Array {
+    const row = this.get(ownerId, id);
+    return row.originalBase64 === undefined
+      ? Buffer.from(row.content, 'utf8')
+      : Buffer.from(row.originalBase64, 'base64');
+  }
+  retry(ownerId: string, id: string) {
+    const row = this.get(ownerId, id);
+    this.enabled(ownerId);
+    if (
+      this.closed ||
+      !['failed', 'cancelled', 'interrupted'].includes(row.status) ||
+      !row.originalBase64
+    )
+      throw new ChatError(
+        409,
+        'Only failed, cancelled or interrupted rich documents can be retried.',
+      );
+    this.db
+      .update(documents)
+      .set({ status: 'queued', queuedAt: Date.now(), content: '', error: null })
+      .where(eq(documents.id, id))
+      .run();
+    const result = this.list(ownerId).find((row) => row.id === id)!;
+    this.wake();
+    return result;
+  }
+  cancel(ownerId: string, id: string) {
+    const row = this.get(ownerId, id);
+    if (!['queued', 'processing'].includes(row.status))
+      throw new ChatError(
+        409,
+        'Only queued or processing documents can be cancelled.',
+      );
+    this.db
+      .update(documents)
+      .set({ status: 'cancelled', error: 'Cancelled.' })
+      .where(eq(documents.id, id))
+      .run();
+    if (this.active?.id === id) this.active.controller.abort();
+    return this.list(ownerId).find((row) => row.id === id)!;
+  }
   list(ownerId: string) {
     return this.db
       .select(metadata)
       .from(documents)
       .where(eq(documents.ownerId, ownerId))
       .all()
-      .map((row) => documentSchema.parse(row));
+      .map((row) => documentSchema.parse(normalized(row)));
   }
   records(ownerId: string) {
     return this.db
-      .select({ ...metadata, content: documents.content })
+      .select({
+        ...metadata,
+        content: documents.content,
+        originalBase64: documents.originalBase64,
+      })
       .from(documents)
       .where(eq(documents.ownerId, ownerId))
       .all()
-      .map((row) => documentRecordSchema.parse(row));
+      .map((row) =>
+        documentRecordSchema.parse({
+          ...normalized(row),
+          originalBase64: row.originalBase64 ?? undefined,
+        }),
+      );
   }
   get(ownerId: string, id: string) {
     const row = this.db
-      .select({ ...metadata, content: documents.content })
+      .select({
+        ...metadata,
+        content: documents.content,
+        originalBase64: documents.originalBase64,
+      })
       .from(documents)
       .where(and(eq(documents.id, id), eq(documents.ownerId, ownerId)))
       .get();
     if (!row) throw new ChatError(404, 'Document not found.');
-    return documentRecordSchema.parse(row);
+    return documentRecordSchema.parse({
+      ...normalized(row),
+      originalBase64: row.originalBase64 ?? undefined,
+    });
   }
   upload(
     ownerId: string,
@@ -135,8 +393,18 @@ export class DocumentService {
     bytes: Uint8Array,
     projectId: string | null,
   ) {
-    const extracted = validateDocument(name, bytes);
-    return this.db.transaction(() => {
+    this.enabled(ownerId);
+    if (this.closed) throw new ChatError(409, 'Document service is closed.');
+    const extracted = binary(name)
+      ? {
+          ...validateBinary(name, bytes),
+          content: '',
+          originalBase64: Buffer.from(bytes).toString('base64'),
+          status: 'queued' as const,
+          queuedAt: Date.now(),
+        }
+      : { ...validateDocument(name, bytes), status: 'ready' as const };
+    const result = this.db.transaction(() => {
       if (
         projectId !== null &&
         !this.db
@@ -146,6 +414,13 @@ export class DocumentService {
           .get()
       )
         throw new ChatError(404, 'Project not found.');
+      const duplicate = this.list(ownerId).find(
+        (row) =>
+          row.name === name &&
+          row.projectId === projectId &&
+          row.sha256 === extracted.sha256,
+      );
+      if (duplicate) return documentSchema.strip().parse(duplicate);
       if (
         this.db
           .select({ value: count() })
@@ -170,11 +445,19 @@ export class DocumentService {
         .run();
       return documentSchema.strip().parse(record);
     });
+    this.wake();
+    return result;
   }
   retrieve(ownerId: string, input: DocumentQuery): DocumentContext {
-    const candidates = input.documentIds.flatMap((id) =>
-      chunks(this.get(ownerId, id)),
-    );
+    const candidates = input.documentIds.flatMap((id) => {
+      const row = this.get(ownerId, id);
+      if (row.status !== 'ready')
+        throw new ChatError(
+          409,
+          'Document is not ready. Retry or wait for processing.',
+        );
+      return chunks(row);
+    });
     const terms = [
       ...new Set(input.query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []),
     ];
@@ -200,6 +483,7 @@ export class DocumentService {
   }
   delete(ownerId: string, id: string) {
     this.get(ownerId, id);
+    if (this.active?.id === id) this.active.controller.abort();
     this.db
       .delete(documents)
       .where(and(eq(documents.id, id), eq(documents.ownerId, ownerId)))

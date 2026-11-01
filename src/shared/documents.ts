@@ -1,5 +1,6 @@
 import { z } from 'zod';
-export const MAX_DOCUMENT_BYTES = 128_000;
+export const MAX_DOCUMENT_BYTES = 2_000_000;
+export const MAX_TEXT_DOCUMENT_BYTES = 128_000;
 export const TEXT_EXTENSIONS = [
   'txt',
   'md',
@@ -26,6 +27,12 @@ export const TEXT_EXTENSIONS = [
   'sh',
   'log',
 ];
+export const SUPPORTED_DOCUMENT_EXTENSIONS = [
+  ...TEXT_EXTENSIONS,
+  'pdf',
+  'docx',
+  'xlsx',
+];
 export const documentNameSchema = z
   .string()
   .min(1)
@@ -44,11 +51,44 @@ export const documentSchema = z
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     projectId: z.uuid().nullable(),
     createdAt: z.iso.datetime(),
+    status: z
+      .enum([
+        'queued',
+        'processing',
+        'ready',
+        'failed',
+        'cancelled',
+        'interrupted',
+      ])
+      .default('ready'),
+    error: z.string().optional(),
   })
   .strict();
 export const documentRecordSchema = documentSchema
-  .extend({ content: z.string().min(1).max(MAX_DOCUMENT_BYTES) })
-  .strict();
+  .extend({
+    content: z
+      .string()
+      .refine(
+        (value) =>
+          new TextEncoder().encode(value).length <= MAX_TEXT_DOCUMENT_BYTES,
+      ),
+    originalBase64: z
+      .string()
+      .max(Math.ceil(MAX_DOCUMENT_BYTES / 3) * 4)
+      .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/)
+      .refine(
+        (value) => !value.endsWith('==') || 'AQgw'.includes(value.at(-3)!),
+      )
+      .refine(
+        (value) =>
+          !value.endsWith('=') ||
+          value.endsWith('==') ||
+          'AEIMQUYcgkosw048'.includes(value.at(-2)!),
+      )
+      .optional(),
+  })
+  .strict()
+  .refine((value) => value.status !== 'ready' || value.content.length > 0);
 export const documentSourceSchema = z
   .object({
     documentId: z.uuid(),
