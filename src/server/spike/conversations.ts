@@ -5,6 +5,10 @@ import type {
   Conversation,
 } from '../../shared/chat.js';
 import type { Generate } from './provider.js';
+import type {
+  HistoryUpdate,
+  HistorySearchResult,
+} from '../../shared/history.js';
 
 export class ChatError extends Error {
   constructor(
@@ -23,6 +27,7 @@ class ConversationPersistenceError extends Error {
 export interface ConversationPersistence {
   count(ownerId: string): number;
   list(ownerId: string): Conversation[];
+  search?(ownerId: string, text: string): HistorySearchResult[];
   delete(ownerId: string, id: string): boolean;
   load(ownerId: string, id: string): Conversation | undefined;
   save(ownerId: string, state: Conversation): void;
@@ -137,6 +142,38 @@ export class ConversationService {
     return (this.persistence?.list(ownerId) ?? []).map((state) =>
       structuredClone(state),
     );
+  }
+
+  search(ownerId: string, text: string) {
+    return this.persistence?.search?.(ownerId, text) ?? [];
+  }
+
+  updateHistory(id: string, ownerId: string, input: HistoryUpdate) {
+    const entry = this.entry(id, ownerId);
+    if (entry.state.revision !== input.revision)
+      throw new ChatError(
+        409,
+        'Conversation changed. Refresh before editing history.',
+      );
+    if (entry.state.run?.status === 'running')
+      throw new ChatError(
+        409,
+        'Wait for the response or stop it before editing history.',
+      );
+    const original = structuredClone(entry.state);
+    entry.state = {
+      ...entry.state,
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+      ...(input.archived !== undefined ? { archived: input.archived } : {}),
+    };
+    try {
+      this.publish(entry);
+    } catch (error) {
+      entry.state = original;
+      throw error;
+    }
+    return this.snapshot(id, ownerId);
   }
 
   delete(id: string, ownerId: string) {

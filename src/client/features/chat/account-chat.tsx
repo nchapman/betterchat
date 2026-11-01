@@ -9,17 +9,15 @@ import { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
 import type { ProviderSummary } from '../../../shared/providers';
 import { ProviderSettings } from './provider-settings';
+import { HistoryActions, HistorySearch } from './history-controls';
+import {
+  conversationTitle as title,
+  type HistorySearchResult,
+} from '../../../shared/history';
 import { ChatSession } from './spike-chat';
 import './chat.css';
 
 type Auth = { csrfToken: string; sessionToken?: string };
-
-function title(conversation: Conversation) {
-  return (
-    conversation.messages.find((message) => message.role === 'user')?.text ??
-    'New conversation'
-  );
-}
 
 export function AccountChat({
   serverUrl,
@@ -51,6 +49,11 @@ export function AccountChat({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [focusMessage, setFocusMessage] = useState<{
+    id: string;
+    request: number;
+  }>();
   const [providers, setProviders] = useState<ProviderSummary[]>();
   const [providersError, setProvidersError] = useState('');
   const [providersRevision, setProvidersRevision] = useState(0);
@@ -107,6 +110,7 @@ export function AccountChat({
       setConversations((items) => [created, ...items]);
       setVisitedIds((ids) => new Set(ids).add(created.id));
       setActiveId(created.id);
+      setShowArchived(false);
       setHistoryOpen(false);
     } catch (cause) {
       setError(
@@ -144,9 +148,48 @@ export function AccountChat({
 
   const updateConversation = useCallback((conversation: Conversation) => {
     setConversations((items) =>
-      items.map((item) => (item.id === conversation.id ? conversation : item)),
+      items.some((item) => item.id === conversation.id)
+        ? items.map((item) =>
+            item.id === conversation.id &&
+            conversation.revision >= item.revision
+              ? conversation
+              : item,
+          )
+        : [conversation, ...items],
     );
   }, []);
+  async function openSearchResult(result: HistorySearchResult) {
+    setBusy(true);
+    setError('');
+    try {
+      const snapshot = await client.get(
+        result.conversationId,
+        new AbortController().signal,
+      );
+      updateConversation(snapshot);
+      setVisitedIds((ids) => new Set(ids).add(snapshot.id));
+      setActiveId(snapshot.id);
+      setShowArchived(Boolean(snapshot.archived));
+      setHistoryOpen(false);
+      setFocusMessage(
+        result.messageId
+          ? { id: result.messageId, request: Date.now() }
+          : undefined,
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Could not open search result.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const visibleConversations = conversations
+    .filter((item) => Boolean(item.archived) === showArchived)
+    .toSorted((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  const activeConversation = conversations.find((item) => item.id === activeId);
   return (
     <section
       className={`account-chat ${historyOpen ? 'history-open' : ''}`}
@@ -173,7 +216,20 @@ export function AccountChat({
             New chat
           </button>
         </div>
-        <h2 className="history-heading">Your chats</h2>
+        <HistorySearch
+          client={client}
+          onOpen={(result) => void openSearchResult(result)}
+        />
+        <h2 className="history-heading">
+          {showArchived ? 'Archived chats' : 'Your chats'}
+        </h2>
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => setShowArchived((value) => !value)}
+        >
+          {showArchived ? 'Show active chats' : 'Show archived chats'}
+        </button>
         {loading ? (
           <p className="field-help">Loading conversation history…</p>
         ) : historyFailed ? (
@@ -192,12 +248,12 @@ export function AccountChat({
               Retry history
             </button>
           </div>
-        ) : conversations.length > 0 ? (
+        ) : visibleConversations.length > 0 ? (
           <nav
             className="account-chat-history"
             aria-label="Conversation history"
           >
-            {conversations.map((conversation) => (
+            {visibleConversations.map((conversation) => (
               <div className="account-chat-history-item" key={conversation.id}>
                 <button
                   type="button"
@@ -212,6 +268,7 @@ export function AccountChat({
                     setHistoryOpen(false);
                   }}
                 >
+                  {conversation.pinned && <span aria-hidden="true">★ </span>}
                   {title(conversation)}
                 </button>
                 {confirmDelete === conversation.id ? (
@@ -249,6 +306,14 @@ export function AccountChat({
           </nav>
         ) : (
           <p className="field-help">No conversations yet.</p>
+        )}
+        {activeConversation && (
+          <HistoryActions
+            key={activeConversation.id}
+            client={client}
+            conversation={activeConversation}
+            onChange={updateConversation}
+          />
         )}
         <div className="sidebar-account">{accountControls}</div>
       </aside>
@@ -294,6 +359,9 @@ export function AccountChat({
                   client={client}
                   initial={conversation}
                   onConversationChange={updateConversation}
+                  focusMessage={
+                    activeId === conversation.id ? focusMessage : undefined
+                  }
                   providers={providers}
                   providersRevision={providersRevision}
                   allowModelSelection

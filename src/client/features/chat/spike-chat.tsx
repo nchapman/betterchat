@@ -13,6 +13,7 @@ import {
   MessageNotSentError,
   ThreadPrimitive,
   useExternalStoreRuntime,
+  useAuiState,
   type ThreadMessageLike,
 } from '@assistant-ui/react';
 import { ChatApiError, createChatClient } from '../../api/chat';
@@ -191,16 +192,26 @@ export function SpikeChat({
 }
 
 function UserMessage() {
+  const id = useAuiState((state) => state.message.id);
   return (
-    <MessagePrimitive.Root className="chat-message user-message">
+    <MessagePrimitive.Root
+      id={`message-${id}`}
+      tabIndex={-1}
+      className="chat-message user-message"
+    >
       <span className="message-label">You</span>
       <MessagePrimitive.Parts />
     </MessagePrimitive.Root>
   );
 }
 function AssistantMessage() {
+  const id = useAuiState((state) => state.message.id);
   return (
-    <MessagePrimitive.Root className="chat-message assistant-message">
+    <MessagePrimitive.Root
+      id={`message-${id}`}
+      tabIndex={-1}
+      className="chat-message assistant-message"
+    >
       <span className="message-label">Assistant</span>
       <MessagePrimitive.Parts />
     </MessagePrimitive.Root>
@@ -213,6 +224,7 @@ export function ChatSession({
   onConversationChange,
   providers,
   providersRevision = 0,
+  focusMessage,
   allowModelSelection = false,
 }: {
   client: ReturnType<typeof createChatClient>;
@@ -220,10 +232,23 @@ export function ChatSession({
   onConversationChange?: (conversation: Conversation) => void;
   providers?: ProviderSummary[] | undefined;
   providersRevision?: number;
+  focusMessage?: { id: string; request: number } | undefined;
   allowModelSelection?: boolean;
 }) {
   const [store] = useState(() => new ChatStore(client, initial));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  useEffect(() => {
+    store.adoptSnapshot(initial);
+  }, [store, initial]);
+  useEffect(() => {
+    if (!focusMessage) return;
+    const frame = requestAnimationFrame(() => {
+      const element = document.getElementById(`message-${focusMessage.id}`);
+      element?.scrollIntoView({ block: 'center' });
+      element?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusMessage]);
   const { conversation, busy, disconnected, pending } = state;
   const [edit, setEdit] = useState<string | null>(null);
   const [modelOverride, setModelOverride] = useState<string | null>(null);

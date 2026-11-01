@@ -47,6 +47,11 @@ export class ChatStore {
       this.update({ conversation });
   }
 
+  adoptSnapshot = (conversation: Conversation) => {
+    if (conversation.revision > this.state.conversation.revision)
+      this.accept(conversation);
+  };
+
   connect = async () => {
     this.close();
     const lifetime = new AbortController();

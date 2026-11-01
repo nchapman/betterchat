@@ -3,6 +3,10 @@ import { conversationSchema, type Conversation } from '../../shared/chat.js';
 import type { openDatabase } from '../db/database.js';
 import { chatCommands, conversations } from '../db/schema.js';
 import type { ConversationPersistence } from '../spike/conversations.js';
+import {
+  conversationTitle,
+  type HistorySearchResult,
+} from '../../shared/history.js';
 
 type Db = ReturnType<typeof openDatabase>['db'];
 
@@ -35,6 +39,44 @@ export class SqliteConversationPersistence implements ConversationPersistence {
           return [];
         }
       });
+  }
+
+  search(ownerId: string, text: string): HistorySearchResult[] {
+    // Each term is quoted: user input is data, never an FTS expression.
+    const terms = text.trim().split(/\s+/).filter(Boolean).slice(0, 10);
+    if (!terms.length) return [];
+    const query = terms
+      .map((term) => `"${term.replaceAll('"', '""')}"`)
+      .join(' AND ');
+    const rows = this.db.$client
+      .prepare(
+        `
+      SELECT h.conversation_id AS conversationId, h.message_id AS messageId,
+        snippet(history_fts, -1, '', '', '…', 24) AS excerpt, c.state
+      FROM history_fts h JOIN conversations c ON c.id = h.conversation_id
+      WHERE history_fts MATCH ? AND h.owner_id = ? AND c.owner_id = ?
+      ORDER BY rank LIMIT 50
+    `,
+      )
+      .all(`{title body} : (${query})`, ownerId, ownerId) as {
+      conversationId: string;
+      messageId: string;
+      excerpt: string;
+      state: string;
+    }[];
+    return rows.flatMap((row) => {
+      const parsed = conversationSchema.safeParse(JSON.parse(row.state));
+      if (!parsed.success) return [];
+      return [
+        {
+          conversationId: row.conversationId,
+          messageId: row.messageId || null,
+          title: conversationTitle(parsed.data),
+          excerpt: row.excerpt,
+          archived: Boolean(parsed.data.archived),
+        },
+      ];
+    });
   }
 
   delete(ownerId: string, id: string) {

@@ -1,0 +1,255 @@
+import { useRef, useState, type SubmitEvent } from 'react';
+import type { createAccountChatClient } from '../../api/chat';
+import { ChatApiError } from '../../api/chat';
+import type { Conversation } from '../../../shared/chat';
+import {
+  conversationTitle,
+  type HistorySearchResult,
+  type HistoryUpdate,
+} from '../../../shared/history';
+
+type Client = ReturnType<typeof createAccountChatClient>;
+export function HistorySearch({
+  client,
+  onOpen,
+}: {
+  client: Client;
+  onOpen: (result: HistorySearchResult) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<HistorySearchResult[]>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  async function search(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      const found = await client.search(query, controller.signal);
+      if (!controller.signal.aborted) setResults(found);
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setError(cause instanceof Error ? cause.message : 'Search failed.');
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <section className="history-search" aria-label="Search history">
+      <form onSubmit={(event) => void search(event)}>
+        <label htmlFor="history-query">Search chats</label>
+        <input
+          id="history-query"
+          type="search"
+          value={query}
+          maxLength={200}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <button type="submit" disabled={busy || !query.trim()}>
+          {busy ? 'Searching…' : 'Search'}
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {results && (
+        <>
+          <p className="field-help">
+            {results.length} matches (up to 50, including archived chats).
+          </p>
+          <ul>
+            {results.map((result) => (
+              <li
+                key={`${result.conversationId}-${result.messageId ?? 'title'}`}
+              >
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => onOpen(result)}
+                >
+                  <strong>{result.title}</strong>
+                  {result.archived && ' · archived'}
+                  <span>{result.excerpt}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              request.current?.abort();
+              setBusy(false);
+              setResults(undefined);
+              setError('');
+            }}
+          >
+            Clear results
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function HistoryActions({
+  client,
+  conversation,
+  onChange,
+}: {
+  client: Client;
+  conversation: Conversation;
+  onChange: (conversation: Conversation) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const [name, setName] = useState('');
+  async function update(changes: Omit<HistoryUpdate, 'revision'>) {
+    setBusy(true);
+    setError('');
+    try {
+      onChange(
+        await client.updateHistory(
+          conversation.id,
+          { revision: conversation.revision, ...changes },
+          new AbortController().signal,
+        ),
+      );
+      dialog.current?.close();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'History update failed.',
+      );
+      if (cause instanceof ChatApiError && cause.status === 409) {
+        try {
+          onChange(
+            await client.get(conversation.id, new AbortController().signal),
+          );
+        } catch {
+          /* Keep the original conflict visible. */
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function download(format: 'markdown' | 'json') {
+    setBusy(true);
+    setError('');
+    try {
+      const blob = await client.export(
+        conversation.id,
+        format,
+        new AbortController().signal,
+      );
+      const url = URL.createObjectURL(blob),
+        link = document.createElement('a');
+      link.href = url;
+      link.download = `conversation-${conversation.id}.${format === 'json' ? 'json' : 'md'}`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Export failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const blocked = busy || conversation.run?.status === 'running';
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => {
+          setName(conversationTitle(conversation));
+          setError('');
+          dialog.current?.showModal();
+        }}
+      >
+        Chat details
+      </button>
+      <dialog
+        ref={dialog}
+        className="provider-dialog"
+        aria-label="Chat details"
+      >
+        <header>
+          <h2>Chat details</h2>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => dialog.current?.close()}
+          >
+            Close chat details
+          </button>
+        </header>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void update({ title: name });
+          }}
+        >
+          <label>
+            Chat title
+            <input
+              value={name}
+              required
+              maxLength={120}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={blocked || !name.trim()}>
+            Save title
+          </button>
+        </form>
+        <div className="chat-actions">
+          <button
+            type="button"
+            disabled={blocked}
+            onClick={() => void update({ pinned: !conversation.pinned })}
+          >
+            {conversation.pinned ? 'Unpin chat' : 'Pin chat'}
+          </button>
+          <button
+            type="button"
+            disabled={blocked}
+            onClick={() => void update({ archived: !conversation.archived })}
+          >
+            {conversation.archived ? 'Restore chat' : 'Archive chat'}
+          </button>
+        </div>
+        <p className="field-help">
+          Archiving hides a chat from the active list without deleting its
+          transcript. Search includes archived chats. History changes wait until
+          generation finishes.
+        </p>
+        <div className="chat-actions">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void download('markdown')}
+          >
+            Export Markdown
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void download('json')}
+          >
+            Export JSON
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="error-message">
+            {error}
+          </p>
+        )}
+      </dialog>
+    </>
+  );
+}

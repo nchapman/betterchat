@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 // These browser flows share the single-owner bootstrap database.
 test.describe.configure({ mode: 'default' });
@@ -291,6 +292,118 @@ test('manages member accounts and requires temporary-password replacement', asyn
   } finally {
     await context.close();
   }
+});
+
+test('renames, pins, archives, searches, and exports history without losing drafts', async ({
+  page,
+}) => {
+  const marker = `nebula${crypto.randomUUID().slice(0, 8)}`;
+  const chatTitle = `${marker} notes`;
+  const prompt = `history ${marker} search target`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account
+      .getByRole('button', { name: 'New conversation', exact: true })
+      .and(page.locator('[aria-current="page"]')),
+  ).toHaveAttribute('aria-current', 'page');
+  await account.getByRole('textbox', { name: 'Message' }).fill(prompt);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(account.getByText(`Fixture: ${prompt} — done.`)).toBeVisible();
+  await account
+    .getByRole('textbox', { name: 'Message' })
+    .fill('draft survives history changes');
+  await account
+    .getByRole('button', { name: 'Chat details', exact: true })
+    .click();
+  const details = page.getByRole('dialog', { name: 'Chat details' });
+  await details.getByLabel('Chat title').fill(chatTitle);
+  await details.getByRole('button', { name: 'Save title' }).click();
+  const history = account.getByRole('navigation', {
+    name: 'Conversation history',
+  });
+  await expect(
+    history.getByRole('button', { name: chatTitle, exact: true }),
+  ).toBeVisible();
+  await account
+    .getByRole('button', { name: 'Chat details', exact: true })
+    .click();
+  await details.getByRole('button', { name: 'Pin chat', exact: true }).click();
+  await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    'draft survives history changes',
+  );
+  await account
+    .getByRole('button', { name: 'Chat details', exact: true })
+    .click();
+  await details
+    .getByRole('button', { name: 'Archive chat', exact: true })
+    .click();
+  await expect(
+    history.getByRole('button', { name: chatTitle, exact: true }),
+  ).toHaveCount(0);
+  await account.getByLabel('Search chats').fill(marker);
+  await account.getByRole('button', { name: 'Search', exact: true }).click();
+  const search = account.getByRole('region', { name: 'Search history' });
+  await search
+    .getByRole('button', { name: new RegExp(`${chatTitle}.*${prompt}`) })
+    .first()
+    .click();
+  await expect(page.locator('.chat-message:focus')).toContainText(prompt);
+  await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    'draft survives history changes',
+  );
+  await account
+    .getByRole('button', { name: 'Chat details', exact: true })
+    .click();
+  const pendingDownload = page.waitForEvent('download');
+  await details.getByRole('button', { name: 'Export JSON' }).click();
+  const downloaded = await pendingDownload;
+  const body = JSON.parse(await readFile((await downloaded.path())!, 'utf8'));
+  expect(body).toMatchObject({
+    format: 'betterchat.conversation',
+    version: 1,
+    conversation: { title: chatTitle, pinned: true, archived: true },
+  });
+  expect(body.conversation.messages).toHaveLength(2);
+  expect(JSON.stringify(body)).not.toContain('apiKey');
+  await details.getByRole('button', { name: 'Restore chat' }).click();
+  await account
+    .getByRole('button', { name: 'Show active chats', exact: true })
+    .click();
+  await search.getByRole('button', { name: 'Clear results' }).click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    history
+      .locator('.account-chat-history-item')
+      .first()
+      .getByRole('button', { name: chatTitle, exact: true }),
+  ).toBeVisible();
+  await account
+    .locator('.account-chat-history-item:has([aria-current="page"])')
+    .getByRole('button', { name: 'Delete New conversation', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Confirm delete', exact: true })
+    .click();
+  await expect(
+    account.getByRole('button', { name: 'Confirm delete', exact: true }),
+  ).toHaveCount(0);
 });
 
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({

@@ -23,6 +23,9 @@ export const chatRunSchema = z.object({
 export const conversationSchema = z.object({
   id: z.uuid(),
   revision: z.number().int().nonnegative(),
+  title: z.string().max(120).optional(),
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
   messages: z.array(chatMessageSchema),
   run: chatRunSchema.nullable(),
 });

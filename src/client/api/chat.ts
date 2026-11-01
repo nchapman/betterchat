@@ -7,6 +7,10 @@ import {
 import { normalizeServerUrl } from './client';
 import { modelCatalogSchema } from '../../shared/models';
 import {
+  historySearchResultSchema,
+  type HistoryUpdate,
+} from '../../shared/history';
+import {
   providerSummarySchema,
   type ProviderInput,
 } from '../../shared/providers';
@@ -107,6 +111,34 @@ function createClient(
         'models',
       );
       return modelCatalogSchema.parse(await response.json());
+    },
+    async search(query: string, signal: AbortSignal) {
+      const response = await request(
+        `?q=${encodeURIComponent(query)}`,
+        {},
+        signal,
+        false,
+        'search',
+      );
+      return historySearchResultSchema
+        .array()
+        .max(50)
+        .parse(await response.json());
+    },
+    updateHistory: (id: string, input: HistoryUpdate, signal: AbortSignal) =>
+      json(
+        `/${encodeURIComponent(id)}/history`,
+        { method: 'POST', body: JSON.stringify(input) },
+        signal,
+      ),
+    async export(id: string, format: 'json' | 'markdown', signal: AbortSignal) {
+      return (
+        await request(
+          `/${encodeURIComponent(id)}/export?format=${format}`,
+          {},
+          signal,
+        )
+      ).blob();
     },
     async list(signal: AbortSignal) {
       const response = await request('', {}, signal);

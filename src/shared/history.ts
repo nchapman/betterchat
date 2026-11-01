@@ -1,0 +1,60 @@
+import { z } from 'zod';
+import type { Conversation } from './chat.js';
+
+export const historyUpdateSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    title: z.string().trim().min(1).max(120).optional(),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.title !== undefined ||
+      value.pinned !== undefined ||
+      value.archived !== undefined,
+    'Provide a history change.',
+  );
+export type HistoryUpdate = z.infer<typeof historyUpdateSchema>;
+export const historySearchResultSchema = z.object({
+  conversationId: z.uuid(),
+  messageId: z.uuid().nullable(),
+  title: z.string(),
+  excerpt: z.string(),
+  archived: z.boolean(),
+});
+export type HistorySearchResult = z.infer<typeof historySearchResultSchema>;
+export function conversationTitle(conversation: Conversation) {
+  return (
+    conversation.title ??
+    conversation.messages
+      .find((message) => message.role === 'user')
+      ?.text.replace(/\s+/g, ' ')
+      .slice(0, 120) ??
+    'New conversation'
+  );
+}
+
+export function exportConversation(
+  conversation: Conversation,
+  format: 'json' | 'markdown',
+) {
+  if (format === 'json')
+    return JSON.stringify(
+      { format: 'betterchat.conversation', version: 1, conversation },
+      null,
+      2,
+    );
+  const escape = (text: string) =>
+    text.replace(/[\\`*_{}[\]()#+.!<>|~-]/g, '\\$&');
+  return (
+    `# ${escape(conversationTitle(conversation))}\n\n` +
+    conversation.messages
+      .map(
+        (message) =>
+          `## ${message.role === 'user' ? 'You' : 'Assistant'}${message.outdated ? ' (previous answer, excluded from context)' : ''}\n\n${escape(message.text)}\n`,
+      )
+      .join('\n')
+  );
+}

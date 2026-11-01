@@ -327,6 +327,8 @@ Additional requirements:
 
 ### Stage 3 — Organized workspace and context
 
+**Progress:** History now supports manual titles, pin/archive/restore, account-isolated FTS5 title/message search with matching-message focus, and authenticated Markdown/JSON exports. Migration backfill, edit/deletion indexing, ownership, stale revision handling, and exports are tested. Playwright covers the full UI flow while preserving drafts; a manual mobile search found the persisted successful local-model response. See [history verification](docs/history.md). Projects, instruction/context management, PDF export, and backup/import remain incomplete.
+
 **Deliver:** useful persistent organization and controlled model context.
 
 - Add projects, defaults/instruction precedence, moving chats, and account-isolated FTS search.

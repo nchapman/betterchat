@@ -331,6 +331,32 @@ textarea:focus-visible {
   flex-wrap: wrap;
   margin-top: 0.75rem;
 }
+.history-search {
+  max-height: 35dvh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.history-search input {
+  width: 100%;
+}
+.history-search ul {
+  list-style: none;
+  padding: 0;
+}
+.history-search li button {
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.history-search li span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.chat-message:focus {
+  outline: 2px solid var(--accent, #527b64);
+  outline-offset: 4px;
+}
 .history-toggle {
   display: none;
 }

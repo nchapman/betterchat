@@ -10,6 +10,10 @@ import { ChatError, type ConversationService } from '../spike/conversations.js';
 import type { ModelCatalogService } from '../services/model-catalog.js';
 import { ProviderError, type ProviderService } from '../services/providers.js';
 import { providerInputSchema } from '../../shared/providers.js';
+import {
+  exportConversation,
+  historyUpdateSchema,
+} from '../../shared/history.js';
 
 interface Variables {
   userId: string;
@@ -161,6 +165,71 @@ export function chatRoutes(
         503,
       );
     return context.json(await models.list());
+  });
+  app.get('/search', (context) => {
+    const query = context.req.query('q')?.trim() ?? '';
+    if (!query || query.length > 200)
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_QUERY',
+            message: 'Search requires 1–200 characters.',
+          },
+        },
+        400,
+      );
+    return context.json(service.search(context.get('userId'), query));
+  });
+  app.post('/conversations/:id/history', async (context) => {
+    const input = historyUpdateSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_HISTORY',
+            message:
+              'Provide a title of 1–120 characters or pin/archive change and current revision.',
+          },
+        },
+        400,
+      );
+    return context.json(
+      service.updateHistory(
+        context.req.param('id'),
+        context.get('userId'),
+        input.data,
+      ),
+    );
+  });
+  app.get('/conversations/:id/export', (context) => {
+    const format = context.req.query('format') ?? 'json';
+    if (format !== 'json' && format !== 'markdown')
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_FORMAT',
+            message: 'Choose JSON or Markdown.',
+          },
+        },
+        400,
+      );
+    const conversation = service.snapshot(
+      context.req.param('id'),
+      context.get('userId'),
+    );
+    context.header(
+      'Content-Type',
+      format === 'json'
+        ? 'application/json; charset=utf-8'
+        : 'text/markdown; charset=utf-8',
+    );
+    context.header(
+      'Content-Disposition',
+      `attachment; filename="conversation-${conversation.id}.${format === 'json' ? 'json' : 'md'}"`,
+    );
+    return context.body(exportConversation(conversation, format));
   });
   app.get('/conversations', (context) =>
     context.json(service.list(context.get('userId'))),
