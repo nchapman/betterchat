@@ -1,8 +1,9 @@
 # Bounded offline English OCR
 
 PNG/JPG/JPEG and textless PDF pages now produce consentable, untrusted extracted
-text. This is a completed bounded slice, **not completion of the roadmap**. Model
-vision inputs, indexing, stronger OS sandbox/RSS enforcement, and the other
+text. This is a completed bounded slice, **not completion of the roadmap**.
+Separate [consented vision inputs](vision.md) are now implemented. Indexing,
+stronger OS sandbox/RSS enforcement, and the other
 [release gates](release-status.md) remain outstanding.
 
 ## Behavior, limits, and privacy
@@ -26,15 +27,16 @@ vision inputs, indexing, stronger OS sandbox/RSS enforcement, and the other
   recovery lifecycle. The whole-child deadline is 30 seconds, V8 heap 128 MB,
   extracted text 128,000 bytes, and stdout 260,000 bytes. A heap bound is not RSS
   containment; the child is not a full OS sandbox.
-- The API checks cheap magic bytes only. Third-party `image-size` parsing runs
-  only in the child. Native pixel buffers are explicitly released/reset within
+- OCR upload admission checks cheap magic bytes only. Its third-party `image-size`
+  parsing runs only in the OCR child. Native pixel buffers are explicitly released/reset within
   the bounds.
 - Only ready, validated images can be previewed. The client downloads through
   authenticated access into an object URL; only one preview is retained and its
   URL is revoked on close, replacement, and unmount.
 - Downloads and backups preserve exact originals; import performs fresh OCR
   rather than trusting derived text. Only explicitly consented OCR excerpts enter
-  model requests as untrusted text, never image pixels. Inspect warnings and
+  model requests as untrusted text, never image pixels. Sending pixels requires
+  the separate vision selection/consent flow; OCR consent cannot enable it. Inspect warnings and
   originals before relying on an answer. See [documents](documents.md),
   [storage](file-storage.md), and [citations](citations.md).
 

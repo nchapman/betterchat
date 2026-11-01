@@ -1,3 +1,4 @@
+import { imageSourcesSchema } from './images.js';
 import { z } from 'zod';
 import { messageEvidenceSchema } from './evidence.js';
 import { modelIdSchema } from './models.js';
@@ -48,6 +49,7 @@ export const conversationSchema = z.object({
   settings: conversationSettingsSchema.optional(),
   webSources: webContextSchema.nullable().optional(),
   documentSources: documentContextSchema.nullable().optional(),
+  imageSources: imageSourcesSchema.nullable().optional(),
   mcpContext: mcpContextSchema.nullable().optional(),
   compaction: compactionSchema.nullable().optional(),
   messages: z.array(chatMessageSchema),

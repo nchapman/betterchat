@@ -1,3 +1,4 @@
+import type { ImageSource } from '../../shared/images.js';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { streamText } from 'ai';
 import type { ChatMessage, Conversation } from '../../shared/chat.js';
@@ -17,11 +18,18 @@ export type ModelEvent =
       reason: string;
       usage?: NonNullable<Conversation['run']>['usage'];
     };
+export type PreparedImage = {
+  data: Uint8Array;
+  mediaType: 'image/jpeg';
+  source: ImageSource;
+};
+export type CommandResources = { images?: PreparedImage[] };
 export type Generate = (
   messages: ChatMessage[],
   signal: AbortSignal,
   model?: string,
   context?: {
+    images?: PreparedImage[];
     ownerId?: string;
     providerId?: string;
     instructions?: string;
@@ -39,10 +47,29 @@ export function createGenerator(config: ProviderConfig): Generate {
     fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }),
   });
   return async function* generate(messages, signal, model, context) {
+    const lastUser = messages.findLastIndex(
+      (message) => message.role === 'user',
+    );
+    if (context?.images?.length && lastUser < 0)
+      throw new Error('Images require a user message');
     const result = streamText({
       model: provider.chatModel(model ?? config.model),
       ...(context?.instructions ? { system: context.instructions } : {}),
-      messages: messages.map(({ role, text }) => ({ role, content: text })),
+      messages: messages.map(({ role, text }, index) =>
+        index === lastUser && context?.images?.length
+          ? {
+              role: 'user' as const,
+              content: [
+                { type: 'text' as const, text },
+                ...context.images.map((image) => ({
+                  type: 'file' as const,
+                  mediaType: image.mediaType,
+                  data: image.data,
+                })),
+              ],
+            }
+          : { role, content: text },
+      ),
       abortSignal: signal,
       maxOutputTokens: context?.parameters?.maxOutputTokens ?? 2048,
       ...(context?.parameters?.temperature !== undefined

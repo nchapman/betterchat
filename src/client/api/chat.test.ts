@@ -16,35 +16,52 @@ function response(body: unknown, status = 200) {
 }
 
 describe('account chat client', () => {
-  it('preserves PDF server timeout guidance after the worker deadline', async () => {
-    const message =
-      'PDF export timed out (10 seconds). Use Markdown/JSON for oversized exports.';
-    // Real timers exercise the native AbortSignal deadline at the fetch boundary.
-    const fetcher: typeof fetch = (_input, init) =>
-      new Promise((resolve, reject) => {
-        const signal = init?.signal;
-        const abort = () => {
-          clearTimeout(timer);
-          reject(signal?.reason);
-        };
-        const timer = setTimeout(() => {
-          signal?.removeEventListener('abort', abort);
-          resolve(
-            response({ error: { code: 'PDF_EXPORT_FAILED', message } }, 503),
-          );
-        }, 10_200);
-        signal?.addEventListener('abort', abort, { once: true });
-        if (signal?.aborted) abort();
-      });
-    const client = createAccountChatClient(
-      'http://127.0.0.1:3000',
-      { csrfToken: 'unused' },
-      fetcher,
-    );
-    await expect(
-      client.export(conversation.id, 'pdf', new AbortController().signal),
-    ).rejects.toMatchObject({ status: 503, message });
-  }, 15_000);
+  it.each(['PDF', 'vision'] as const)(
+    'preserves %s server timeout guidance after the worker deadline',
+    async (kind) => {
+      const message =
+        kind === 'PDF'
+          ? 'PDF export timed out (10 seconds). Use Markdown/JSON for oversized exports.'
+          : 'Image normalization timed out (10 seconds).';
+      // Real timers exercise the native AbortSignal deadline at the fetch boundary.
+      const fetcher: typeof fetch = (_input, init) =>
+        new Promise((resolve, reject) => {
+          const signal = init?.signal;
+          const abort = () => {
+            clearTimeout(timer);
+            reject(signal?.reason);
+          };
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', abort);
+            resolve(
+              response({ error: { code: 'PDF_EXPORT_FAILED', message } }, 503),
+            );
+          }, 10_200);
+          signal?.addEventListener('abort', abort, { once: true });
+          if (signal?.aborted) abort();
+        });
+      const client = createAccountChatClient(
+        'http://127.0.0.1:3000',
+        { csrfToken: 'unused' },
+        fetcher,
+      );
+      await expect(
+        kind === 'PDF'
+          ? client.export(conversation.id, 'pdf', new AbortController().signal)
+          : client.command(
+              conversation.id,
+              {
+                action: 'send',
+                text: 'Describe this image',
+                requestId: crypto.randomUUID(),
+                revision: 0,
+              },
+              new AbortController().signal,
+            ),
+      ).rejects.toMatchObject({ status: 503, message });
+    },
+    15_000,
+  );
 
   it('uses same-origin cookies and attaches CSRF to account mutations', async () => {
     const calls: { url: string; init: RequestInit | undefined }[] = [];
@@ -153,4 +170,62 @@ describe('paged account history', () => {
       client.history(new AbortController().signal),
     ).rejects.toThrow();
   });
+});
+
+it('validates image consent, uniqueness and limit before posting; validates snapshots', async () => {
+  const calls: RequestInit[] = [];
+  let malformed = false;
+  const client = createAccountChatClient(
+    'http://localhost:3000',
+    { csrfToken: 'csrf' },
+    async (url, init) => {
+      expect(String(url)).toBe(
+        `http://localhost:3000/api/v1/chat/conversations/${conversation.id}/images`,
+      );
+      calls.push(init!);
+      return response(
+        malformed
+          ? { ...conversation, imageSources: [{ bytes: 'bad' }] }
+          : conversation,
+      );
+    },
+  );
+  const signal = new AbortController().signal;
+  const input = { revision: 0, documentIds: [conversation.id], consent: true };
+  expect(() =>
+    client.setImages(conversation.id, { ...input, consent: false }, signal),
+  ).toThrow();
+  expect(() =>
+    client.setImages(
+      conversation.id,
+      { ...input, documentIds: [conversation.id, conversation.id] },
+      signal,
+    ),
+  ).toThrow();
+  expect(() =>
+    client.setImages(
+      conversation.id,
+      { ...input, documentIds: Array(5).fill(conversation.id) },
+      signal,
+    ),
+  ).toThrow();
+  expect(() =>
+    client.setImages(conversation.id, { ...input, revision: -1 }, signal),
+  ).toThrow();
+  expect(calls).toHaveLength(0);
+  await client.setImages(conversation.id, input, signal);
+  expect(calls[0]).toMatchObject({
+    method: 'POST',
+    body: JSON.stringify(input),
+    headers: { 'X-CSRF-Token': 'csrf' },
+  });
+  await client.setImages(
+    conversation.id,
+    { revision: 0, documentIds: [], consent: false },
+    signal,
+  );
+  malformed = true;
+  await expect(
+    client.setImages(conversation.id, input, signal),
+  ).rejects.toThrow();
 });

@@ -44,9 +44,11 @@ export function ModelInfo({ model }: { model: ModelSummary | undefined }) {
         );
       })}
       <p>
-        Declarations are not capability guarantees. This chat sends text only;
-        tools require explicit manual approval. Configure generation limits in
-        Context; metadata does not change those limits.
+        Declarations are not capability guarantees. Images require explicit
+        consent, a saved connection, and declared image support for the exact
+        selected model. Tools require explicit manual approval; automatic tools
+        are not implemented. Configure generation limits in Context; metadata
+        does not change those limits.
       </p>
     </details>
   );

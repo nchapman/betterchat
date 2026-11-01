@@ -3,7 +3,7 @@ import type { MessageEvidence } from '../../../shared/evidence';
 export type AnswerSource = {
   target: string;
   title: string;
-  kind: 'document' | 'web' | 'mcp';
+  kind: 'document' | 'web' | 'mcp' | 'image';
   excerpt: string;
   provenance: string[];
   url?: string;
@@ -14,6 +14,27 @@ export function answerSources(
 ): AnswerSource[] {
   if (!evidence) return [];
   const result: AnswerSource[] = [];
+  evidence.imageSources?.forEach((source, index) =>
+    result.push({
+      target: `#source-image-${index + 1}`,
+      title: source.name,
+      kind: 'image',
+      excerpt: 'Metadata only. Image pixels are not stored in this snapshot.',
+      provenance: [
+        `Original file SHA-256: ${source.sha256}`,
+        `Original bytes: ${source.bytes}`,
+        `MIME: ${source.mediaType}`,
+        ...(source.normalized
+          ? [
+              `Normalized SHA-256: ${source.normalized.sha256}`,
+              `Normalized bytes: ${source.normalized.bytes}`,
+              `Normalized dimensions: ${source.normalized.width} × ${source.normalized.height}`,
+            ]
+          : []),
+        'Frozen image record; remains inspectable even if the original was deleted. No original image is fetched.',
+      ],
+    }),
+  );
   const documents = evidence.documentSources;
   documents?.sources.forEach((source, index) =>
     result.push({

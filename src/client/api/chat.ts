@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { API_PATH, apiErrorSchema } from '../../shared/api';
 import {
   conversationSchema,
@@ -103,11 +104,52 @@ function createClient(
     }
     return response;
   }
-  async function json(path: string, init: RequestInit, signal: AbortSignal) {
-    const response = await request(path, init, signal);
+  async function json(
+    path: string,
+    init: RequestInit,
+    signal: AbortSignal,
+    timeoutMs = 10_000,
+  ) {
+    const response = await request(
+      path,
+      init,
+      signal,
+      false,
+      'conversations',
+      timeoutMs,
+    );
     return conversationSchema.parse(await response.json());
   }
   return {
+    setImages: (
+      id: string,
+      input: { revision: number; documentIds: string[]; consent: boolean },
+      signal: AbortSignal,
+    ) => {
+      const validated = z
+        .object({
+          revision: z.number().int().nonnegative(),
+          documentIds: z
+            .array(z.uuid())
+            .max(4)
+            .refine(
+              (ids) => new Set(ids).size === ids.length,
+              'Image IDs must be unique',
+            ),
+          consent: z.boolean(),
+        })
+        .strict()
+        .refine(
+          (value) => !value.documentIds.length || value.consent,
+          'Consent is required to send image pixels',
+        )
+        .parse(input);
+      return json(
+        `/${encodeURIComponent(id)}/images`,
+        { method: 'POST', body: JSON.stringify(validated) },
+        signal,
+      );
+    },
     async mcpConnections(signal: AbortSignal) {
       return mcpConnectionSchema
         .array()
@@ -520,6 +562,9 @@ function createClient(
         `/${encodeURIComponent(id)}/commands`,
         { method: 'POST', body: JSON.stringify(command) },
         signal,
+        // Allow bounded model discovery and image preparation to return their
+        // actionable errors before the client deadline (caller abort still wins).
+        30_000,
       ),
     stop: (id: string, runId: string, signal: AbortSignal) =>
       json(

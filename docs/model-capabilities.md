@@ -2,10 +2,11 @@
 
 Models.dev metadata and owner overrides now distinguish supported, unsupported,
 and unknown image input, tool calling, and reasoning. **These are advisory
-capability declarations, not runtime permissions or verified support.** Chat
-still sends text only and MCP actions still require explicit manual approval.
+capability declarations, not runtime permissions or verified support.**
+[Vision inputs](vision.md) require an exact positive image declaration **and**
+separate pixel consent; MCP actions still require explicit manual approval.
 Declared context windows do not replace the separately configured generation
-context budget. Model vision and automatic tool execution remain unfinished.
+context budget. Automatic model tools and broader runtime policies remain unfinished.
 
 ## Discovery and precedence
 

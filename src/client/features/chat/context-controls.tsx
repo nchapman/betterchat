@@ -1,3 +1,4 @@
+import { ImageAccounting } from './vision-images';
 import { useRef, useState } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
@@ -263,9 +264,15 @@ export function ContextControls({
             <pre>{preview.instructions || 'No custom instructions.'}</pre>
             <p>
               Estimated input: {preview.context.estimatedInputTokens} tokens.
-              Output budget: {preview.parameters.maxOutputTokens ?? 2048}.
-              Context limit: {preview.parameters.contextWindow ?? 'unknown'}.
+              Total includes the image reserve; the UTF-8 byte heuristic
+              estimates text only. Output budget:{' '}
+              {preview.parameters.maxOutputTokens ?? 2048}. Context limit:{' '}
+              {preview.parameters.contextWindow ?? 'unknown'}.
             </p>
+            <ImageAccounting
+              sources={preview.context.imageSources}
+              reserve={preview.context.estimatedImageTokens}
+            />
             <p>
               UTF-8 bytes ÷ 4 plus message overhead is an estimate, not measured
               usage. Unknown model limits are never guessed.

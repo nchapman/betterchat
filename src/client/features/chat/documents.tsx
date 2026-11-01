@@ -1,3 +1,4 @@
+import { VisionImages } from './vision-images';
 import { useEffect, useRef, useState } from 'react';
 import { restoreDialogFocus } from '../../platform/dialog';
 import type { createAccountChatClient } from '../../api/chat';
@@ -206,6 +207,18 @@ export function Documents({
           Choose files, preview excerpts, then approve what this chat can use.
           Uploading or selecting a file does not send it to the model.
         </p>
+        {open && state && (
+          <VisionImages
+            client={client}
+            conversation={state}
+            files={files}
+            disabled={busy || conversation.run?.status === 'running'}
+            onChange={(saved) => {
+              setState(saved);
+              onChange(saved);
+            }}
+          />
+        )}
         {state?.documentSources ? (
           <section
             aria-label="Active document context"
@@ -245,9 +258,9 @@ export function Documents({
             20 files: 128,000 bytes for text and 2,000,000 bytes for other
             formats. English OCR runs locally for images and PDF pages without a
             text layer. OCR can make mistakes; verify important facts against
-            the original. Only approved text excerpts go to the model, not image
-            pixels. No OCR, embeddings, or document content is sent to an
-            external extraction service.
+            the original. OCR approval sends only text excerpts, not image
+            pixels. Vision images require separate consent. No OCR, embeddings,
+            or document content is sent to an external extraction service.
           </p>
           <p>
             Only approved excerpts go to the model on future sends. They remain

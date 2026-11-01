@@ -1,3 +1,11 @@
+import { z } from 'zod';
+import { createHash } from 'node:crypto';
+import { imageSourceSchema, type ImageSource } from '../../shared/images.js';
+import type { CommandResources } from '../spike/provider.js';
+import {
+  normalizeVisionImages,
+  VisionNormalizationError,
+} from '../services/vision-normalizer.js';
 import { getCookie } from 'hono/cookie';
 import { exportPdf, PdfExportError } from '../services/pdf-export.js';
 import { bodyLimit } from 'hono/body-limit';
@@ -141,6 +149,7 @@ export function chatRoutes(
   );
   app.onError((error, context) => {
     if (
+      error instanceof VisionNormalizationError ||
       error instanceof ChatError ||
       error instanceof ProviderError ||
       error instanceof PortabilityError ||
@@ -739,6 +748,78 @@ export function chatRoutes(
       service.snapshot(context.req.param('id'), context.get('userId')),
     ),
   );
+  function originalImage(ownerId: string, documentId: string) {
+    const metadata = documents
+      ?.list(ownerId)
+      .find((item) => item.id === documentId);
+    if (!metadata || !documents)
+      throw new ChatError(409, 'Selected image is unavailable.');
+    const format = metadata.name.split('.').at(-1)?.toLowerCase();
+    if (format !== 'png' && format !== 'jpg' && format !== 'jpeg')
+      throw new ChatError(400, 'Only PNG and JPEG images are supported.');
+    let bytes: Uint8Array;
+    try {
+      bytes = documents.original(ownerId, documentId);
+    } catch {
+      throw new ChatError(409, 'Selected image original is unavailable.');
+    }
+    const signature =
+      format === 'png'
+        ? Buffer.from(bytes.subarray(0, 8)).equals(
+            Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+          )
+        : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    if (
+      !signature ||
+      bytes.byteLength !== metadata.bytes ||
+      createHash('sha256').update(bytes).digest('hex') !== metadata.sha256
+    )
+      throw new ChatError(
+        409,
+        'Selected image original does not match its metadata.',
+      );
+    const source: ImageSource = imageSourceSchema.parse({
+      documentId,
+      name: metadata.name,
+      sha256: metadata.sha256,
+      bytes: metadata.bytes,
+      mediaType: format === 'png' ? 'image/png' : 'image/jpeg',
+    });
+    return { source, bytes, format: format as 'png' | 'jpg' | 'jpeg' };
+  }
+  app.post('/conversations/:id/images', async (context) => {
+    const parsed = z
+      .object({
+        revision: z.number().int().nonnegative(),
+        documentIds: z
+          .array(z.uuid())
+          .max(4)
+          .refine((ids) => new Set(ids).size === ids.length),
+        consent: z.boolean().optional(),
+      })
+      .strict()
+      .safeParse(await context.req.json().catch(() => null));
+    if (
+      !parsed.success ||
+      (parsed.data.documentIds.length && parsed.data.consent !== true)
+    )
+      throw new ChatError(
+        400,
+        'Select at most four unique images and explicitly consent to sending them.',
+      );
+    service.snapshot(context.req.param('id'), context.get('userId'));
+    const sources = parsed.data.documentIds.map(
+      (id) => originalImage(context.get('userId'), id).source,
+    );
+    return context.json(
+      service.updateImageSources(
+        context.req.param('id'),
+        context.get('userId'),
+        parsed.data.revision,
+        sources,
+      ),
+    );
+  });
   app.post('/conversations/:id/commands', async (context) => {
     const command = chatCommandSchema.safeParse(
       await context.req.json().catch(() => null),
@@ -750,6 +831,12 @@ export function chatRoutes(
         },
         400,
       );
+    const replay = service.commandResult(
+      context.req.param('id'),
+      command.data,
+      context.get('userId'),
+    );
+    if (replay) return context.json(replay, 202);
     if (command.data.providerId) {
       if (!providers)
         throw new ProviderError(404, 'Provider connection not found.');
@@ -763,12 +850,96 @@ export function chatRoutes(
     defaults.model ||= command.data.providerId
       ? providers!.resolve(context.get('userId'), command.data.providerId).model
       : (models?.defaultModel ?? '');
+    const resources: CommandResources = {};
+    if (conversation.imageSources?.length) {
+      if (!command.data.providerId || !providers)
+        throw new ChatError(
+          409,
+          'Images require an explicit saved provider connection.',
+        );
+      // Discovery and sanitization yield to other requests. Consent must not
+      // cross a connection/credential/capability change during that interval.
+      const connectionFingerprint = () =>
+        createHash('sha256')
+          .update(
+            JSON.stringify(
+              providers.resolve(
+                context.get('userId'),
+                command.data.providerId!,
+              ),
+            ),
+          )
+          .digest('hex');
+      const preparedForConnection = connectionFingerprint();
+      const catalog = await providers.models(
+        context.get('userId'),
+        command.data.providerId,
+      );
+      const model = command.data.model ?? defaults.model;
+      if (
+        catalog.models.find((item) => item.id === model)?.capabilities
+          ?.imageInput !== true
+      )
+        throw new ChatError(
+          409,
+          'The selected model does not explicitly support image input.',
+        );
+      const originals = conversation.imageSources.map((source) => {
+        const original = originalImage(
+          context.get('userId'),
+          source.documentId,
+        );
+        if (
+          (
+            ['documentId', 'name', 'sha256', 'bytes', 'mediaType'] as const
+          ).some((key) => source[key] !== original.source[key])
+        )
+          throw new ChatError(409, 'Selected image metadata has changed.');
+        return original;
+      });
+      const normalized = await normalizeVisionImages(
+        originals,
+        context.req.raw.signal,
+      );
+      for (const original of originals) {
+        const current = originalImage(
+          context.get('userId'),
+          original.source.documentId,
+        );
+        if (JSON.stringify(current.source) !== JSON.stringify(original.source))
+          throw new ChatError(
+            409,
+            'Selected image changed during preparation.',
+          );
+      }
+      if (connectionFingerprint() !== preparedForConnection)
+        throw new ChatError(
+          409,
+          'The selected connection changed during image preparation. Review it and retry.',
+        );
+      resources.images = normalized.map((image, index) => ({
+        data: image.data,
+        mediaType: 'image/jpeg',
+        source: imageSourceSchema.parse({
+          ...originals[index]!.source,
+          normalized: {
+            sha256: createHash('sha256').update(image.data).digest('hex'),
+            bytes: image.data.byteLength,
+            width: image.width,
+            height: image.height,
+          },
+        }),
+      }));
+    }
+    if (context.req.raw.signal.aborted)
+      throw new ChatError(400, 'Request cancelled before acceptance.');
     return context.json(
       service.command(
         context.req.param('id'),
         command.data,
         context.get('userId'),
         defaults,
+        resources,
       ),
       202,
     );

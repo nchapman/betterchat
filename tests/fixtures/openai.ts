@@ -15,7 +15,21 @@ const requestSchema = z.object({
   messages: z.array(
     z.object({
       role: z.enum(['system', 'user', 'assistant']),
-      content: z.string(),
+      content: z.union([
+        z.string(),
+        z.array(
+          z.discriminatedUnion('type', [
+            z.object({ type: z.literal('text'), text: z.string() }),
+            z.object({
+              type: z.literal('image_url'),
+              image_url: z.object({
+                url: z.string().regex(/^data:image\/jpeg;base64,/),
+                detail: z.enum(['auto', 'low', 'high']).optional(),
+              }),
+            }),
+          ]),
+        ),
+      ]),
     }),
   ),
 });
@@ -26,7 +40,7 @@ export function createOpenAIFixture() {
   const requests: {
     model: string;
     prompt: string;
-    messages: { role: string; content: string }[];
+    messages: z.infer<typeof requestSchema>['messages'];
     aborted: boolean;
     maxTokens?: number | undefined;
     temperature?: number | undefined;
@@ -75,7 +89,22 @@ export function createOpenAIFixture() {
           400,
         );
       const { messages } = parsed.data;
-      const prompt = messages.at(-1)?.content ?? '';
+      const content = messages.at(-1)?.content ?? '';
+      const prompt =
+        typeof content === 'string'
+          ? content
+          : content
+              .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+              .join('\n');
+      const imageCount = messages.reduce(
+        (count, message) =>
+          count +
+          (typeof message.content === 'string'
+            ? 0
+            : message.content.filter((part) => part.type === 'image_url')
+                .length),
+        0,
+      );
       const record = {
         prompt,
         messages,
@@ -164,9 +193,11 @@ export function createOpenAIFixture() {
                 : chunk(
                     prompt.includes('[empty]')
                       ? ''
-                      : prompt.includes('[cite-documents]')
-                        ? 'Document evidence: [Budget](#source-document-1). Unknown: [unapproved](#source-document-99).'
-                        : `Fixture: ${prompt}`,
+                      : imageCount
+                        ? `Vision fixture received ${imageCount} sanitized image(s). [Image](#source-image-1).`
+                        : prompt.includes('[cite-documents]')
+                          ? 'Document evidence: [Budget](#source-document-1). Unknown: [unapproved](#source-document-99).'
+                          : `Fixture: ${prompt}`,
                   ),
             });
             await wait;

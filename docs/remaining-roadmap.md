@@ -7,10 +7,13 @@ rendering, search, document, and Docker evidence remains in their feature guides
 
 ## Files and knowledge
 
-- Model vision inputs remain outstanding. Bounded PNG/JPG/JPEG and textless-PDF
-  English OCR, image previews, PDF/DOCX/XLSX extraction, and exact-original
-  backup/import with fresh OCR are implemented; see [OCR](ocr.md). Mixed PDF-page
-  images and Office embedded images are not OCRed.
+- Consented, capability-gated PNG/JPG/JPEG vision inputs are implemented with
+  sanitized pixels, metadata-only provenance, and an explicit image-token reserve;
+  see [vision verification](vision.md). Real multimodal interpretation/provider
+  compatibility remains unverified. Bounded image/textless-PDF English OCR,
+  previews, PDF/DOCX/XLSX extraction, and exact-original backups with fresh OCR
+  are implemented; see [OCR](ocr.md). Mixed PDF-page and Office embedded images
+  are not OCRed.
 - Stronger OS sandbox/RSS controls and broader complex-format fixtures. Originals
   and derived text now use private UUID-keyed filesystem artifacts, versioned
   metadata, resumable legacy migration, and durable deletion/orphan recovery;
@@ -57,10 +60,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
 - Recoverable attachment selections and richer draft portability. Text composer/edit
   drafts and uncertain submission IDs now survive reloads, scoped by backend URL,
   server identity, account, and conversation; see `drafts.md`.
-- Runtime capability enforcement and member endpoint-configuration policy.
-  Advisory exact-model image/tool/reasoning declarations and owner overrides are
-  implemented; see `model-capabilities.md`. They do not enable vision or automatic
-  model tools. Explicit provider reasoning now has separate collapsed display, durable
+- Broader tool/reasoning/parameter runtime policies and member endpoint configuration.
+  Exact-model image/tool/reasoning declarations and owner overrides are implemented;
+  see `model-capabilities.md`. Vision now requires an explicit positive image
+  declaration plus separate pixel consent. Automatic model tools remain unfinished. Explicit provider reasoning now has separate collapsed display, durable
   checkpoints, exports, and context omission; see `reasoning.md`. Safe explicit
   previews support a bounded flowchart/sequence subset; see `diagrams.md`.
 - Complete accessibility, keyboard/mobile-keyboard, and long-transcript performance
@@ -81,10 +84,11 @@ rendering, search, document, and Docker evidence remains in their feature guides
   recovery. The current core-flow suite now passes in Chromium/Firefox/WebKit,
   including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
-  all three engines. Current OCR and workspace UX coverage brings the matrix to 40 cases per engine
-  (120 total); OAuth and model-vision flows still need coverage.
-- Per-account PDF export quotas/fair admission and request-rate controls; the
-  current two-child global bound is not a multi-tenant abuse boundary (`pdf-export.md`).
+  all three engines. Current history and consented-vision coverage brings the matrix
+  to 42 cases per engine (126 total); OAuth flows still need coverage.
+- Per-account PDF export/image-preparation quotas, fair admission, early stale/busy
+  preflight rejection, and request-rate controls; the two-child global bounds are
+  not multi-tenant abuse boundaries (`pdf-export.md`, `vision.md`).
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks,
   and archive import admission/rate controls with maximum-state RSS measurements.

@@ -1,3 +1,4 @@
+import type { CommandResources } from './provider.js';
 import {
   MAX_ACCOUNT_CONVERSATIONS,
   type HistoryPage,
@@ -322,6 +323,35 @@ export class ConversationService {
     return this.snapshot(id, ownerId);
   }
 
+  updateImageSources(
+    id: string,
+    ownerId: string,
+    revision: number,
+    imageSources: Conversation['imageSources'],
+  ) {
+    const entry = this.entry(id, ownerId);
+    if (
+      entry.state.revision !== revision ||
+      entry.state.run?.status === 'running'
+    )
+      throw new ChatError(
+        409,
+        'Conversation changed or is running. Reload before changing image context.',
+      );
+    const previous = entry.state;
+    entry.state = {
+      ...previous,
+      imageSources: structuredClone(imageSources),
+    };
+    try {
+      this.publish(entry);
+    } catch (cause) {
+      entry.state = previous;
+      throw cause;
+    }
+    return this.snapshot(id, ownerId);
+  }
+
   updateMcpContext(
     id: string,
     ownerId: string,
@@ -402,12 +432,11 @@ export class ConversationService {
     for (const listener of entry.listeners) listener();
   }
 
-  command(
+  commandResult(
     id: string,
     command: ChatCommand,
     ownerId?: string,
-    defaults?: Defaults,
-  ): Conversation {
+  ): Conversation | undefined {
     const entry = this.entry(id, ownerId);
     const hash = createHash('sha256')
       .update(JSON.stringify(command))
@@ -425,6 +454,22 @@ export class ConversationService {
         );
       return this.snapshot(id, ownerId);
     }
+    return undefined;
+  }
+
+  command(
+    id: string,
+    command: ChatCommand,
+    ownerId?: string,
+    defaults?: Defaults,
+    resources?: CommandResources,
+  ): Conversation {
+    const replay = this.commandResult(id, command, ownerId);
+    if (replay) return replay;
+    const entry = this.entry(id, ownerId);
+    const hash = createHash('sha256')
+      .update(JSON.stringify(command))
+      .digest('hex');
     const originalState = entry.state;
     const state = structuredClone(originalState);
     if (state.revision !== command.revision)
@@ -481,7 +526,33 @@ export class ConversationService {
       ...effective.parameters,
       maxOutputTokens: effective.parameters?.maxOutputTokens ?? 2048,
     };
-    const context = assembleContext(state, effective);
+    const selected = state.imageSources ?? [];
+    const prepared = resources?.images ?? [];
+    if (
+      selected.length !== prepared.length ||
+      selected.some((source, index) => {
+        const image = prepared[index];
+        return (
+          !image ||
+          !image.source.normalized ||
+          (
+            ['documentId', 'name', 'sha256', 'bytes', 'mediaType'] as const
+          ).some((key) => source[key] !== image.source[key]) ||
+          image.data.byteLength !== image.source.normalized.bytes ||
+          createHash('sha256').update(image.data).digest('hex') !==
+            image.source.normalized.sha256
+        );
+      }) ||
+      (selected.length && !command.providerId)
+    )
+      throw new ChatError(
+        409,
+        'Selected images require matching prepared images and an explicit provider.',
+      );
+    const context = assembleContext(
+      { ...state, imageSources: prepared.map((image) => image.source) },
+      effective,
+    );
     if (
       parameters.contextWindow &&
       context.snapshot.estimatedInputTokens + parameters.maxOutputTokens >
@@ -520,7 +591,9 @@ export class ConversationService {
     this.active.set(run.id, controller);
     this.activeOwners.set(run.id, entry.ownerId);
     // Generation lifetime belongs to the service, not the requesting HTTP client.
-    void this.run(entry, run, modelMessages, controller).catch(() => {});
+    void this.run(entry, run, modelMessages, controller, resources).catch(
+      () => {},
+    );
     return this.snapshot(id, ownerId);
   }
 
@@ -545,6 +618,7 @@ export class ConversationService {
     run: NonNullable<Conversation['run']>,
     messages: ChatMessage[],
     controller: AbortController,
+    resources?: CommandResources,
   ) {
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -566,6 +640,7 @@ export class ConversationService {
         controller.signal,
         run.model,
         {
+          ...(resources?.images?.length ? { images: resources.images } : {}),
           ...(entry.ownerId ? { ownerId: entry.ownerId } : {}),
           ...(run.providerId ? { providerId: run.providerId } : {}),
           ...(run.instructions ? { instructions: run.instructions } : {}),

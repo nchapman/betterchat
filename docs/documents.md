@@ -4,8 +4,9 @@ Supported formats are UTF-8 text, Markdown, CSV, JSON/common source code, PDF,
 DOCX, XLSX, and PNG/JPG/JPEG. CSV/code are reference text, never executed.
 [Offline English OCR](ocr.md) supports images and textless PDF pages; per-answer
 frozen citations and source inspection are implemented. This remains a bounded
-Stage 4 implementation, **not release completion**: model vision inputs, indexed
-retrieval, larger archives, and stronger sandbox/RSS limits remain outstanding.
+Stage 4 implementation, **not release completion**. [Consented vision inputs](vision.md)
+now send sanitized image pixels separately from OCR excerpts; indexed retrieval,
+larger archives, and stronger sandbox/RSS limits remain outstanding.
 Originals and derived text use crash-recoverable filesystem storage.
 
 ## Use and consent

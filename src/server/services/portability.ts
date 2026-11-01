@@ -23,6 +23,7 @@ import {
   users,
 } from '../db/schema.js';
 import { DocumentService, validateRecord } from './documents.js';
+import type { ImageSource } from '../../shared/images.js';
 import type { DocumentContext } from '../../shared/documents.js';
 
 export class PortabilityError extends Error {
@@ -73,7 +74,13 @@ export class PortabilityService {
         );
       }
       const documentRecords = new DocumentService(this.db).records(ownerId);
-      if (documentRecords.some((row) => row.status !== 'ready'))
+      // Image originals remain portable when OCR finds no text. Import still
+      // revalidates their bytes and schedules fresh extraction independently.
+      if (
+        documentRecords.some(
+          (row) => row.status !== 'ready' && !/\.(png|jpe?g)$/i.test(row.name),
+        )
+      )
         throw new PortabilityError(
           409,
           'Finish processing documents, or retry or delete unsuccessful documents before exporting.',
@@ -280,6 +287,11 @@ export class PortabilityService {
             documentId: documentIds.get(source.documentId) ?? source.documentId,
           })),
         });
+        const remapImages = (images: ImageSource[]) =>
+          images.map((image) => ({
+            ...image,
+            documentId: documentIds.get(image.documentId) ?? image.documentId,
+          }));
         for (const source of backup.conversations) {
           const messageIds = new Map(
             source.messages.map((message) => [message.id, randomUUID()]),
@@ -294,6 +306,10 @@ export class PortabilityService {
             ...source,
             id: randomUUID(),
             revision: 0,
+            // Imported provenance is inspectable, not permission to send pixels.
+            ...(source.imageSources !== undefined
+              ? { imageSources: null }
+              : {}),
             ...(source.documentSources
               ? { documentSources: remapDocuments(source.documentSources) }
               : {}),
@@ -303,13 +319,24 @@ export class PortabilityService {
             messages: source.messages.map((message) => ({
               ...message,
               id: messageIds.get(message.id)!,
-              ...(message.evidence?.documentSources
+              ...(message.evidence
                 ? {
                     evidence: {
                       ...message.evidence,
-                      documentSources: remapDocuments(
-                        message.evidence.documentSources,
-                      ),
+                      ...(message.evidence.documentSources
+                        ? {
+                            documentSources: remapDocuments(
+                              message.evidence.documentSources,
+                            ),
+                          }
+                        : {}),
+                      ...(message.evidence.imageSources
+                        ? {
+                            imageSources: remapImages(
+                              message.evidence.imageSources,
+                            ),
+                          }
+                        : {}),
                     },
                   }
                 : {}),
@@ -325,6 +352,13 @@ export class PortabilityService {
                     ? {
                         context: {
                           ...source.run.context,
+                          ...(source.run.context.imageSources
+                            ? {
+                                imageSources: remapImages(
+                                  source.run.context.imageSources,
+                                ),
+                              }
+                            : {}),
                           ...(source.run.context.documentSources
                             ? {
                                 documentSources: remapDocuments(

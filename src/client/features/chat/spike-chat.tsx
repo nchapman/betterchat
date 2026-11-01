@@ -1,3 +1,4 @@
+import { ImageAccounting } from './vision-images';
 import {
   useEffect,
   useRef,
@@ -504,8 +505,12 @@ export function ChatSession({
                   <p>
                     Estimated input:{' '}
                     {conversation.run.context.estimatedInputTokens} tokens
-                    (UTF-8 heuristic, not measured).
+                    (UTF-8 text heuristic plus image reserve, not measured).
                   </p>
+                  <ImageAccounting
+                    sources={conversation.run.context.imageSources}
+                    reserve={conversation.run.context.estimatedImageTokens}
+                  />
                   <p>
                     Instruction source:{' '}
                     {conversation.run.context.instructionSource}; included
@@ -580,6 +585,22 @@ export function ChatSession({
             {(modelCatalog?.discoveryWarning || modelDiscoveryError) && (
               <p className="field-help">
                 {modelCatalog?.discoveryWarning || modelDiscoveryError}
+              </p>
+            )}
+          </div>
+        )}
+        {!!conversation.imageSources?.length && (
+          <div className="field-help" aria-label="Selected vision images">
+            <ImageAccounting sources={conversation.imageSources} />
+            {(!providerId ||
+              !provider ||
+              modelMetadata?.capabilities?.imageInput !== true) && (
+              <p role="alert">
+                Images require an explicit saved connection and declared image
+                support for the exact selected model. Choose a supported model
+                or clear selected images in Documents. Unknown or unsupported
+                image capability cannot send images; there is no text-only
+                fallback.
               </p>
             )}
           </div>

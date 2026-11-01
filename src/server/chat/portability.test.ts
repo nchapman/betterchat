@@ -4,9 +4,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { createCanvas } from '@napi-rs/canvas';
+import { DocumentService } from '../services/documents.js';
 import { openDatabase } from '../db/database.js';
 import {
   backupImports,
+  documents,
   conversations,
   projects,
   providers,
@@ -184,6 +187,53 @@ it('rejects oversized stored snapshots before parsing their removable fields', (
   expect(() => f.portability.export(f.owner)).toThrow('64 MB');
   expect(f.persistence.count(f.owner)).toBe(1);
 }, 15_000);
+
+it('backs up image originals without OCR text and restores provenance without restoring send consent', () => {
+  const f = fixture();
+  const files = new DocumentService(f.database.db);
+  const canvas = createCanvas(32, 32);
+  canvas.getContext('2d').fillRect(0, 0, 32, 32);
+  const bytes = canvas.toBuffer('image/png');
+  const document = files.upload(f.owner, 'photo.png', bytes, null);
+  f.database.db
+    .update(documents)
+    .set({ status: 'failed', error: 'No readable text' })
+    .where(eq(documents.id, document.id))
+    .run();
+  const image = {
+    documentId: document.id,
+    name: document.name,
+    sha256: document.sha256,
+    bytes: document.bytes,
+    mediaType: 'image/png' as const,
+  };
+  const state = f.chat.create(f.owner);
+  state.imageSources = [image];
+  state.messages = [
+    { id: randomUUID(), role: 'user', text: 'Describe this image' },
+    {
+      id: randomUUID(),
+      role: 'assistant',
+      text: 'A dark square.',
+      evidence: { imageSources: [image] },
+    },
+  ];
+  f.persistence.save(f.owner, state);
+  const backup = f.portability.export(f.owner);
+  const imported = f.portability.import(f.other, {
+    requestId: randomUUID(),
+    backup,
+  });
+  const restored = f.persistence.load(f.other, imported.conversationIds[0]!)!;
+  expect(restored.imageSources).toBeNull();
+  expect(restored.messages[1]!.evidence?.imageSources).toEqual([
+    { ...image, documentId: imported.documentIds![0] },
+  ]);
+  expect(
+    Buffer.from(files.original(f.other, imported.documentIds![0]!)),
+  ).toEqual(bytes);
+  expect(f.persistence.load(f.owner, state.id)?.imageSources).toEqual([image]);
+});
 
 function sample(): Backup {
   const projectId = randomUUID();

@@ -188,6 +188,277 @@ test('pages stored history without loading transcripts and explicitly closes ses
   }
 });
 
+test('sends consented vision pixels and preserves frozen sources after original deletion', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  const newChat = account.getByRole('button', {
+    name: 'New chat',
+    exact: true,
+  });
+  await expect(newChat).toBeEnabled();
+  const base = 'http://127.0.0.1:4176/api/v1';
+  const login = await page.request.post(`${base}/auth/login`, {
+    headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { username: 'browser_owner', password },
+  });
+  expect(login.ok()).toBe(true);
+  const headers = {
+    Authorization: `Bearer ${(await login.json()).sessionToken}`,
+  };
+  let providerId: string | undefined;
+  let documentId: string | undefined;
+  let chatId: string | undefined;
+  try {
+    const provider = await page.request.post(`${base}/chat/providers`, {
+      headers,
+      data: {
+        name: 'Vision fixture',
+        scope: 'personal',
+        baseURL: 'http://127.0.0.1:4175/v1',
+        model: 'fixture-model',
+        apiKey: 'fixture-provider-key',
+        modelOverrides: [{ id: 'fixture-model', imageInput: true }],
+      },
+    });
+    expect(provider.ok()).toBe(true);
+    providerId = (await provider.json()).id;
+    await account
+      .getByRole('button', { name: 'Connections', exact: true })
+      .click();
+    const connections = page.getByRole('dialog', {
+      name: 'Provider connections',
+    });
+    await connections
+      .getByRole('button', { name: 'Refresh connections' })
+      .click();
+    await expect(connections).toContainText('Vision fixture');
+    await connections
+      .getByRole('button', { name: 'Close connections' })
+      .click();
+    const created = page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/chat/conversations') &&
+        r.request().method() === 'POST',
+    );
+    await newChat.click();
+    chatId = (await (await created).json()).id;
+    await account
+      .getByRole('combobox', { name: 'Connection', exact: true })
+      .filter({ visible: true })
+      .selectOption(providerId!);
+    const composer = account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .filter({ visible: true });
+    const prompt = `Describe consented image ${Date.now()}`;
+    await composer.fill(prompt);
+    await account
+      .getByRole('button', { name: 'Documents and knowledge', exact: true })
+      .click();
+    const documents = page.getByRole('dialog', {
+      name: 'Documents and knowledge',
+      exact: true,
+    });
+    const fixture = ocrDocumentFixtures()[0]!;
+    const uploaded = page.waitForResponse(
+      (r) => r.url().endsWith('/documents') && r.request().method() === 'POST',
+    );
+    await documents.getByLabel('Document file', { exact: true }).setInputFiles({
+      name: fixture.name,
+      mimeType: 'image/png',
+      buffer: fixture.bytes,
+    });
+    await documents
+      .getByRole('button', { name: 'Upload document', exact: true })
+      .click();
+    documentId = (await (await uploaded).json()).id;
+    await documents
+      .getByRole('checkbox', {
+        name: `Select ${fixture.name}`,
+        exact: true,
+      })
+      .check();
+    const vision = documents.getByRole('region', { name: 'Vision images' });
+    await expect(vision.getByLabel('Active vision images')).toContainText(
+      'No active vision images.',
+    );
+    const useImages = vision.getByRole('button', {
+      name: 'Use images',
+      exact: true,
+    });
+    await expect(useImages).toBeDisabled();
+    await vision
+      .getByRole('checkbox', {
+        name: `Image pixels: ${fixture.name}`,
+        exact: true,
+      })
+      .check();
+    await expect(useImages).toBeDisabled();
+    await vision
+      .getByRole('checkbox', {
+        name: 'Send selected image pixels to the model provider',
+        exact: true,
+      })
+      .check();
+    await useImages.click();
+    await expect(vision.getByLabel('Active vision images')).toContainText(
+      fixture.name,
+    );
+    await documents
+      .getByRole('button', { name: 'Close documents', exact: true })
+      .click();
+    await expect(composer).toHaveValue(prompt);
+    await expect(
+      account
+        .getByLabel('Selected vision images', { exact: true })
+        .filter({ visible: true }),
+    ).toContainText(fixture.name);
+    const send = account
+      .getByRole('button', { name: 'Send', exact: true })
+      .filter({ visible: true });
+    await send.click();
+    await expect(
+      account.locator('.assistant-message').filter({ visible: true }).last(),
+    ).toContainText('Vision fixture received 1 sanitized image(s).');
+    await expect(
+      account
+        .getByRole('status', { name: 'Generation status' })
+        .filter({ visible: true }),
+    ).toHaveText('Ready');
+    const snapshotResponse = await page.request.get(
+      `${base}/chat/conversations/${chatId}`,
+      { headers },
+    );
+    expect(snapshotResponse.ok()).toBe(true);
+    const snapshot = await snapshotResponse.json();
+    expect(snapshot.run.context.estimatedImageTokens).toBe(2048);
+    const image = snapshot.run.context.imageSources[0];
+    expect(image).toMatchObject({
+      documentId,
+      name: fixture.name,
+      mediaType: 'image/png',
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      normalized: {
+        width: 1024,
+        height: 154,
+        sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        bytes: expect.any(Number),
+      },
+    });
+    expect(JSON.stringify(snapshot)).not.toMatch(
+      /data:image|base64|iVBORw0KGgo|\/9j\//,
+    );
+    const citation = account
+      .getByRole('button', {
+        name: `Inspect source: ${fixture.name}`,
+        exact: true,
+      })
+      .filter({ visible: true });
+    const inspect = async () => {
+      await citation.click();
+      const sources = page.getByRole('dialog', {
+        name: 'Answer sources',
+        exact: true,
+      });
+      await expect(sources).toContainText(fixture.name);
+      await expect(sources).toContainText(
+        'Metadata only. Image pixels are not stored in this snapshot.',
+      );
+      await expect(sources).toContainText(
+        `Original file SHA-256: ${image.sha256}`,
+      );
+      await expect(sources).toContainText(
+        `Normalized SHA-256: ${image.normalized.sha256}`,
+      );
+      await expect(sources).toContainText('Normalized dimensions: 1024 × 154');
+      await expect(sources.locator('img')).toHaveCount(0);
+      await sources
+        .getByRole('button', { name: 'Close answer sources' })
+        .click();
+    };
+    await inspect();
+    expect(
+      (
+        await page.request.delete(`${base}/chat/documents/${documentId}`, {
+          headers,
+        })
+      ).ok(),
+    ).toBe(true);
+    documentId = undefined;
+    const requestCount = async () =>
+      (await (await page.request.get('http://127.0.0.1:4175/requests')).json())
+        .length;
+    const before = await requestCount();
+    const retained = 'Keep this draft when the original image is unavailable';
+    await composer.fill(retained);
+    const rejected = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' &&
+        r.status() === 409 &&
+        r.url().includes(`/conversations/${chatId}/`),
+    );
+    await send.click();
+    await rejected;
+    await expect(
+      account.getByRole('alert').filter({ visible: true }),
+    ).toContainText('unavailable');
+    await expect(composer).toHaveValue(retained);
+    expect(await requestCount()).toBe(before);
+    await account
+      .getByRole('button', { name: 'Documents and knowledge', exact: true })
+      .click();
+    await vision
+      .getByRole('button', { name: 'Clear selected images', exact: true })
+      .click();
+    await expect(vision.getByLabel('Active vision images')).toContainText(
+      'No active vision images.',
+    );
+    await documents
+      .getByRole('button', { name: 'Close documents', exact: true })
+      .click();
+    await expect(composer).toHaveValue(retained);
+    await send.click();
+    await expect(
+      account.getByText(`Fixture: ${retained} — done.`, { exact: true }),
+    ).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await inspect();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(375);
+  } finally {
+    for (const [kind, id] of [
+      ['conversations', chatId],
+      ['documents', documentId],
+      ['providers', providerId],
+    ]) {
+      if (id)
+        expect(
+          (
+            await page.request.delete(`${base}/chat/${kind}/${id}`, { headers })
+          ).ok(),
+        ).toBe(true);
+    }
+  }
+});
+
 test('persists appearance and keyboard/pointer sidebar sizing without losing the composer draft', async ({
   page,
 }) => {

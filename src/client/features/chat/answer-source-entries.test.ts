@@ -89,3 +89,29 @@ it('keeps citation targets stable when import remaps original document IDs', () 
   imported.documentSources!.sources[0]!.documentId = 'new-id';
   expect(answerSources(imported)).toEqual(answerSources(evidence));
 });
+
+it('resolves frozen image metadata without a fetchable URL or original file', () => {
+  const sources = answerSources({
+    imageSources: [
+      {
+        documentId: 'deleted',
+        name: 'photo.png',
+        sha256: 'a'.repeat(64),
+        bytes: 1234,
+        mediaType: 'image/png',
+        normalized: {
+          sha256: 'b'.repeat(64),
+          bytes: 900,
+          width: 1024,
+          height: 512,
+        },
+      },
+    ],
+  });
+  const source = resolveAnswerSource('#source-image-1', sources);
+  expect(source?.kind).toBe('image');
+  expect(source?.url).toBeUndefined();
+  expect(source?.provenance).toContain('Normalized dimensions: 1024 × 512');
+  expect(source?.provenance).toContain('Original bytes: 1234');
+  expect(resolveAnswerSource('#source-image-2', sources)).toBeUndefined();
+});

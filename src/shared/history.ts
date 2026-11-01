@@ -59,6 +59,10 @@ export function exportConversation(
             message.evidence
               ? '\n### Copied source evidence (for this answer only)\n\n' +
                 [
+                  ...(message.evidence.imageSources?.map((source, index) => ({
+                    anchor: `#source-image-${index + 1}`,
+                    source,
+                  })) ?? []),
                   ...(message.evidence.documentSources?.sources.map(
                     (source, index) => ({
                       anchor: `#source-document-${index + 1}`,
