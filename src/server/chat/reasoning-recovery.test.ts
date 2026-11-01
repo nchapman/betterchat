@@ -191,6 +191,13 @@ it('freezes evidence at first answer, retains it on blank replacement and surviv
   expect(markdown).toContain('Copied source evidence');
   expect(markdown).toContain(String.raw`source\-document\-1`);
   expect(markdown).toContain('copied fact');
+  const plainText = exportConversation(f.snapshot(), 'text');
+  expect(plainText).toContain('Copied source evidence');
+  expect(plainText).toContain('#source-document-1');
+  expect(plainText).toContain('deleted.txt');
+  expect(plainText).toContain('copied fact');
+  expect(plainText).toContain('previous answer, excluded from context');
+  expect(plainText).toContain('no answer');
   const backup = f.portability.export(f.owner);
   const imported = f.portability.import(f.other, {
     requestId: randomUUID(),

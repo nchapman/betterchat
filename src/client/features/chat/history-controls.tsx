@@ -139,7 +139,7 @@ export function HistoryActions({
       setBusy(false);
     }
   }
-  async function download(format: 'markdown' | 'json') {
+  async function download(format: 'markdown' | 'json' | 'pdf') {
     setBusy(true);
     setError('');
     try {
@@ -151,7 +151,7 @@ export function HistoryActions({
       const url = URL.createObjectURL(blob),
         link = document.createElement('a');
       link.href = url;
-      link.download = `conversation-${conversation.id}.${format === 'json' ? 'json' : 'md'}`;
+      link.download = `conversation-${conversation.id}.${format === 'markdown' ? 'md' : format}`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -273,7 +273,20 @@ export function HistoryActions({
           >
             Export JSON
           </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void download('pdf')}
+          >
+            Export PDF
+          </button>
         </div>
+        <p className="field-help">
+          PDF is a paginated text transcript, including reasoning and copied
+          evidence. Images and rich formatting are not rendered. Unsupported
+          font characters are shown as Unicode escapes; Markdown/JSON preserve
+          original text. Limited to 512 KB of transcript text and 200 pages.
+        </p>
         {error && (
           <p role="alert" className="error-message">
             {error}

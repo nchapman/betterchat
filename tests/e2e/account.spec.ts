@@ -895,6 +895,15 @@ test('renames, pins, archives, searches, and exports history without losing draf
   const pendingDownload = page.waitForEvent('download');
   await details.getByRole('button', { name: 'Export JSON' }).click();
   const downloaded = await pendingDownload;
+  const pdfDownload = page.waitForEvent('download');
+  await details
+    .getByRole('button', { name: 'Export PDF', exact: true })
+    .click();
+  const pdf = await pdfDownload;
+  expect(pdf.suggestedFilename()).toMatch(/^conversation-[a-f0-9-]+\.pdf$/);
+  const pdfBytes = await readFile((await pdf.path())!);
+  expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(pdfBytes.subarray(-20).toString()).toContain('%%EOF');
   const body = JSON.parse(await readFile((await downloaded.path())!, 'utf8'));
   expect(body).toMatchObject({
     format: 'betterchat.conversation',

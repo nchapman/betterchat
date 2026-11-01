@@ -76,6 +76,7 @@ it('retains pending reasoning on no-answer failure and excludes it from context 
   });
   expect(next.run?.error).toContain('reasoning but no answer');
   expect(exportConversation(next, 'markdown')).toContain('\\<private\\>');
+  expect(exportConversation(next, 'text')).toContain('<private>');
   const backup = {
     format: 'betterchat.backup',
     version: 1,

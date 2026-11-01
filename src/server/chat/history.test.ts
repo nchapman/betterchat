@@ -255,6 +255,50 @@ describe('history organization, search, and export', () => {
       ),
     ).not.toContain('<script>');
   });
+  it('downloads an owner-private searchable PDF without modifying the conversation', async () => {
+    const { app, service, owner, other } = fixture();
+    const state = await send(
+      service,
+      owner,
+      'Café PDF <script>alert(1)</script> 🌱',
+    );
+    const url = `/api/v1/chat/conversations/${state.id}/export?format=pdf`;
+    expect((await app.request(url)).status).toBe(401);
+    expect(
+      (
+        await app.request(url, {
+          headers: { Authorization: `Bearer ${other}` },
+        })
+      ).status,
+    ).toBe(404);
+    const response = await app.request(url, {
+      headers: { Authorization: `Bearer ${owner}` },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('content-disposition')).toContain(
+      `conversation-${state.id}.pdf`,
+    );
+    const data = new Uint8Array(await response.arrayBuffer());
+    expect(Buffer.from(data.subarray(0, 5)).toString()).toBe('%PDF-');
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const pdf = await getDocument({ data, isEvalSupported: false }).promise;
+    try {
+      const content = await (await pdf.getPage(1)).getTextContent();
+      const text = content.items
+        .map((item) => ('str' in item ? item.str : ''))
+        .join(' ');
+      expect(text).toContain('Café PDF <script>alert(1)</script>');
+      expect(text).toContain('U+1F331');
+      expect(text).toContain('Answer about');
+      expect(await pdf.getJSActions()).toBeNull();
+      expect(await (await pdf.getPage(1)).getAnnotations()).toEqual([]);
+    } finally {
+      await pdf.destroy();
+    }
+    expect(service.snapshot(state.id, owner)).toEqual(state);
+  });
   it('backfills existing conversations when the FTS migration is applied', () => {
     const sqlite = new Database(':memory:');
     try {

@@ -16,6 +16,36 @@ function response(body: unknown, status = 200) {
 }
 
 describe('account chat client', () => {
+  it('preserves PDF server timeout guidance after the worker deadline', async () => {
+    const message =
+      'PDF export timed out (10 seconds). Use Markdown/JSON for oversized exports.';
+    // Real timers exercise the native AbortSignal deadline at the fetch boundary.
+    const fetcher: typeof fetch = (_input, init) =>
+      new Promise((resolve, reject) => {
+        const signal = init?.signal;
+        const abort = () => {
+          clearTimeout(timer);
+          reject(signal?.reason);
+        };
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', abort);
+          resolve(
+            response({ error: { code: 'PDF_EXPORT_FAILED', message } }, 503),
+          );
+        }, 10_200);
+        signal?.addEventListener('abort', abort, { once: true });
+        if (signal?.aborted) abort();
+      });
+    const client = createAccountChatClient(
+      'http://127.0.0.1:3000',
+      { csrfToken: 'unused' },
+      fetcher,
+    );
+    await expect(
+      client.export(conversation.id, 'pdf', new AbortController().signal),
+    ).rejects.toMatchObject({ status: 503, message });
+  }, 15_000);
+
   it('uses same-origin cookies and attaches CSRF to account mutations', async () => {
     const calls: { url: string; init: RequestInit | undefined }[] = [];
     const fetcher: typeof fetch = async (input, init) => {

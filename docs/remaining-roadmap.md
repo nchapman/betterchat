@@ -24,8 +24,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
   v2 archives now deduplicate repeated per-answer evidence (8 MB wire / 64 MB
   expanded limits), but durable event payloads and large unique/binary data remain
   bounded; see `backups.md`.
-- Larger/streamed backups, large-history limits/performance, and PDF conversation
-  export. Supported text, PDF, DOCX, XLSX, PNG/JPG/JPEG originals already round-trip
+- Larger/streamed backups and large-history limits/performance. Bounded paginated
+  plain-text PDF conversation export is implemented; see `pdf-export.md`. Supported text, PDF, DOCX, XLSX, PNG/JPG/JPEG originals already round-trip
   through bounded v2 JSON backups; binary portability is not a missing feature.
 
 ## MCP and built-in execution
@@ -81,6 +81,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
   all three engines. Current OCR and workspace UX coverage brings the matrix to 40 cases per engine
   (120 total); OAuth and model-vision flows still need coverage.
+- Per-account PDF export quotas/fair admission and request-rate controls; the
+  current two-child global bound is not a multi-tenant abuse boundary (`pdf-export.md`).
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks,
   and archive import admission/rate controls with maximum-state RSS measurements.

@@ -1,4 +1,5 @@
 import { getCookie } from 'hono/cookie';
+import { exportPdf, PdfExportError } from '../services/pdf-export.js';
 import { bodyLimit } from 'hono/body-limit';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
@@ -636,14 +637,14 @@ export function chatRoutes(
       ),
     );
   });
-  app.get('/conversations/:id/export', (context) => {
+  app.get('/conversations/:id/export', async (context) => {
     const format = context.req.query('format') ?? 'json';
-    if (format !== 'json' && format !== 'markdown')
+    if (format !== 'json' && format !== 'markdown' && format !== 'pdf')
       return context.json(
         {
           error: {
             code: 'INVALID_FORMAT',
-            message: 'Choose JSON or Markdown.',
+            message: 'Choose JSON, Markdown, or PDF.',
           },
         },
         400,
@@ -652,6 +653,27 @@ export function chatRoutes(
       context.req.param('id'),
       context.get('userId'),
     );
+    if (format === 'pdf') {
+      try {
+        const bytes = await exportPdf(
+          exportConversation(conversation, 'text'),
+          context.req.raw.signal,
+        );
+        context.header('Content-Type', 'application/pdf');
+        context.header(
+          'Content-Disposition',
+          `attachment; filename="conversation-${conversation.id}.pdf"`,
+        );
+        return context.body(new Uint8Array(bytes));
+      } catch (error) {
+        if (!(error instanceof PdfExportError)) throw error;
+        if (error.status === 429) context.header('Retry-After', '2');
+        return context.json(
+          { error: { code: 'PDF_EXPORT_FAILED', message: error.message } },
+          error.status,
+        );
+      }
+    }
     context.header(
       'Content-Type',
       format === 'json'

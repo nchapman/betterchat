@@ -40,7 +40,7 @@ export function conversationTitle(conversation: Conversation) {
 
 export function exportConversation(
   conversation: Conversation,
-  format: 'json' | 'markdown',
+  format: 'json' | 'markdown' | 'text',
 ) {
   if (format === 'json')
     return JSON.stringify(
@@ -49,7 +49,7 @@ export function exportConversation(
       2,
     );
   const escape = (text: string) =>
-    text.replace(/[\\`*_{}[\]()#+.!<>|~-]/g, '\\$&');
+    format === 'text' ? text : text.replace(/[\\`*_{}[\]()#+.!<>|~-]/g, '\\$&');
   return (
     `# ${escape(conversationTitle(conversation))}\n\n` +
     conversation.messages

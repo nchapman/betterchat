@@ -470,12 +470,19 @@ function createClient(
         { method: 'POST', body: JSON.stringify(input) },
         signal,
       ),
-    async export(id: string, format: 'json' | 'markdown', signal: AbortSignal) {
+    async export(
+      id: string,
+      format: 'json' | 'markdown' | 'pdf',
+      signal: AbortSignal,
+    ) {
       return (
         await request(
           `/${encodeURIComponent(id)}/export?format=${format}`,
           {},
           signal,
+          false,
+          'conversations',
+          format === 'pdf' ? 20_000 : 10_000,
         )
       ).blob();
     },
