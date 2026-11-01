@@ -2,7 +2,9 @@
 
 A lightweight, self-hosted workspace for AI conversations. React and assistant-ui on the frontend; Hono, the Vercel AI SDK, and SQLite on Node.js. One container, one persistent volume.
 
-**Status: scaffold only.** The application currently provides a responsive connection screen, a versioned server-info API, persistent instance identity in SQLite, and development/deployment tooling. Accounts, model connections, chat, files, search, and MCP are **not implemented yet**. Do not expose this scaffold as a production service.
+**Status: scaffold + gated streaming spike.** The default application provides a connection screen, versioned server-info API, persistent instance identity in SQLite, and development/deployment tooling. An explicitly enabled development spike adds text chat, Stop, latest-message editing, failure retry, and reconnect through assistant-ui → Hono → AI SDK. Spike conversations are ephemeral. Accounts, saved provider connections, durable chat storage, files, search, and MCP are **not implemented yet**. Do not expose this as a production service.
+
+See [the streaming spike guide](docs/streaming-spike.md) to test with a real provider or the included deterministic HTTP fixture.
 
 See [PLAN.md](PLAN.md) for the complete release scope and staged acceptance criteria. Scaffolding does not complete Stage 0 or Stage 1.
 
@@ -43,7 +45,7 @@ Vite proxies `/api` and `/healthz` to the API, so development is same-origin fro
 
 Migrations are committed under `drizzle/` and applied when the server starts. Do not use schema push against a deployed database. The initial migration stores only the instance identity; domain schemas will arrive alongside their features.
 
-TypeScript is pinned to 6.0 because the selected TypeScript ESLint release does not yet support TypeScript 7. assistant-ui's current AI SDK adapter is `@assistant-ui/ai-sdk`. Its dependencies and the AI SDK are installed with compatible peers, but runtime chat integration remains part of the planned spike—not a fake local chat implementation.
+TypeScript is pinned to 6.0 because the selected TypeScript ESLint release does not yet support TypeScript 7. assistant-ui's current AI SDK adapter is `@assistant-ui/ai-sdk`. Its dependencies and the AI SDK are installed with compatible peers. The streaming spike uses assistant-ui's external-store runtime to retain server ownership of messages, and the AI SDK on the server.
 
 ## Connect to another backend
 
@@ -57,7 +59,7 @@ ALLOWED_ORIGINS=https://chat.example.com NODE_ENV=production pnpm start
 
 Multiple origins are comma-separated, without paths or trailing slashes. The API does not allow wildcard credentialed access. Remote servers must use HTTPS when the frontend is served over HTTPS. A prefixed reverse proxy must strip the prefix before forwarding to Hono and serve the app entry at the prefix's trailing-slash URL.
 
-**Current boundary:** URL selection, compatibility validation, and public discovery work. Authentication, bearer sessions, uploads, and streaming to remote servers will be implemented and verified in the next stages. This is not yet a complete desktop connection flow.
+**Current boundary:** URL selection, compatibility validation, and public discovery work. The optional spike also verifies bearer-protected commands and streaming from another origin, but its operator token is not the planned account/session system. Uploads and production sessions remain future work. This is not yet a complete desktop connection flow.
 
 The frontend's API client lives in `src/client/api`; browser-specific preferences live in `src/client/platform`. UI components must not import server code or contact model providers directly. Future Tauri packaging can reuse the static frontend and add native adapters without bundling the backend.
 

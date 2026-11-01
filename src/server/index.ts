@@ -6,8 +6,18 @@ import { createApp } from './app.js';
 import { readConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { mountFrontend } from './static.js';
+import { readSpikeConfig } from './spike/config.js';
+import { createGenerator } from './spike/provider.js';
+import { ConversationService } from './spike/conversations.js';
 
 const config = readConfig(process.env);
+const spikeConfig = readSpikeConfig(process.env);
+const spike = spikeConfig
+  ? {
+      token: spikeConfig.token,
+      service: new ConversationService(createGenerator(spikeConfig)),
+    }
+  : undefined;
 const database = openDatabase(config.dataDir);
 for (const directory of ['uploads', 'derived']) {
   mkdirSync(join(config.dataDir, directory), { recursive: true });
@@ -15,6 +25,7 @@ for (const directory of ['uploads', 'derived']) {
 const app = createApp({
   serverId: database.serverId,
   allowedOrigins: config.allowedOrigins,
+  ...(spike ? { spike } : {}),
 });
 if (config.production) {
   mountFrontend(app, fileURLToPath(new URL('../client/', import.meta.url)));
@@ -30,6 +41,7 @@ let closing = false;
 function shutdown() {
   if (closing) return;
   closing = true;
+  spike?.service.close();
   // Bound shutdown if a client holds a connection open indefinitely.
   const timeout = setTimeout(() => {
     if ('closeAllConnections' in server) server.closeAllConnections();

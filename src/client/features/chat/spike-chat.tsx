@@ -1,0 +1,412 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type SubmitEvent,
+} from 'react';
+import {
+  AssistantRuntimeProvider,
+  ComposerPrimitive,
+  MessagePrimitive,
+  MessageNotSentError,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from '@assistant-ui/react';
+import { ChatApiError, createChatClient } from '../../api/chat';
+import { ChatStore } from './chat-store';
+import {
+  readSpikeConversation,
+  saveSpikeConversation,
+} from '../../platform/spike-session';
+import type { ChatMessage, Conversation } from '../../../shared/chat';
+import './chat.css';
+
+export function SpikeChat({
+  serverUrl,
+  serverId,
+}: {
+  serverUrl: string;
+  serverId: string;
+}) {
+  const [token, setToken] = useState('');
+  const [session, setSession] = useState<{
+    client: ReturnType<typeof createChatClient>;
+    initial: Conversation;
+  } | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmNew, setConfirmNew] = useState(false);
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  async function unlock(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !lifetime.current) return;
+    const signal = lifetime.current.signal;
+    setBusy(true);
+    setError('');
+    const client = createChatClient(serverUrl, token.trim());
+    try {
+      const previous = readSpikeConversation(serverUrl, serverId);
+      let initial: Conversation;
+      try {
+        initial = previous
+          ? await client.get(previous, signal)
+          : await client.create(signal);
+      } catch (error) {
+        if (!(error instanceof ChatApiError) || error.status !== 404)
+          throw error;
+        initial = await client.create(signal);
+      }
+      if (signal.aborted) return;
+      saveSpikeConversation(serverUrl, serverId, initial.id);
+      setSession({ client, initial });
+      setToken('');
+    } catch (error) {
+      if (!signal.aborted)
+        setError(error instanceof Error ? error.message : 'Connection failed.');
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+
+  async function startNew() {
+    if (!session || busy || !lifetime.current) return;
+    const signal = lifetime.current.signal;
+    setBusy(true);
+    setError('');
+    try {
+      const initial = await session.client.create(signal);
+      if (signal.aborted) return;
+      saveSpikeConversation(serverUrl, serverId, initial.id);
+      setSession({ client: session.client, initial });
+      setConfirmNew(false);
+    } catch (error) {
+      if (!signal.aborted)
+        setError(
+          error instanceof Error
+            ? error.message
+            : 'Could not start a new chat.',
+        );
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+
+  return (
+    <section className="spike-chat" aria-label="Streaming spike">
+      <h2>Streaming spike</h2>
+      <p className="field-help">
+        Text-only, single-operator test. Conversations live in server memory and
+        are lost on restart. This is not the account system.
+      </p>
+      {session ? (
+        <>
+          <ChatSession
+            key={session.initial.id}
+            client={session.client}
+            initial={session.initial}
+          />
+          {confirmNew ? (
+            <div>
+              <p className="field-help">
+                Leave this chat and any unsent draft? A running response may
+                continue on the server. This spike has no history browser.
+              </p>
+              <div className="chat-actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    void startNew();
+                  }}
+                >
+                  Start new chat
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => setConfirmNew(false)}
+                >
+                  Keep this chat
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setConfirmNew(true)}
+            >
+              New chat
+            </button>
+          )}
+        </>
+      ) : (
+        <form onSubmit={unlock}>
+          {new URL(serverUrl).protocol === 'http:' && (
+            <p className="field-help">
+              HTTP sends the access token and chat unencrypted to this server.
+              Use it only on a trusted local connection; use HTTPS for remote
+              access.
+            </p>
+          )}
+          <label htmlFor="spike-token">Spike access token</label>
+          <div className="connection-controls">
+            <input
+              id="spike-token"
+              type="password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              autoComplete="off"
+              required
+            />
+            <button disabled={busy || !token.trim()} type="submit">
+              {busy ? 'Connecting…' : 'Open chat'}
+            </button>
+          </div>
+          <p className="field-help">
+            Use CHAT_SPIKE_TOKEN from your server configuration. It stays in
+            memory; provider credentials never enter the browser.
+          </p>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="error-message">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function UserMessage() {
+  return (
+    <MessagePrimitive.Root className="chat-message user-message">
+      <span className="message-label">You</span>
+      <MessagePrimitive.Parts />
+    </MessagePrimitive.Root>
+  );
+}
+function AssistantMessage() {
+  return (
+    <MessagePrimitive.Root className="chat-message assistant-message">
+      <span className="message-label">Assistant</span>
+      <MessagePrimitive.Parts />
+    </MessagePrimitive.Root>
+  );
+}
+
+function ChatSession({
+  client,
+  initial,
+}: {
+  client: ReturnType<typeof createChatClient>;
+  initial: Conversation;
+}) {
+  const [store] = useState(() => new ChatStore(client, initial));
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const [edit, setEdit] = useState<string | null>(null);
+  useEffect(() => {
+    void store.connect();
+    return store.close;
+  }, [store]);
+  const { conversation, busy, disconnected, pending } = state;
+  const running = conversation.run?.status === 'running';
+  const blocked = busy || disconnected || Boolean(pending);
+  const runtime = useExternalStoreRuntime<ChatMessage>({
+    messages: conversation.messages,
+    isRunning: running,
+    isSendDisabled: blocked || edit !== null,
+    convertMessage: (message): ThreadMessageLike => ({
+      id: message.id,
+      role: message.role,
+      content: [
+        {
+          type: 'text',
+          text: message.outdated
+            ? `[Previous answer — excluded from model context]\n\n${message.text}`
+            : message.text,
+        },
+      ],
+    }),
+    onNew: async (message) => {
+      const text = message.content
+        .filter((part) => part.type === 'text')
+        .map((part) => part.text)
+        .join('\n');
+      const sent = await store.submit('send', text);
+      // Only confirmed rejections return to the composer. Ambiguous submissions
+      // retain their payload/id in the explicit retry panel to prevent duplicates.
+      if (!sent && !store.getSnapshot().pending)
+        throw new MessageNotSentError();
+    },
+    onCancel: store.stop,
+    // No setMessages/onReload: no client-owned history, branches, or regeneration.
+  });
+  const lastUser = conversation.messages.findLast(
+    (message) => message.role === 'user',
+  );
+  async function saveEdit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (edit !== null && (await store.submit('edit', edit))) setEdit(null);
+  }
+
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <ThreadPrimitive.Root className="chat-thread">
+        <div className="chat-toolbar">
+          <span role="status" aria-label="Generation status">
+            {disconnected
+              ? 'Disconnected'
+              : busy
+                ? 'Working'
+                : running
+                  ? 'Generating'
+                  : conversation.run?.status === 'failed'
+                    ? 'Failed'
+                    : conversation.run?.status === 'cancelled'
+                      ? 'Stopped'
+                      : 'Ready'}
+          </span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              void store.connect();
+            }}
+            disabled={busy}
+          >
+            Reconnect
+          </button>
+        </div>
+        <ThreadPrimitive.Viewport className="chat-viewport">
+          {conversation.messages.length === 0 && (
+            <p className="muted">
+              Send a message to test your configured model.
+            </p>
+          )}
+          <ThreadPrimitive.Messages
+            components={{ UserMessage, AssistantMessage }}
+          />
+          <ThreadPrimitive.ScrollToBottom className="text-button">
+            Jump to latest
+          </ThreadPrimitive.ScrollToBottom>
+        </ThreadPrimitive.Viewport>
+        {conversation.run?.awaitingFirstToken &&
+          conversation.run.replacesResponse && (
+            <p className="field-help">
+              The previous answer is shown until the replacement starts. It does
+              not answer the edited message.
+            </p>
+          )}
+        {conversation.run?.error && (
+          <p role="alert" className="error-message">
+            {conversation.run.error}
+          </p>
+        )}
+        {conversation.run?.finishReason === 'length' && (
+          <p className="field-help">
+            The response reached the spike output limit.
+          </p>
+        )}
+        {state.error && (
+          <p role="alert" className="error-message">
+            {state.error}
+          </p>
+        )}
+        {pending && !busy && (
+          <div className="pending-command">
+            <p>
+              Submission could not be confirmed. Retrying uses the same request
+              ID.
+            </p>
+            {'text' in pending && <pre>{pending.text}</pre>}
+            <button
+              disabled={disconnected}
+              onClick={() => {
+                void store.retrySubmission();
+              }}
+            >
+              Retry submission
+            </button>
+          </div>
+        )}
+        <div className="chat-actions">
+          {running && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                void store.stop();
+              }}
+            >
+              Stop
+            </button>
+          )}
+          {!running && conversation.run?.status === 'failed' && (
+            <button
+              type="button"
+              disabled={blocked}
+              onClick={() => {
+                void store.submit('retry');
+              }}
+            >
+              Retry failed response
+            </button>
+          )}
+          {!running && lastUser && edit === null && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={blocked}
+              onClick={() => setEdit(lastUser.text)}
+            >
+              Edit last message
+            </button>
+          )}
+        </div>
+        {edit !== null ? (
+          <form onSubmit={saveEdit} className="chat-composer">
+            <label htmlFor="edit-message">Edit last message</label>
+            <textarea
+              id="edit-message"
+              value={edit}
+              onChange={(event) => setEdit(event.target.value)}
+              maxLength={8_000}
+              required
+            />
+            <div className="chat-actions">
+              <button disabled={blocked || running || !edit.trim()}>
+                Save and send
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setEdit(null)}
+              >
+                Cancel edit
+              </button>
+            </div>
+          </form>
+        ) : (
+          <ComposerPrimitive.Root className="chat-composer">
+            <ComposerPrimitive.Input
+              aria-label="Message"
+              placeholder="Message your model…"
+              maxLength={8_000}
+            />
+            <ComposerPrimitive.Send>Send</ComposerPrimitive.Send>
+          </ComposerPrimitive.Root>
+        )}
+      </ThreadPrimitive.Root>
+    </AssistantRuntimeProvider>
+  );
+}

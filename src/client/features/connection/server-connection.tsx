@@ -1,4 +1,4 @@
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type SubmitEvent } from 'react';
 import { createApiClient, normalizeServerUrl } from '../../api/client';
 import {
   defaultServerUrl,
@@ -6,6 +6,12 @@ import {
   saveServerPreference,
 } from '../../platform/preferences';
 import type { ServerInfo } from '../../../shared/api';
+import { FeatureBoundary } from '../../components/feature-boundary';
+const SpikeChat = lazy(() =>
+  import('../chat/spike-chat').then((module) => ({
+    default: module.SpikeChat,
+  })),
+);
 
 type ConnectionState =
   | { status: 'connecting' }
@@ -128,13 +134,27 @@ export function ServerConnection() {
       )}
       {connection.status === 'connected' && (
         <p className="connection-detail">
-          API v{connection.info.apiVersion} · Connection verified. Accounts and
-          chat are coming next.
+          API v{connection.info.apiVersion} · Connection verified.{' '}
+          {connection.info.capabilities.chat
+            ? 'Streaming spike enabled; accounts are not implemented.'
+            : 'Accounts and chat are coming next.'}
         </p>
       )}
       <button type="button" className="text-button" onClick={useThisServer}>
         Use this server
       </button>
+      {connection.status === 'connected' &&
+        connection.info.capabilities.chat && (
+          <FeatureBoundary>
+            <Suspense fallback={<p className="field-help">Loading chat…</p>}>
+              <SpikeChat
+                key={serverUrl}
+                serverUrl={serverUrl}
+                serverId={connection.info.serverId}
+              />
+            </Suspense>
+          </FeatureBoundary>
+        )}
     </section>
   );
 }

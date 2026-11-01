@@ -24,7 +24,8 @@
     "test:watch": "vitest",
     "test:e2e": "pnpm build && playwright test",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "spike:fixture": "tsx tests/fixtures/server.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.82",

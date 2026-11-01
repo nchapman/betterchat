@@ -7,11 +7,11 @@ export const serverInfoSchema = z.object({
   name: z.literal('BetterChat'),
   apiVersion: z.literal(API_VERSION),
   serverId: z.uuid(),
-  status: z.literal('scaffold'),
+  status: z.enum(['scaffold', 'streaming-spike']),
   // Advertise only implemented capabilities; authentication comes next.
   capabilities: z.object({
     authentication: z.literal(false),
-    chat: z.literal(false),
+    chat: z.boolean(),
   }),
 });
 

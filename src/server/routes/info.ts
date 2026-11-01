@@ -1,13 +1,13 @@
 import { Hono } from 'hono';
 import { API_VERSION, type ServerInfo } from '../../shared/api.js';
 
-export function infoRoutes(serverId: string) {
+export function infoRoutes(serverId: string, chatEnabled = false) {
   const info: ServerInfo = {
     name: 'BetterChat',
     apiVersion: API_VERSION,
     serverId,
-    status: 'scaffold',
-    capabilities: { authentication: false, chat: false },
+    status: chatEnabled ? 'streaming-spike' : 'scaffold',
+    capabilities: { authentication: false, chat: chatEnabled },
   };
   return new Hono().get('/info', (context) => {
     context.header('Cache-Control', 'no-store');

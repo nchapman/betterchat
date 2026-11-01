@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+// App-owned, deliberately text-only spike contracts. No assistant-ui/AI SDK
+// state is persisted or accepted as authoritative conversation history.
+export const chatMessageSchema = z.object({
+  id: z.uuid(),
+  role: z.enum(['user', 'assistant']),
+  text: z.string(),
+  // A retained pre-replacement answer remains inspectable but is not model context.
+  outdated: z.boolean().optional(),
+});
+export const chatRunSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(['running', 'completed', 'failed', 'cancelled']),
+  awaitingFirstToken: z.boolean(),
+  replacesResponse: z.boolean(),
+  error: z.string().optional(),
+  finishReason: z.string().optional(),
+});
+export const conversationSchema = z.object({
+  id: z.uuid(),
+  revision: z.number().int().nonnegative(),
+  messages: z.array(chatMessageSchema),
+  run: chatRunSchema.nullable(),
+});
+const commandBase = {
+  requestId: z.uuid(),
+  revision: z.number().int().nonnegative(),
+};
+const prompt = z.string().trim().min(1).max(8_000);
+export const chatCommandSchema = z.discriminatedUnion('action', [
+  z
+    .object({ ...commandBase, action: z.literal('send'), text: prompt })
+    .strict(),
+  z
+    .object({ ...commandBase, action: z.literal('edit'), text: prompt })
+    .strict(),
+  z.object({ ...commandBase, action: z.literal('retry') }).strict(),
+]);
+export const stopCommandSchema = z.object({ runId: z.uuid() }).strict();
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+export type Conversation = z.infer<typeof conversationSchema>;
+export type ChatCommand = z.infer<typeof chatCommandSchema>;

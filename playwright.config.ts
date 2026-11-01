@@ -13,6 +13,10 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
+      command: 'pnpm exec tsx tests/fixtures/server.ts',
+      url: 'http://127.0.0.1:4175/healthz',
+    },
+    {
       command: 'pnpm start',
       url: 'http://127.0.0.1:4173/healthz',
       env: {
@@ -21,6 +25,7 @@ export default defineConfig({
         PORT: '4173',
         DATA_DIR: '.data/e2e-primary',
         ALLOWED_ORIGINS: '',
+        CHAT_SPIKE_ENABLED: 'false',
       },
     },
     {
@@ -32,6 +37,11 @@ export default defineConfig({
         PORT: '4174',
         DATA_DIR: '.data/e2e-remote',
         ALLOWED_ORIGINS: 'http://127.0.0.1:4173',
+        CHAT_SPIKE_ENABLED: 'true',
+        CHAT_SPIKE_TOKEN: 'test-access-token-with-at-least-32-characters',
+        CHAT_SPIKE_PROVIDER_URL: 'http://127.0.0.1:4175/v1',
+        CHAT_SPIKE_MODEL: 'fixture-model',
+        CHAT_SPIKE_API_KEY: 'fixture-provider-key',
       },
     },
   ],

@@ -3,13 +3,20 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { API_PATH } from '../shared/api.js';
 import { infoRoutes } from './routes/info.js';
+import { spikeRoutes } from './spike/routes.js';
+import type { ConversationService } from './spike/conversations.js';
 
 export interface AppOptions {
   serverId: string;
   allowedOrigins?: string[];
+  spike?: { token: string; service: ConversationService };
 }
 
-export function createApp({ serverId, allowedOrigins = [] }: AppOptions) {
+export function createApp({
+  serverId,
+  allowedOrigins = [],
+  spike,
+}: AppOptions) {
   const app = new Hono();
   app.use('*', secureHeaders());
   app.use(
@@ -17,13 +24,15 @@ export function createApp({ serverId, allowedOrigins = [] }: AppOptions) {
     cors({
       origin: (origin) =>
         allowedOrigins.includes(origin) ? origin : undefined,
-      allowMethods: ['GET', 'OPTIONS'],
-      allowHeaders: ['Content-Type'],
+      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Authorization'],
       maxAge: 600,
     }),
   );
   app.get('/healthz', (context) => context.json({ status: 'ok' }));
-  app.route(API_PATH, infoRoutes(serverId));
+  app.route(API_PATH, infoRoutes(serverId, Boolean(spike)));
+  if (spike)
+    app.route(`${API_PATH}/spike`, spikeRoutes(spike.service, spike.token));
   // API misses must never fall through to the frontend's HTML fallback.
   app.all('/api', (context) =>
     context.json(

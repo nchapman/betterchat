@@ -27,9 +27,10 @@ export function App() {
         </div>
         <ServerConnection />
         <p className="preview-note">
-          This is the project scaffold, not a working chat app yet.
+          Development preview. Chat requires the explicitly enabled streaming
+          spike.
           <br />
-          The foundation is in place. The conversation experience comes next.
+          Accounts and durable conversation storage are not implemented yet.
         </p>
       </main>
       <footer>Self-hosted. Built to stay simple.</footer>

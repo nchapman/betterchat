@@ -1,0 +1,38 @@
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+import type { ChatMessage } from '../../shared/chat.js';
+import type { SpikeConfig } from './config.js';
+
+export type ModelEvent =
+  { type: 'text'; text: string } | { type: 'finish'; reason: string };
+export type Generate = (
+  messages: ChatMessage[],
+  signal: AbortSignal,
+) => AsyncIterable<ModelEvent>;
+
+export function createGenerator(config: SpikeConfig): Generate {
+  const provider = createOpenAICompatible({
+    name: 'betterchat-spike',
+    baseURL: config.baseURL,
+    ...(config.apiKey ? { apiKey: config.apiKey } : {}),
+    // Do not forward credentials through redirects to an unexpected host.
+    fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }),
+  });
+  return async function* generate(messages, signal) {
+    const result = streamText({
+      model: provider.chatModel(config.model),
+      messages: messages.map(({ role, text }) => ({ role, content: text })),
+      abortSignal: signal,
+      maxOutputTokens: 2_048,
+      maxRetries: 0,
+      // SDK defaults log raw provider errors. Surface a redacted error at our boundary.
+      onError: () => {},
+    });
+    for await (const part of result.stream) {
+      if (part.type === 'error') throw new Error('Provider generation failed');
+      if (part.type === 'text-delta') yield { type: 'text', text: part.text };
+      if (part.type === 'finish')
+        yield { type: 'finish', reason: part.finishReason };
+    }
+  };
+}

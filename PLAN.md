@@ -284,6 +284,8 @@ Additional requirements:
 
 ### Stage 0 — Compatibility and architecture spike
 
+**Progress:** The gated text-streaming slice is implemented using assistant-ui's external-store runtime, app-owned contracts, Hono, and the AI SDK. Automated HTTP-fixture and browser tests cover streaming, Stop, latest-message editing, failure retry, idempotent submissions, and reconnect from a separate frontend origin. Storage remains explicitly ephemeral for the spike. Live hosted/local model verification, real account sessions/uploads, Parallel/Brave, and MCP/OAuth proofs are still pending; Stage 0 is not complete. See [the spike guide](docs/streaming-spike.md).
+
 **Deliver:** small disposable or production-adaptable proofs of the risky integrations.
 
 - Inspect current assistant-ui, AI SDK, Hono, and MCP SDK APIs and select compatible versions.
