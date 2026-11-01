@@ -166,6 +166,7 @@ export function HistoryActions({
   return (
     <>
       <button
+        aria-label="Chat details"
         type="button"
         className="text-button"
         onClick={() => {
@@ -174,7 +175,7 @@ export function HistoryActions({
           dialog.current?.showModal();
         }}
       >
-        Chat details
+        Chat
       </button>
       <dialog
         ref={dialog}
@@ -184,11 +185,12 @@ export function HistoryActions({
         <header>
           <h2>Chat details</h2>
           <button
+            aria-label="Close chat details"
             type="button"
             className="text-button"
             onClick={() => dialog.current?.close()}
           >
-            Close chat details
+            Close
           </button>
         </header>
         <form

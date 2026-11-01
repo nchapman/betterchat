@@ -77,11 +77,12 @@ export function ProjectSettings({
         <header>
           <h2>Projects</h2>
           <button
+            aria-label="Close projects"
             type="button"
             className="text-button"
             onClick={() => dialog.current?.close()}
           >
-            Close projects
+            Close
           </button>
         </header>
         <p className="field-help">

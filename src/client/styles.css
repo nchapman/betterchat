@@ -207,7 +207,7 @@ label {
   display: flex;
   gap: 0.6rem;
 }
-input {
+input:not([type='checkbox']):not([type='radio']) {
   min-width: 0;
   flex: 1;
   color: inherit;
@@ -305,7 +305,7 @@ footer {
   .connection-controls {
     flex-direction: column;
   }
-  input {
+  input:not([type='checkbox']):not([type='radio']) {
     width: 100%;
   }
 }

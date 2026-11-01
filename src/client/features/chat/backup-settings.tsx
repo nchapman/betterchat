@@ -117,11 +117,12 @@ export function BackupSettings({
         <header>
           <h2>Backup and restore</h2>
           <button
+            aria-label="Close backup settings"
             type="button"
             className="text-button"
             onClick={() => dialog.current?.close()}
           >
-            Close backup settings
+            Close
           </button>
         </header>
         <p>
@@ -135,7 +136,12 @@ export function BackupSettings({
           not unlimited or streamed. Version-1 backups remain importable. For
           larger accounts, use an operator-managed volume backup.
         </p>
-        <button type="button" disabled={busy} onClick={() => void download()}>
+        <button
+          className="primary-button"
+          type="button"
+          disabled={busy}
+          onClick={() => void download()}
+        >
           Download JSON backup
         </button>
         <fieldset disabled={busy}>
@@ -178,6 +184,7 @@ export function BackupSettings({
             </>
           )}
           <button
+            className="primary-button"
             type="button"
             disabled={!pending || !confirmed}
             onClick={() => void restore()}

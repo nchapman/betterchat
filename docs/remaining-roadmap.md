@@ -1,6 +1,6 @@
 # Remaining first-release work
 
-Audit against PLAN.md after bounded offline English OCR, filesystem document lifecycle, and integrated text/PDF/Office document-processing,
+Audit against PLAN.md after the integrated workspace UX pass (see `workspace-ux.md`), bounded offline English OCR, filesystem document lifecycle, and integrated text/PDF/Office document-processing,
 explicit HTTP MCP, draft-recovery, and command-palette slices. This is a remaining-work list, not release
 sign-off. Earlier account, provider/models.dev, durable chat, history, context,
 rendering, search, document, and Docker evidence remains in their feature guides.
@@ -76,8 +76,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
   recovery. The current core-flow suite now passes in Chromium/Firefox/WebKit,
   including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
-  all three engines. Current OCR coverage brings the matrix to 39 cases per engine
-  (117 total); OAuth and model-vision flows still need coverage.
+  all three engines. Current OCR and workspace UX coverage brings the matrix to 40 cases per engine
+  (120 total); OAuth and model-vision flows still need coverage.
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks,
   and archive import admission/rate controls with maximum-state RSS measurements.

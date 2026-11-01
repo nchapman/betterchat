@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { restoreDialogFocus } from '../../platform/dialog';
 import type { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
 import {
@@ -46,7 +47,8 @@ export function Documents({
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     request = useRef<AbortController>(null),
-    picker = useRef<HTMLInputElement>(null);
+    picker = useRef<HTMLInputElement>(null),
+    trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [imagePreview, setImagePreview] = useState<{
     id: string;
@@ -166,13 +168,17 @@ export function Documents({
       <button
         type="button"
         className="text-button"
-        onClick={() => {
+        ref={trigger}
+        aria-label="Documents and knowledge"
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
           dialog.current?.showModal();
+          if (dialog.current) dialog.current.scrollTop = 0;
           setOpen(true);
           void run(load);
         }}
       >
-        Documents and knowledge
+        Documents
       </button>
       <dialog
         ref={dialog}
@@ -182,6 +188,7 @@ export function Documents({
           setOpen(false);
           setImagePreview(undefined);
           request.current?.abort();
+          restoreDialogFocus(dialog.current, trigger.current);
         }}
       >
         <header>
@@ -189,28 +196,65 @@ export function Documents({
           <button
             type="button"
             className="text-button"
+            aria-label="Close documents"
             onClick={() => dialog.current?.close()}
           >
-            Close documents
+            Close
           </button>
         </header>
-        <p>
-          Private reusable text, PDF, DOCX, XLSX, PNG, and JPEG files. Up to 20
-          files: 128,000 bytes for text and 2,000,000 bytes for other formats.
-          English OCR runs locally for images and PDF pages without a text
-          layer. OCR can make mistakes; verify important facts against the
-          original. Only approved text excerpts go to the model, not image
-          pixels. No OCR, embeddings, or document content is sent to an external
-          extraction service.
+        <p className="dialog-intro">
+          Choose files, preview excerpts, then approve what this chat can use.
+          Uploading or selecting a file does not send it to the model.
         </p>
-        <p>
-          Only approved excerpts go to the model on future sends. They remain
-          copied into chat context and the latest run even if you delete the
-          original file. Remove active document context to stop future
-          inclusion; delete the chat to remove its saved copies.
-        </p>
+        {state?.documentSources ? (
+          <section
+            aria-label="Active document context"
+            className="document-context-summary"
+          >
+            <div className="action-row">
+              <p>
+                <strong>
+                  {state.documentSources.sources.length} excerpts included in
+                  future requests
+                </strong>
+              </p>
+              <button
+                type="button"
+                disabled={busy || conversation.run?.status === 'running'}
+                onClick={() => void run((signal) => save(signal, true))}
+              >
+                Remove document context
+              </button>
+            </div>
+            <details>
+              <summary>Review active excerpts</summary>
+              <DocumentSources value={state.documentSources} />
+            </details>
+          </section>
+        ) : (
+          state && (
+            <p className="field-help">
+              No document excerpts are included in future requests.
+            </p>
+          )
+        )}
         <details>
           <summary>Extraction limits and recovery</summary>
+          <p>
+            Private reusable text, PDF, DOCX, XLSX, PNG, and JPEG files. Up to
+            20 files: 128,000 bytes for text and 2,000,000 bytes for other
+            formats. English OCR runs locally for images and PDF pages without a
+            text layer. OCR can make mistakes; verify important facts against
+            the original. Only approved text excerpts go to the model, not image
+            pixels. No OCR, embeddings, or document content is sent to an
+            external extraction service.
+          </p>
+          <p>
+            Only approved excerpts go to the model on future sends. They remain
+            copied into chat context and the latest run even if you delete the
+            original file. Remove active document context to stop future
+            inclusion; delete the chat to remove its saved copies.
+          </p>
           <p>
             PDFs: up to 50 pages, with at most 10 image-only pages using OCR.
             Images: at most 4 million pixels and 4096 pixels per edge. PDF OCR
@@ -294,12 +338,20 @@ export function Documents({
         </form>
         <fieldset disabled={busy || !state}>
           <legend>Private document library</legend>
+          <p className="field-help">
+            {selected.length} of 5 files selected. Only ready files can be used.
+          </p>
           {!files.length && <p>No documents uploaded.</p>}
           {files.map((document) => (
-            <section key={document.id} aria-label={document.name}>
-              <label>
+            <section
+              key={document.id}
+              aria-label={document.name}
+              className="document-card"
+            >
+              <label className="document-selection">
                 <input
                   type="checkbox"
+                  aria-label={`Select ${document.name}`}
                   checked={selected.includes(document.id)}
                   disabled={
                     document.status !== 'ready' ||
@@ -314,109 +366,124 @@ export function Documents({
                     invalidate();
                   }}
                 />
-                Select {document.name}
+                <span>{document.name}</span>
               </label>
-              <p>
-                {document.bytes} bytes ·{' '}
-                {document.projectId ? 'project-associated' : 'account library'}{' '}
-                · {document.createdAt}
-              </p>
-              <p role="status">Processing: {document.status}</p>
+              <div className="document-meta">
+                <span>
+                  {document.bytes.toLocaleString()} bytes ·{' '}
+                  {document.projectId
+                    ? 'project-associated'
+                    : 'account library'}
+                </span>
+                <span role="status">Processing: {document.status}</span>
+                <time dateTime={document.createdAt} title={document.createdAt}>
+                  {new Date(document.createdAt).toLocaleDateString()}
+                </time>
+              </div>
               {document.error && <p role="alert">{document.error}</p>}
-              {[
-                'queued',
-                'processing',
-                'failed',
-                'cancelled',
-                'interrupted',
-              ].includes(document.status) && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void run(async (signal) => {
-                      await client.documentAction(
-                        document.id,
-                        ['queued', 'processing'].includes(document.status)
-                          ? 'cancel'
-                          : 'retry',
-                        signal,
-                      );
-                      await load(signal);
-                    })
-                  }
-                >
-                  {['queued', 'processing'].includes(document.status)
-                    ? 'Cancel'
-                    : 'Retry'}{' '}
-                  processing {document.name}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  void run(async (signal) => {
-                    const blob = await client.downloadDocument(
-                      document.id,
-                      signal,
-                    );
-                    const url = URL.createObjectURL(blob),
-                      link = window.document.createElement('a');
-                    link.href = url;
-                    link.download = document.name;
-                    window.document.body.append(link);
-                    link.click();
-                    link.remove();
-                    setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  })
-                }
-              >
-                Download {document.name}
-              </button>
-              {document.status === 'ready' &&
-                /\.(png|jpe?g)$/i.test(document.name) && (
+              <div className="action-row document-actions">
+                {[
+                  'queued',
+                  'processing',
+                  'failed',
+                  'cancelled',
+                  'interrupted',
+                ].includes(document.status) && (
                   <button
                     type="button"
+                    aria-label={`${['queued', 'processing'].includes(document.status) ? 'Cancel' : 'Retry'} processing ${document.name}`}
                     onClick={() =>
                       void run(async (signal) => {
-                        const blob = await client.downloadDocument(
+                        await client.documentAction(
                           document.id,
+                          ['queued', 'processing'].includes(document.status)
+                            ? 'cancel'
+                            : 'retry',
                           signal,
                         );
-                        if (signal.aborted) return;
-                        const type = /\.png$/i.test(document.name)
-                          ? 'image/png'
-                          : 'image/jpeg';
-                        setImagePreview({
-                          id: document.id,
-                          name: document.name,
-                          url: URL.createObjectURL(new Blob([blob], { type })),
-                        });
+                        await load(signal);
                       })
                     }
                   >
-                    Preview image {document.name}
+                    {['queued', 'processing'].includes(document.status)
+                      ? 'Cancel'
+                      : 'Retry'}{' '}
+                    processing
                   </button>
                 )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Delete ${document.name} from the library? Saved chat excerpts will remain.`,
-                    )
-                  )
+                <button
+                  type="button"
+                  aria-label={`Download ${document.name}`}
+                  onClick={() =>
                     void run(async (signal) => {
-                      await client.deleteDocument(document.id, signal);
-                      await load(signal);
-                    });
-                }}
-              >
-                Delete {document.name}
-              </button>
+                      const blob = await client.downloadDocument(
+                        document.id,
+                        signal,
+                      );
+                      const url = URL.createObjectURL(blob),
+                        link = window.document.createElement('a');
+                      link.href = url;
+                      link.download = document.name;
+                      window.document.body.append(link);
+                      link.click();
+                      link.remove();
+                      setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    })
+                  }
+                >
+                  Download
+                </button>
+                {document.status === 'ready' &&
+                  /\.(png|jpe?g)$/i.test(document.name) && (
+                    <button
+                      type="button"
+                      aria-label={`Preview image ${document.name}`}
+                      onClick={() =>
+                        void run(async (signal) => {
+                          const blob = await client.downloadDocument(
+                            document.id,
+                            signal,
+                          );
+                          if (signal.aborted) return;
+                          const type = /\.png$/i.test(document.name)
+                            ? 'image/png'
+                            : 'image/jpeg';
+                          setImagePreview({
+                            id: document.id,
+                            name: document.name,
+                            url: URL.createObjectURL(
+                              new Blob([blob], { type }),
+                            ),
+                          });
+                        })
+                      }
+                    >
+                      Preview image
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  className="danger-button"
+                  aria-label={`Delete ${document.name}`}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Delete ${document.name} from the library? Saved chat excerpts will remain.`,
+                      )
+                    )
+                      void run(async (signal) => {
+                        await client.deleteDocument(document.id, signal);
+                        await load(signal);
+                      });
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
             </section>
           ))}
           {imagePreview && (
-            <figure>
+            <figure className="document-image-preview">
               <img
                 src={imagePreview.url}
                 alt={`Original image: ${imagePreview.name}`}
@@ -453,6 +520,7 @@ export function Documents({
           </p>
           <button
             type="button"
+            className="primary-button"
             disabled={
               !selected.length ||
               selected.some(
@@ -476,7 +544,13 @@ export function Documents({
         </fieldset>
         {preview && (
           <section aria-label="Document preview">
+            <h3>Review before sharing</h3>
             <DocumentSources value={preview} />
+            <p className="field-help">
+              Approved excerpts are saved with the chat and sent on future
+              requests. Deleting a library file does not remove those saved
+              copies.
+            </p>
             <label>
               <input
                 type="checkbox"
@@ -488,6 +562,7 @@ export function Documents({
             </label>
             <button
               type="button"
+              className="primary-button"
               disabled={
                 busy ||
                 !approved ||
@@ -499,21 +574,6 @@ export function Documents({
               Use document excerpts
             </button>
           </section>
-        )}
-        {state?.documentSources ? (
-          <section aria-label="Active document context">
-            <h3>Included in future requests</h3>
-            <DocumentSources value={state.documentSources} />
-            <button
-              type="button"
-              disabled={busy || conversation.run?.status === 'running'}
-              onClick={() => void run((signal) => save(signal, true))}
-            >
-              Remove document context
-            </button>
-          </section>
-        ) : (
-          state && <p>No document excerpts are included in future requests.</p>
         )}
         {busy && <p role="status">Working with documents…</p>}
         {error && (

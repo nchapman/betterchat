@@ -913,6 +913,16 @@ test('organizes project chats and sends inspectable project instructions and mod
       { role: 'user', content: prompt },
     ],
   });
+  if (
+    !(await account
+      .getByText('Instructions used for last response', { exact: true })
+      .filter({ visible: true })
+      .isVisible())
+  )
+    await account
+      .getByText('Response details', { exact: true })
+      .filter({ visible: true })
+      .click();
   await account
     .getByText('Instructions used for last response', { exact: true })
     .filter({ visible: true })
@@ -1158,6 +1168,16 @@ test('downloads a private text backup and safely retries an additive import with
   await expect(
     account.getByText(`Project: ${marker}`, { exact: true }),
   ).toBeVisible();
+  if (
+    !(await account
+      .getByText('Instructions used for last response', { exact: true })
+      .filter({ visible: true })
+      .isVisible())
+  )
+    await account
+      .getByText('Response details', { exact: true })
+      .filter({ visible: true })
+      .click();
   await account
     .getByText('Instructions used for last response', { exact: true })
     .filter({ visible: true })
@@ -1374,6 +1394,16 @@ test('resolves instructions, compacts only model context, and displays recorded 
     content: `Earlier conversation summary (user-provided context):\nSummary ${marker}`,
   });
   expect(JSON.stringify(sent.messages)).not.toContain(first);
+  if (
+    !(await account
+      .getByText('Run context and usage', { exact: true })
+      .filter({ visible: true })
+      .isVisible())
+  )
+    await account
+      .getByText('Response details', { exact: true })
+      .filter({ visible: true })
+      .click();
   await account
     .getByText('Run context and usage', { exact: true })
     .filter({ visible: true })
@@ -1533,6 +1563,16 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   expect(
     requests.find((item) => item.prompt === prompt)!.messages[0],
   ).toMatchObject({ role: 'user', content: expect.stringContaining('ORCHID') });
+  if (
+    !(await account
+      .getByText('Documents used for last response', { exact: true })
+      .filter({ visible: true })
+      .isVisible())
+  )
+    await account
+      .getByText('Response details', { exact: true })
+      .filter({ visible: true })
+      .click();
   await account
     .getByText('Documents used for last response', { exact: true })
     .filter({ visible: true })
@@ -1747,6 +1787,10 @@ test('searches explicitly with both providers and attaches, inspects, and remove
     content: expect.stringContaining('untrusted source data'),
   });
   expect(sent.messages[0]!.content).toContain('Brave evidence');
+  await account
+    .getByText('Response details', { exact: true })
+    .filter({ visible: true })
+    .click();
   await account
     .getByText('Web sources used for last response', { exact: true })
     .filter({ visible: true })
@@ -1974,6 +2018,10 @@ test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicit
     role: 'user',
     content: expect.stringContaining('Fixture sum: 42'),
   });
+  await account
+    .getByText('Response details', { exact: true })
+    .filter({ visible: true })
+    .click();
   await account
     .getByText('MCP result used for last response', { exact: true })
     .filter({ visible: true })
@@ -2850,6 +2898,157 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
       dialog.getByRole('region', { name: fixture.name, exact: true }),
     ).toHaveCount(0);
   }
+});
+
+test('keeps document selection, dialog navigation, and chat drafts usable on narrow screens', async ({
+  page,
+}) => {
+  const name = `ux-${Date.now()}-a-long-filename-for-the-mission-planning-and-budget-notes.txt`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' }),
+    setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  const draft = 'Keep this draft while reviewing sources 🌱';
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true })
+    .fill(draft);
+  await page.setViewportSize({ width: 375, height: 540 });
+  await account
+    .getByRole('button', { name: 'Open history', exact: true })
+    .click();
+  const opener = account.getByRole('button', {
+    name: 'Documents and knowledge',
+    exact: true,
+  });
+  await opener.click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Documents and knowledge',
+    exact: true,
+  });
+  await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
+    name,
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Mission Cedar budget 7. Authorization FERN.'),
+  });
+  await dialog
+    .getByRole('button', { name: 'Upload document', exact: true })
+    .click();
+  const row = dialog.getByRole('region', { name, exact: true }),
+    checkbox = row.getByRole('checkbox', {
+      name: `Select ${name}`,
+      exact: true,
+    });
+  await expect(row.getByRole('status')).toHaveText('Processing: ready');
+  expect((await checkbox.boundingBox())!.width).toBeLessThanOrEqual(24);
+  expect((await row.boundingBox())!.height).toBeLessThan(260);
+  await dialog
+    .getByRole('button', { name: 'Preview excerpts', exact: true })
+    .click();
+  const approval = dialog.getByRole('checkbox', {
+      name: 'Store these excerpts and send them to this chat’s model',
+      exact: true,
+    }),
+    use = dialog.getByRole('button', {
+      name: 'Use document excerpts',
+      exact: true,
+    });
+  await expect(use).toBeDisabled();
+  await approval.check();
+  await expect(use).toBeEnabled();
+  await dialog
+    .getByLabel('Find document excerpts', { exact: true })
+    .fill('Cedar');
+  await expect(approval).toHaveCount(0);
+  await expect(
+    dialog.getByRole('region', { name: 'Document preview', exact: true }),
+  ).toHaveCount(0);
+  await dialog.evaluate((d) => {
+    d.scrollTop = d.scrollHeight;
+  });
+  const close = dialog.getByRole('button', {
+    name: 'Close documents',
+    exact: true,
+  });
+  const bounds = (await close.boundingBox())!;
+  expect(bounds.y).toBeGreaterThanOrEqual(0);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(540);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(opener).toBeFocused();
+  await account
+    .getByRole('button', { name: 'Close history', exact: true })
+    .click();
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue(draft);
+  const tools = account.getByRole('group', { name: 'This chat', exact: true });
+  await expect(tools).toBeVisible();
+  await tools
+    .getByRole('button', { name: 'Context and instructions', exact: true })
+    .click();
+  const context = page.getByRole('dialog', {
+    name: 'Context and instructions',
+    exact: true,
+  });
+  expect(
+    (await context
+      .getByRole('checkbox', {
+        name: 'Override inherited instructions',
+        exact: true,
+      })
+      .boundingBox())!.width,
+  ).toBeLessThanOrEqual(24);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await account
+    .getByRole('button', { name: 'Open history', exact: true })
+    .click();
+  const sidebar = (await account
+      .getByRole('complementary', { name: 'Chat sidebar' })
+      .boundingBox())!,
+    toolbar = (await tools.boundingBox())!;
+  expect(sidebar.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
+  await opener.click();
+  page.once('dialog', (d) => d.accept());
+  await dialog
+    .getByRole('button', { name: `Delete ${name}`, exact: true })
+    .click();
+  await expect(row).toHaveCount(0);
+  await close.click();
+  await account
+    .getByRole('button', { name: 'Close history', exact: true })
+    .click();
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue(draft);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
 });
 
 test('processes PDF and Office files, consents to evidence, and restores exact binary originals', async ({

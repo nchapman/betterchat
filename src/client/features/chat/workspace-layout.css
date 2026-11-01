@@ -1,0 +1,127 @@
+.workspace-controls {
+  flex-shrink: 0;
+  min-width: 0;
+  background: var(--surface);
+}
+
+.workspace-group-label {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.this-chat-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 1.5rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.this-chat-tools > .workspace-group-label {
+  margin-right: 0.5rem;
+}
+
+.this-chat-tools > button,
+.workspace-tools > button {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.this-chat-tools > button:hover,
+.workspace-tools > button:hover {
+  background: var(--tint);
+}
+
+.workspace-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 1rem 0;
+}
+
+.workspace-tools > .workspace-group-label {
+  grid-column: 1 / -1;
+}
+
+.workspace-tools > button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.account-chat-history-item > button.history-delete {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.25rem;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.account-chat-history-item > button.history-delete:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.account-chat .chat-thread {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.account-chat .model-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.2rem 0.6rem;
+}
+.model-picker > label {
+  grid-column: 2;
+  grid-row: 1;
+}
+.model-picker > label:first-of-type {
+  grid-column: 1;
+}
+.model-picker > select {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.model-picker > input {
+  grid-column: 2;
+  grid-row: 2;
+}
+.model-picker > .chat-actions,
+.model-picker > p {
+  grid-column: 1 / -1;
+}
+.model-picker > .chat-actions {
+  gap: 0.75rem;
+}
+
+@media (max-width: 759px) {
+  .account-chat > .workspace-sidebar {
+    top: var(--workspace-controls-height, 8rem);
+  }
+
+  .this-chat-tools {
+    padding: 0 0.5rem 0.5rem;
+    gap: 0.25rem;
+  }
+
+  .this-chat-tools > .workspace-group-label {
+    display: none;
+  }
+
+  .this-chat-tools > button {
+    padding-inline: 0.4rem;
+  }
+}

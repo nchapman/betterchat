@@ -144,6 +144,7 @@ export function McpPanel({
   return (
     <>
       <button
+        aria-label="MCP servers and actions"
         type="button"
         className="text-button"
         onClick={() => {
@@ -151,7 +152,7 @@ export function McpPanel({
           void work(load);
         }}
       >
-        MCP servers and actions
+        MCP
       </button>
       <dialog
         ref={dialog}
@@ -162,11 +163,12 @@ export function McpPanel({
         <header>
           <h2>MCP servers and actions</h2>
           <button
+            aria-label="Close MCP"
             type="button"
             className="text-button"
             onClick={() => dialog.current?.close()}
           >
-            Close MCP
+            Close
           </button>
         </header>
         <p>
@@ -528,6 +530,7 @@ export function McpPanel({
                       label={`Copy result ${item.name}`}
                     />
                     <button
+                      className="primary-button"
                       type="button"
                       disabled={
                         busy || !state || conversation.run?.status === 'running'

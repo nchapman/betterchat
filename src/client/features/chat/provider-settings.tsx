@@ -135,6 +135,7 @@ export function ProviderSettings({
         <header>
           <h2>Provider connections</h2>
           <button
+            aria-label="Close connections"
             type="button"
             className="text-button"
             disabled={busy}
@@ -144,7 +145,7 @@ export function ProviderSettings({
               dialog.current?.close();
             }}
           >
-            Close connections
+            Close
           </button>
         </header>
         <p className="field-help">

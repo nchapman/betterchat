@@ -149,6 +149,7 @@ export function WebSearch({
   return (
     <>
       <button
+        aria-label="Web search and sources"
         type="button"
         className="text-button"
         onClick={() => {
@@ -156,7 +157,7 @@ export function WebSearch({
           void load();
         }}
       >
-        Web search and sources
+        Search
       </button>
       <dialog
         ref={dialog}
@@ -167,11 +168,12 @@ export function WebSearch({
         <header>
           <h2>Web search and sources</h2>
           <button
+            aria-label="Close web search"
             type="button"
             className="text-button"
             onClick={() => dialog.current?.close()}
           >
-            Close web search
+            Close
           </button>
         </header>
         <p>
@@ -288,6 +290,7 @@ export function WebSearch({
                 Store selected excerpts and send them to this chat’s model
               </label>
               <button
+                className="primary-button"
                 type="button"
                 disabled={!approved || !selected.length || !state}
                 onClick={() => void save()}

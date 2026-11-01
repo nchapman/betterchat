@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
   type CSSProperties,
@@ -34,6 +35,8 @@ import {
   SIDEBAR_DEFAULT,
 } from './sidebar-width';
 import './chat.css';
+import './workspace-dialogs.css';
+import './workspace-layout.css';
 
 type Auth = { csrfToken: string; sessionToken?: string };
 
@@ -52,6 +55,23 @@ export function AccountChat({
   accountControls: ReactNode;
   canManageProviders?: boolean;
 }) {
+  const accountRoot = useRef<HTMLElement>(null);
+  const workspaceControls = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = accountRoot.current;
+    const controls = workspaceControls.current;
+    if (!root || !controls) return;
+    const measure = () => {
+      root.style.setProperty(
+        '--workspace-controls-height',
+        `${controls.getBoundingClientRect().height}px`,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(controls);
+    return () => observer.disconnect();
+  }, []);
   const [sidebarPreference, setSidebarPreference] = useState(() =>
     typeof window === 'undefined'
       ? { width: SIDEBAR_DEFAULT, failed: false }
@@ -288,6 +308,7 @@ export function AccountChat({
   const activeConversation = conversations.find((item) => item.id === activeId);
   return (
     <section
+      ref={accountRoot}
       className={`account-chat ${historyOpen ? 'history-open' : ''} ${sidebarDragging ? 'sidebar-dragging' : ''}`}
       style={
         { '--sidebar-width': `${sidebarPreference.width}px` } as CSSProperties
@@ -315,59 +336,64 @@ export function AccountChat({
             New chat
           </button>
         </div>
-        <GlobalDefaults
-          client={client}
-          value={preferences}
-          error={preferencesError}
-          onReload={() => {
-            setPreferences(undefined);
-            setPreferencesRevision((value) => value + 1);
-          }}
-          onSaved={setPreferences}
-        />
-        <ProjectSettings
-          client={client}
-          projects={projectList}
-          error={projectsError}
-          onReload={() => setProjectsRevision((value) => value + 1)}
-          onSaved={(project) => {
-            setProjectList((items) => [
-              ...(items ?? []).filter((item) => item.id !== project.id),
-              project,
-            ]);
-            setProjectsRevision((value) => value + 1);
-          }}
-          onDeleted={(id) => {
-            setProjectList((items) => items?.filter((item) => item.id !== id));
-            setProjectFilter((value) => (value === id ? 'all' : value));
-            setProjectsRevision((value) => value + 1);
-          }}
-        />
-        <BackupSettings
-          client={client}
-          onImported={async () => {
-            const items = await client.list(new AbortController().signal);
-            setHistoryFailed(false);
-            setError('');
-            // Keep mounted sessions and newer streaming snapshots so import never discards drafts.
-            setConversations((current) =>
-              items.map((item) => {
-                const previous = current.find(
-                  (candidate) => candidate.id === item.id,
-                );
-                return previous && previous.revision > item.revision
-                  ? previous
-                  : item;
-              }),
-            );
-            if (!activeId && items[0]) {
-              setActiveId(items[0].id);
-              setVisitedIds((ids) => new Set(ids).add(items[0]!.id));
-            }
-            setProjectsRevision((value) => value + 1);
-            setProjectFilter('all');
-          }}
-        />
+        <div className="workspace-tools" role="group" aria-label="Workspace">
+          <span className="workspace-group-label">Workspace</span>
+          <GlobalDefaults
+            client={client}
+            value={preferences}
+            error={preferencesError}
+            onReload={() => {
+              setPreferences(undefined);
+              setPreferencesRevision((value) => value + 1);
+            }}
+            onSaved={setPreferences}
+          />
+          <ProjectSettings
+            client={client}
+            projects={projectList}
+            error={projectsError}
+            onReload={() => setProjectsRevision((value) => value + 1)}
+            onSaved={(project) => {
+              setProjectList((items) => [
+                ...(items ?? []).filter((item) => item.id !== project.id),
+                project,
+              ]);
+              setProjectsRevision((value) => value + 1);
+            }}
+            onDeleted={(id) => {
+              setProjectList((items) =>
+                items?.filter((item) => item.id !== id),
+              );
+              setProjectFilter((value) => (value === id ? 'all' : value));
+              setProjectsRevision((value) => value + 1);
+            }}
+          />
+          <BackupSettings
+            client={client}
+            onImported={async () => {
+              const items = await client.list(new AbortController().signal);
+              setHistoryFailed(false);
+              setError('');
+              // Keep mounted sessions and newer streaming snapshots so import never discards drafts.
+              setConversations((current) =>
+                items.map((item) => {
+                  const previous = current.find(
+                    (candidate) => candidate.id === item.id,
+                  );
+                  return previous && previous.revision > item.revision
+                    ? previous
+                    : item;
+                }),
+              );
+              if (!activeId && items[0]) {
+                setActiveId(items[0].id);
+                setVisitedIds((ids) => new Set(ids).add(items[0]!.id));
+              }
+              setProjectsRevision((value) => value + 1);
+              setProjectFilter('all');
+            }}
+          />
+        </div>
         <label>
           Project view
           <select
@@ -461,7 +487,7 @@ export function AccountChat({
                 ) : (
                   <button
                     type="button"
-                    className="text-button"
+                    className="text-button history-delete"
                     aria-label={`Delete ${title(conversation)}`}
                     disabled={busy || conversation.run?.status === 'running'}
                     onClick={() => setConfirmDelete(conversation.id)}
@@ -474,48 +500,6 @@ export function AccountChat({
           </nav>
         ) : (
           <p className="field-help">No conversations yet.</p>
-        )}
-        {activeConversation && (
-          <HistoryActions
-            key={`history-${activeConversation.id}`}
-            client={client}
-            conversation={activeConversation}
-            onChange={updateConversation}
-            projects={projectList}
-          />
-        )}
-        {activeConversation && (
-          <ContextControls
-            key={`context-${activeConversation.id}`}
-            client={client}
-            conversation={activeConversation}
-            onChange={updateConversation}
-          />
-        )}
-        {activeConversation && (
-          <WebSearch
-            key={`web-search-${activeConversation.id}`}
-            client={client}
-            conversation={activeConversation}
-            onChange={updateConversation}
-          />
-        )}
-        {activeConversation && (
-          <Documents
-            key={`documents-${activeConversation.id}`}
-            client={client}
-            conversation={activeConversation}
-            onChange={updateConversation}
-          />
-        )}
-        {activeConversation && (
-          <McpPanel
-            key={`mcp-${activeConversation.id}`}
-            client={client}
-            conversation={activeConversation}
-            onChange={updateConversation}
-            canManage={canManageProviders}
-          />
         )}
         <div className="sidebar-account">{accountControls}</div>
       </aside>
@@ -534,46 +518,95 @@ export function AccountChat({
         onDragging={setSidebarDragging}
       />
       <div className="workspace-main">
-        <header className="workspace-header">
-          <button
-            className="text-button history-toggle"
-            type="button"
-            aria-controls="chat-sidebar"
-            aria-expanded={historyOpen}
-            onClick={() => setHistoryOpen((open) => !open)}
-          >
-            {historyOpen ? 'Close history' : 'Open history'}
-          </button>
-          <span>
-            BetterChat <span className="model-label">OpenAI-compatible</span>
-          </span>
-          <CommandPalette
-            client={client}
-            conversations={conversations}
-            disabled={busy || loading || historyFailed}
-            onNew={() => void createConversation()}
-            onOpen={(result) => void openSearchResult(result)}
-          />
-          <AppearanceSettings />
-          <ProviderSettings
-            client={client}
-            providers={providers}
-            error={providersError}
-            canManage={canManageProviders}
-            onReload={() => setProvidersRevision((value) => value + 1)}
-            onSaved={(provider) => {
-              setProviders((items) => [
-                ...(items ?? []).filter((item) => item.id !== provider.id),
-                provider,
-              ]);
-              setProvidersRevision((value) => value + 1);
-            }}
-            onDeleted={(id) => {
-              setProviders((items) => items?.filter((item) => item.id !== id));
-              setProvidersRevision((value) => value + 1);
-            }}
-          />
-        </header>
+        <div className="workspace-controls" ref={workspaceControls}>
+          <header className="workspace-header">
+            <button
+              className="text-button history-toggle"
+              type="button"
+              aria-controls="chat-sidebar"
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen((open) => !open)}
+            >
+              {historyOpen ? 'Close history' : 'Open history'}
+            </button>
+            <span>
+              BetterChat <span className="model-label">OpenAI-compatible</span>
+            </span>
+            <CommandPalette
+              client={client}
+              conversations={conversations}
+              disabled={busy || loading || historyFailed}
+              onNew={() => void createConversation()}
+              onOpen={(result) => void openSearchResult(result)}
+            />
+            <AppearanceSettings />
+            <ProviderSettings
+              client={client}
+              providers={providers}
+              error={providersError}
+              canManage={canManageProviders}
+              onReload={() => setProvidersRevision((value) => value + 1)}
+              onSaved={(provider) => {
+                setProviders((items) => [
+                  ...(items ?? []).filter((item) => item.id !== provider.id),
+                  provider,
+                ]);
+                setProvidersRevision((value) => value + 1);
+              }}
+              onDeleted={(id) => {
+                setProviders((items) =>
+                  items?.filter((item) => item.id !== id),
+                );
+                setProvidersRevision((value) => value + 1);
+              }}
+            />
+          </header>
+          <div className="this-chat-tools" role="group" aria-label="This chat">
+            <span className="workspace-group-label">This chat</span>
+            {activeConversation && (
+              <HistoryActions
+                key={`history-${activeConversation.id}`}
+                client={client}
+                conversation={activeConversation}
+                onChange={updateConversation}
+                projects={projectList}
+              />
+            )}
+            {activeConversation && (
+              <ContextControls
+                key={`context-${activeConversation.id}`}
+                client={client}
+                conversation={activeConversation}
+                onChange={updateConversation}
+              />
+            )}
+            {activeConversation && (
+              <WebSearch
+                key={`web-search-${activeConversation.id}`}
+                client={client}
+                conversation={activeConversation}
+                onChange={updateConversation}
+              />
+            )}
+            {activeConversation && (
+              <Documents
+                key={`documents-${activeConversation.id}`}
+                client={client}
+                conversation={activeConversation}
+                onChange={updateConversation}
+              />
+            )}
+            {activeConversation && (
+              <McpPanel
+                key={`mcp-${activeConversation.id}`}
+                client={client}
+                conversation={activeConversation}
+                onChange={updateConversation}
+                canManage={canManageProviders}
+              />
+            )}
+          </div>
+        </div>
         {sidebarPreference.failed && (
           <p role="status" className="sidebar-width-warning">
             Sidebar width could not be loaded or saved in this browser. It may

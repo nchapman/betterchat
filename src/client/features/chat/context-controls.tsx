@@ -61,11 +61,12 @@ export function GlobalDefaults({
         <header>
           <h2>Global defaults</h2>
           <button
+            aria-label="Close global defaults"
             type="button"
             className="text-button"
             onClick={() => dialog.current?.close()}
           >
-            Close global defaults
+            Close
           </button>
         </header>
         <p>
@@ -217,6 +218,7 @@ export function ContextControls({
   return (
     <>
       <button
+        aria-label="Context and instructions"
         type="button"
         className="text-button"
         onClick={() => {
@@ -224,7 +226,7 @@ export function ContextControls({
           void load();
         }}
       >
-        Context and instructions
+        Context
       </button>
       <dialog
         ref={dialog}
@@ -234,11 +236,12 @@ export function ContextControls({
         <header>
           <h2>Context and instructions</h2>
           <button
+            aria-label="Close context"
             type="button"
             className="text-button"
             onClick={() => dialog.current?.close()}
           >
-            Close context
+            Close
           </button>
         </header>
         <button type="button" disabled={busy} onClick={() => void load()}>

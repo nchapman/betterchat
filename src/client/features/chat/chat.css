@@ -3,6 +3,27 @@
   padding-top: 1.5rem;
   border-top: 1px solid var(--border);
 }
+.thread-details,
+.draft-privacy {
+  flex-shrink: 0;
+  width: min(100% - 3rem, 48rem);
+  margin: 0.25rem auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.thread-details {
+  max-height: min(30dvh, 18rem);
+  overflow-y: auto;
+}
+.thread-details > summary,
+.draft-privacy > summary {
+  cursor: pointer;
+  padding-block: 0.35rem;
+}
+.draft-privacy p {
+  margin: 0.25rem 0;
+  line-height: 1.5;
+}
 .chat-toolbar,
 .chat-actions {
   display: flex;
