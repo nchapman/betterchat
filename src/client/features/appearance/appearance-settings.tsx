@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { restoreDialogFocus } from '../../platform/dialog';
 import { parseTheme } from '../../platform/appearance';
 import { chooseTheme, useAppearance } from './appearance-store';
 
@@ -21,7 +22,7 @@ export function AppearanceSettings() {
         ref={dialog}
         className="settings-dialog"
         aria-label="Appearance"
-        onClose={() => trigger.current?.focus()}
+        onClose={() => restoreDialogFocus(dialog.current, trigger.current)}
       >
         <button
           type="button"

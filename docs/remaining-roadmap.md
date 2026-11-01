@@ -58,6 +58,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
   gates. Light/dark/system themes, reduced-motion handling, and keyboard/pointer
   sidebar resizing are implemented; see `appearance.md`. Existing scrolling and
   mobile geometry are not substitutes for the complete acceptance matrix.
+- Searchable full-catalog selection, scoped favorites/recents, and manual model IDs
+  are implemented and manually validated with the live GGUF model; see `model-picker.md`.
+  Capability overrides remain separate outstanding work.
 - Hosted-model verification and model-specific multimodal/tool compatibility.
   The live local GGUF model and optional models.dev matching/discovery are already
   validated; do not replace exact endpoint IDs with guessed catalog entries.

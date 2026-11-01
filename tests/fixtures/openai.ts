@@ -6,7 +6,9 @@ export const FIXTURE_REASONING =
   'Provider-only analysis 🪐: <script>window.reasoningAttack = true</script> ![tracking](https://tracker.invalid/reasoning)';
 
 const requestSchema = z.object({
-  model: z.enum(['fixture-model', 'fixture-alternate']),
+  model: z
+    .string()
+    .regex(/^(fixture-model|fixture-alternate|fixture-catalog-\d{3})$/),
   stream: z.literal(true),
   max_tokens: z.number().int().positive().optional(),
   temperature: z.number().optional(),
@@ -40,6 +42,15 @@ export function createOpenAIFixture() {
       data: [{ id: 'fixture-model' }, { id: 'fixture-alternate' }],
     });
   });
+  app.get('/catalog/v1/models', (c) => {
+    if (c.req.header('Authorization') !== 'Bearer fixture-provider-key')
+      return c.json({ error: 'Unauthorized' }, 401);
+    return c.json({
+      data: Array.from({ length: 250 }, (_, index) => ({
+        id: `fixture-catalog-${String(index).padStart(3, '0')}`,
+      })),
+    });
+  });
   app.post('/release', async (c) => {
     const { prompt } = await c.req.json<{ prompt: string }>();
     const callbacks = held.get(prompt);
@@ -48,123 +59,133 @@ export function createOpenAIFixture() {
     for (const release of callbacks) release();
     return c.json({ ok: true });
   });
-  app.post('/v1/chat/completions', async (c) => {
-    if (c.req.header('Authorization') !== 'Bearer fixture-provider-key')
-      return c.json(
-        { error: { message: 'Invalid fixture provider key' } },
-        401,
-      );
-    const parsed = requestSchema.safeParse(await c.req.json());
-    if (!parsed.success)
-      return c.json(
-        { error: { message: 'Invalid Chat Completions request' } },
-        400,
-      );
-    const { messages } = parsed.data;
-    const prompt = messages.at(-1)?.content ?? '';
-    const record = {
-      prompt,
-      messages,
-      model: parsed.data.model,
-      maxTokens: parsed.data.max_tokens,
-      temperature: parsed.data.temperature,
-      aborted: false,
-    };
-    requests.push(record);
-    if (
-      prompt.includes('[fail-once]') &&
-      requests.filter((request) => request.prompt === prompt).length === 1
-    ) {
-      return c.json(
-        {
-          error: {
-            message: 'DO_NOT_LEAK_PROVIDER_SECRET fixture-provider-key',
-            type: 'server_error',
+  app.on(
+    'POST',
+    ['/v1/chat/completions', '/catalog/v1/chat/completions'],
+    async (c) => {
+      if (c.req.header('Authorization') !== 'Bearer fixture-provider-key')
+        return c.json(
+          { error: { message: 'Invalid fixture provider key' } },
+          401,
+        );
+      const parsed = requestSchema.safeParse(await c.req.json());
+      if (!parsed.success)
+        return c.json(
+          { error: { message: 'Invalid Chat Completions request' } },
+          400,
+        );
+      const { messages } = parsed.data;
+      const prompt = messages.at(-1)?.content ?? '';
+      const record = {
+        prompt,
+        messages,
+        model: parsed.data.model,
+        maxTokens: parsed.data.max_tokens,
+        temperature: parsed.data.temperature,
+        aborted: false,
+      };
+      requests.push(record);
+      if (
+        prompt.includes('[fail-once]') &&
+        requests.filter((request) => request.prompt === prompt).length === 1
+      ) {
+        return c.json(
+          {
+            error: {
+              message: 'DO_NOT_LEAK_PROVIDER_SECRET fixture-provider-key',
+              type: 'server_error',
+            },
           },
-        },
-        503,
-      );
-    }
-    return streamSSE(
-      c,
-      async (stream) => {
-        let finished = false;
-        let release: (() => void) | undefined;
-        const wait = prompt.includes('[hold]')
-          ? new Promise<void>((resolve) => {
-              release = resolve;
-            })
-          : undefined;
-        if (release) {
-          const callbacks = held.get(prompt) ?? new Set();
-          callbacks.add(release);
-          held.set(prompt, callbacks);
-        }
-        stream.onAbort(() => {
-          if (!finished) record.aborted = true;
-          release?.();
-        });
-        const exposedReasoning =
-          prompt.includes('[reasoning]') || prompt.includes('[reasoning-only]');
-        const reasoningOnly =
-          prompt.includes('[reasoning-only]') &&
-          requests.filter((request) => request.prompt === prompt).length === 1;
-        const chunk = (
-          content: string,
-          finishReason: string | null = null,
-          reasoning = false,
-        ) =>
-          JSON.stringify({
-            id: 'chatcmpl-fixture',
-            object: 'chat.completion.chunk',
-            created: 1,
-            model: 'fixture-model',
-            ...(finishReason
-              ? {
-                  usage: {
-                    prompt_tokens: 12,
-                    completion_tokens: 7,
-                    total_tokens: 19,
+          503,
+        );
+      }
+      return streamSSE(
+        c,
+        async (stream) => {
+          let finished = false;
+          let release: (() => void) | undefined;
+          const wait = prompt.includes('[hold]')
+            ? new Promise<void>((resolve) => {
+                release = resolve;
+              })
+            : undefined;
+          if (release) {
+            const callbacks = held.get(prompt) ?? new Set();
+            callbacks.add(release);
+            held.set(prompt, callbacks);
+          }
+          stream.onAbort(() => {
+            if (!finished) record.aborted = true;
+            release?.();
+          });
+          const exposedReasoning =
+            prompt.includes('[reasoning]') ||
+            prompt.includes('[reasoning-only]');
+          const reasoningOnly =
+            prompt.includes('[reasoning-only]') &&
+            requests.filter((request) => request.prompt === prompt).length ===
+              1;
+          const chunk = (
+            content: string,
+            finishReason: string | null = null,
+            reasoning = false,
+          ) =>
+            JSON.stringify({
+              id: 'chatcmpl-fixture',
+              object: 'chat.completion.chunk',
+              created: 1,
+              model: parsed.data.model,
+              ...(finishReason
+                ? {
+                    usage: {
+                      prompt_tokens: 12,
+                      completion_tokens: 7,
+                      total_tokens: 19,
+                    },
+                  }
+                : {}),
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    ...(reasoning
+                      ? { reasoning_content: content }
+                      : { content }),
                   },
-                }
-              : {}),
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  role: 'assistant',
-                  ...(reasoning ? { reasoning_content: content } : { content }),
+                  finish_reason: finishReason,
                 },
-                finish_reason: finishReason,
-              },
-            ],
-          });
-        try {
-          await stream.writeSSE({
-            data: exposedReasoning
-              ? chunk(FIXTURE_REASONING, null, true)
-              : chunk(prompt.includes('[empty]') ? '' : `Fixture: ${prompt}`),
-          });
-          await wait;
-          if (stream.aborted) return;
-          if (prompt.includes('[partial-fail]')) return;
-          if (exposedReasoning && !reasoningOnly)
-            await stream.writeSSE({ data: chunk(`Fixture: ${prompt}`) });
-          await stream.writeSSE({
-            data: chunk(
-              prompt.includes('[empty]') || reasoningOnly ? '' : ' — done.',
-              prompt.includes('[length]') || reasoningOnly ? 'length' : 'stop',
-            ),
-          });
-          await stream.writeSSE({ data: '[DONE]' });
-          finished = true;
-        } finally {
-          if (release) held.get(prompt)?.delete(release);
-        }
-      },
-      async () => {},
-    );
-  });
+              ],
+            });
+          try {
+            await stream.writeSSE({
+              data: exposedReasoning
+                ? chunk(FIXTURE_REASONING, null, true)
+                : chunk(prompt.includes('[empty]') ? '' : `Fixture: ${prompt}`),
+            });
+            await wait;
+            if (stream.aborted) return;
+            if (prompt.includes('[partial-fail]')) return;
+            if (exposedReasoning && !reasoningOnly)
+              await stream.writeSSE({ data: chunk(`Fixture: ${prompt}`) });
+            await stream.writeSSE({
+              data: chunk(
+                prompt.includes('[empty]') || reasoningOnly ? '' : ' — done.',
+                prompt.includes('[length]') || reasoningOnly
+                  ? 'length'
+                  : 'stop',
+              ),
+            });
+            await stream.writeSSE({ data: '[DONE]' });
+            finished = true;
+          } finally {
+            if (release) held.get(prompt)?.delete(release);
+          }
+        },
+        async () => {},
+      );
+    },
+  );
   return {
     app,
     requests,

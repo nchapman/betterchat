@@ -214,6 +214,229 @@ test('keeps appearance usable when browser preference storage fails', async ({
   ).toBe('rgb(24, 29, 25)');
 });
 
+test('searches the full model catalog and preserves connection-scoped favorites and recents', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const login = async () => {
+    const setup = account.getByLabel('One-time setup token');
+    await expect(
+      setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+    ).toBeVisible();
+    if (await setup.isVisible()) {
+      await setup.fill(setupToken);
+      await account.getByLabel('Display name').fill('Browser Owner');
+    }
+    await account.getByLabel('Username').fill('browser_owner');
+    await account.getByLabel('Password').fill(password);
+    await account
+      .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+      .click();
+    await expect(
+      account.getByRole('button', { name: 'New chat', exact: true }),
+    ).toBeEnabled();
+  };
+  await login();
+  await account
+    .getByRole('button', { name: 'Connections', exact: true })
+    .click();
+  const connections = page.getByRole('dialog', {
+    name: 'Provider connections',
+  });
+  await connections.getByRole('button', { name: 'Add connection' }).click();
+  await connections.getByLabel('Connection name').fill('Large model catalog');
+  await connections
+    .getByLabel('API base URL')
+    .fill('http://127.0.0.1:4175/catalog/v1');
+  await connections.getByLabel('Default model ID').fill('fixture-catalog-000');
+  await connections
+    .getByLabel('API key', { exact: true })
+    .fill('fixture-provider-key');
+  const savedResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/chat/providers') &&
+      response.request().method() === 'POST',
+  );
+  await connections.getByRole('button', { name: 'Save connection' }).click();
+  const saved = (await (await savedResponse).json()) as { id: string };
+  await connections.getByRole('button', { name: 'Close connections' }).click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  const connection = account
+    .getByRole('combobox', { name: 'Connection', exact: true })
+    .filter({ visible: true });
+  const model = account
+    .getByRole('combobox', { name: 'Model', exact: true })
+    .filter({ visible: true });
+  const composer = account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true });
+  const browse = account
+    .getByRole('button', { name: 'Browse models', exact: true })
+    .filter({ visible: true });
+  await connection.selectOption(saved.id);
+  await composer.fill('  keep picker draft 🌱  ');
+  await browse.click();
+  const picker = page.getByRole('dialog', { name: 'Choose a model' });
+  await expect(picker).toContainText('250 matching models of 250');
+  await expect(
+    picker.getByRole('region', { name: 'Catalog results' }).getByRole('button'),
+  ).toHaveCount(50);
+  await picker.getByLabel('Filter models').fill('249');
+  await expect(picker).toContainText('1 matching models of 250');
+  await picker
+    .getByRole('region', { name: 'Catalog results' })
+    .getByRole('button', {
+      name: 'fixture-catalog-249 — fixture-catalog-249',
+      exact: true,
+    })
+    .click();
+  await expect(model).toHaveValue('fixture-catalog-249');
+  await expect(composer).toHaveValue('  keep picker draft 🌱  ');
+  await account
+    .getByRole('button', { name: 'Favorite current model', exact: true })
+    .filter({ visible: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Unfavorite current model', exact: true })
+    .filter({ visible: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Favorite current model', exact: true })
+    .filter({ visible: true })
+    .click();
+  await browse.click();
+  await expect(
+    picker.getByRole('region', { name: 'Favorite models' }),
+  ).toContainText('fixture-catalog-249');
+  await expect(
+    picker
+      .getByRole('region', { name: 'Recent model selections' })
+      .getByRole('button'),
+  ).toHaveCount(1);
+  await picker.getByRole('button', { name: 'Close model picker' }).click();
+  // Canonical manual IDs are saved without requiring catalog membership.
+  await model.fill('  fixture-catalog-999  ');
+  await account
+    .getByRole('button', { name: 'Favorite current model', exact: true })
+    .filter({ visible: true })
+    .click();
+  await model.fill('bad\tmodel');
+  await expect(
+    account
+      .getByRole('button', { name: 'Favorite current model', exact: true })
+      .filter({ visible: true }),
+  ).toBeDisabled();
+  await browse.click();
+  await picker
+    .getByRole('region', { name: 'Favorite models' })
+    .getByRole('button', {
+      name: 'fixture-catalog-999 — Not in current catalog (manual ID)',
+      exact: true,
+    })
+    .click();
+  await expect(model).toHaveValue('fixture-catalog-999');
+  const prompt = `picker manual model [hold] ${crypto.randomUUID()}`;
+  await composer.fill(prompt);
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  const generation = account
+    .getByRole('status', { name: 'Generation status' })
+    .filter({ visible: true });
+  await expect(generation).toHaveText('Generating');
+  await expect(browse).toBeDisabled();
+  await expect(model).toBeDisabled();
+  await expect(
+    account.getByText(`Fixture: ${prompt}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    account
+      .getByRole('button', { name: 'Unfavorite current model', exact: true })
+      .filter({ visible: true }),
+  ).toBeDisabled();
+  expect(
+    (
+      await page.request.post('http://127.0.0.1:4175/release', {
+        data: { prompt },
+      })
+    ).ok(),
+  ).toBe(true);
+  await expect(generation).toHaveText('Ready');
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  const calls = (await (
+    await page.request.get('http://127.0.0.1:4175/requests')
+  ).json()) as { prompt: string; model: string }[];
+  expect(calls.findLast((call) => call.prompt === prompt)?.model).toBe(
+    'fixture-catalog-999',
+  );
+  await composer.fill('survives picker reload');
+  await connection.selectOption('');
+  await browse.click();
+  await expect(
+    picker.getByRole('region', { name: 'Favorite models' }).getByRole('button'),
+  ).toHaveCount(0);
+  await expect(
+    picker
+      .getByRole('region', { name: 'Recent model selections' })
+      .getByRole('button'),
+  ).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Close model picker' }).click();
+  await connection.selectOption(saved.id);
+  await page.reload();
+  await login();
+  await expect(composer).toHaveValue('survives picker reload');
+  await browse.click();
+  await expect(
+    picker.getByRole('region', { name: 'Favorite models' }),
+  ).toContainText('fixture-catalog-249');
+  await expect(
+    picker
+      .getByRole('region', { name: 'Recent model selections' })
+      .getByRole('button')
+      .first(),
+  ).toContainText('fixture-catalog-999');
+  await expect(
+    picker
+      .getByRole('region', { name: 'Recent model selections' })
+      .getByRole('button'),
+  ).toHaveCount(2);
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await picker.getByLabel('Filter models').press('Escape');
+  await expect(picker).not.toBeVisible();
+  await expect(browse).toBeFocused();
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('betterchat.models.v1')) throw new Error('quota');
+      return original.call(this, key, value);
+    };
+  });
+  await model.fill('fixture-catalog-998');
+  await account
+    .getByRole('button', { name: 'Favorite current model', exact: true })
+    .filter({ visible: true })
+    .click();
+  await browse.click();
+  await expect(picker.getByRole('status')).toContainText('tab only');
+  await expect(
+    picker.getByRole('region', { name: 'Favorite models' }),
+  ).toContainText('fixture-catalog-998');
+  await picker.getByRole('button', { name: 'Close model picker' }).click();
+  await expect(composer).toHaveValue('survives picker reload');
+});
+
 test('manages saved connections and preserves provider selection through reload and deletion', async ({
   page,
 }) => {

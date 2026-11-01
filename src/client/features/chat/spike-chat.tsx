@@ -27,6 +27,8 @@ import type { ChatMessage, Conversation } from '../../../shared/chat';
 import type { ModelCatalog } from '../../../shared/models';
 import type { ProviderSummary } from '../../../shared/providers';
 import './chat.css';
+import { ModelPicker } from './model-picker';
+import { modelPreferenceKey } from '../../platform/model-preferences';
 import { ProviderReasoning } from './provider-reasoning';
 import { useAppearance } from '../appearance/appearance-store';
 
@@ -527,23 +529,18 @@ export function ChatSession({
                 another connection before sending.
               </p>
             )}
-            <label htmlFor={`${modelOptionsId}-input`}>Model</label>
-            <input
-              id={`${modelOptionsId}-input`}
-              list={modelOptionsId}
-              value={model}
-              maxLength={200}
+            <ModelPicker
+              key={
+                draftScope
+                  ? modelPreferenceKey({ ...draftScope, providerId })
+                  : providerId
+              }
+              scope={draftScope ? { ...draftScope, providerId } : undefined}
+              model={model}
+              onChange={setModelOverride}
+              catalog={modelCatalog}
               disabled={busy || running || Boolean(pending)}
-              placeholder="Server default or manual model ID"
-              onChange={(event) => setModelOverride(event.target.value)}
             />
-            <datalist id={modelOptionsId}>
-              {modelCatalog?.models.slice(0, 200).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </datalist>
             <p className="field-help">
               {modelMetadata?.contextWindow
                 ? `${modelMetadata.contextWindow.toLocaleString()} context tokens · models.dev metadata, not a capability guarantee.`

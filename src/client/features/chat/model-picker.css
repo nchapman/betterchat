@@ -1,0 +1,31 @@
+.model-browser {
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: 85dvh;
+  overflow: auto;
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+.model-browser::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.model-browser ul {
+  list-style: none;
+  padding: 0;
+}
+.model-browser li {
+  display: flex;
+  gap: 0.5rem;
+  margin-block: 0.5rem;
+}
+.model-browser li button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.model-browser label {
+  display: block;
+  margin-top: 1rem;
+}
+.model-browser input {
+  width: 100%;
+}
