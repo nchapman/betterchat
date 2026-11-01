@@ -7,6 +7,7 @@ const AccountChat = lazy(() =>
 import { FeatureBoundary } from '../../components/feature-boundary';
 import { AccountApiError, createAccountClient } from '../../api/accounts';
 import type { AuthResponse, User } from '../../../shared/auth';
+import { AccountSettings, PasswordChange } from './account-settings';
 
 type AccountState =
   | { status: 'loading' }
@@ -40,9 +41,11 @@ export function AccountPanel({
   const [error, setError] = useState('');
   const [checkAttempt, setCheckAttempt] = useState(0);
 
+  const workspaceAuthenticated =
+    state.status === 'authenticated' && !state.user.mustChangePassword;
   useEffect(() => {
-    onAuthenticatedChange(state.status === 'authenticated');
-  }, [state.status, onAuthenticatedChange]);
+    onAuthenticatedChange(workspaceAuthenticated);
+  }, [workspaceAuthenticated, onAuthenticatedChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -132,6 +135,23 @@ export function AccountPanel({
         @{state.user.username} · {state.user.role}
       </p>
       <div className="chat-actions">
+        <AccountSettings
+          serverUrl={serverUrl}
+          sessionToken={state.sessionToken}
+          csrfToken={state.csrfToken}
+          user={state.user}
+          onUser={(user) =>
+            setState((current) =>
+              current.status === 'authenticated'
+                ? { ...current, user }
+                : current,
+            )
+          }
+          onSignedOut={() => {
+            setState({ status: 'login' });
+            setError('');
+          }}
+        />
         {chatEnabled && (
           <button
             type="button"
@@ -157,6 +177,31 @@ export function AccountPanel({
       )}
     </div>
   );
+  if (state.status === 'authenticated' && state.user.mustChangePassword) {
+    return (
+      <section className="account-panel" aria-label="Account">
+        <h2>Password change required</h2>
+        <p>Change your temporary password before accessing your workspace.</p>
+        <PasswordChange
+          client={createAccountClient(serverUrl, state.sessionToken)}
+          csrfToken={state.csrfToken}
+          onChanged={() => {
+            setState({ status: 'login' });
+            setError('');
+          }}
+        />
+        <button
+          type="button"
+          className="text-button"
+          disabled={busy}
+          onClick={() => void logout()}
+        >
+          Sign out
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </section>
+    );
+  }
   if (state.status === 'authenticated' && chatEnabled) {
     return (
       <section className="workspace-account" aria-label="Account">
@@ -165,7 +210,14 @@ export function AccountPanel({
             fallback={
               <div>
                 <p className="field-help">Loading chat…</p>
-                {accountControls}
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => void logout()}
+                >
+                  Sign out
+                </button>
               </div>
             }
           >

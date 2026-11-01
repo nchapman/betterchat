@@ -3,6 +3,8 @@ import {
   authSessionSchema,
   authStatusSchema,
   type AuthResponse,
+  userSchema,
+  managedUserSchema,
 } from '../../shared/auth';
 import { API_PATH, apiErrorSchema } from '../../shared/api';
 
@@ -88,7 +90,48 @@ export function createAccountClient(
     return parsed.data;
   }
 
+  const mutate = (path: string, body: unknown, csrfToken?: string) =>
+    request(`/account${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+      },
+      body: JSON.stringify(body),
+    });
   return {
+    changePassword: (
+      input: { currentPassword: string; password: string },
+      csrfToken?: string,
+    ) => mutate('/password', input, csrfToken),
+    logoutAll: (csrfToken?: string) => mutate('/logout-all', {}, csrfToken),
+    async updateProfile(displayName: string, csrfToken?: string) {
+      return userSchema.parse(
+        await mutate('/profile', { displayName }, csrfToken),
+      );
+    },
+    async users(signal?: AbortSignal) {
+      return managedUserSchema
+        .array()
+        .parse(await request('/account/users', signal ? { signal } : {}));
+    },
+    async createMember(
+      input: { username: string; displayName: string; password: string },
+      csrfToken?: string,
+    ) {
+      return managedUserSchema.parse(await mutate('/users', input, csrfToken));
+    },
+    async manageMember(
+      id: string,
+      action:
+        | { action: 'disable'; disabled: boolean }
+        | { action: 'resetPassword'; password: string },
+      csrfToken?: string,
+    ) {
+      return managedUserSchema.parse(
+        await mutate(`/users/${encodeURIComponent(id)}`, action, csrfToken),
+      );
+    },
     async status(signal?: AbortSignal) {
       const body = await request('/status', signal ? { signal } : {});
       const parsed = authStatusSchema.safeParse(body);

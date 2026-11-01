@@ -13,6 +13,7 @@ import { providerInputSchema } from '../../shared/providers.js';
 
 interface Variables {
   userId: string;
+  sessionToken: string;
 }
 
 export function chatRoutes(
@@ -49,6 +50,17 @@ export function chatRoutes(
         401,
       );
     }
+    if (session.user.mustChangePassword)
+      return context.json(
+        {
+          error: {
+            code: 'PASSWORD_CHANGE_REQUIRED',
+            message: 'Change your temporary password before using chat.',
+          },
+        },
+        403,
+      );
+    context.set('sessionToken', token);
     context.set('userId', session.user.id);
     context.header('Cache-Control', 'no-store');
     await next();
@@ -222,6 +234,8 @@ export function chatRoutes(
         let revision = -1;
         try {
           while (!stream.aborted) {
+            const session = accounts.authenticate(context.get('sessionToken'));
+            if (!session || session.user.mustChangePassword) break;
             const snapshot = service.snapshot(id, ownerId);
             if (snapshot.revision !== revision) {
               await stream.writeSSE({

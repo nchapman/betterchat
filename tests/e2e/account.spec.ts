@@ -137,6 +137,162 @@ test('manages saved connections and preserves provider selection through reload 
   );
 });
 
+test('manages member accounts and requires temporary-password replacement', async ({
+  page,
+  browser,
+}) => {
+  const memberUsername = `member_${crypto.randomUUID().slice(0, 8)}`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const owner = page.getByRole('region', { name: 'Account' });
+  const setup = owner.getByLabel('One-time setup token');
+  await expect(
+    setup.or(owner.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await owner.getByLabel('Display name').fill('Browser Owner');
+  }
+  await owner.getByLabel('Username').fill('browser_owner');
+  await owner.getByLabel('Password').fill(password);
+  await owner
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await owner
+    .getByRole('button', { name: 'Account settings', exact: true })
+    .click();
+  const settings = page.getByRole('dialog', { name: 'Account settings' });
+  await settings
+    .getByLabel('Current password', { exact: true })
+    .fill('discard this password draft');
+  await page.keyboard.press('Escape');
+  await owner
+    .getByRole('button', { name: 'Account settings', exact: true })
+    .click();
+  await expect(
+    settings.getByLabel('Current password', { exact: true }),
+  ).toHaveValue('');
+  await settings.getByLabel('Member username').fill(memberUsername);
+  await settings.getByLabel('Member display name').fill('Security Member');
+  await settings
+    .getByLabel('Temporary password', { exact: true })
+    .fill('a temporary member password');
+  await settings
+    .getByRole('button', { name: 'Create member', exact: true })
+    .click();
+  await expect(settings.getByRole('status')).toContainText('Member created');
+
+  const context = await browser.newContext();
+  const memberPage = await context.newPage();
+  try {
+    await memberPage.goto(page.url());
+    await memberPage.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+    await memberPage
+      .getByRole('button', { name: 'Connect', exact: true })
+      .click();
+    const member = memberPage.getByRole('region', { name: 'Account' });
+    await member.getByLabel('Username').fill(memberUsername);
+    await member.getByLabel('Password').fill('a temporary member password');
+    await member.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(
+      member.getByRole('heading', { name: 'Password change required' }),
+    ).toBeVisible();
+    await expect(member.getByRole('button', { name: 'New chat' })).toHaveCount(
+      0,
+    );
+    await member
+      .getByLabel('Current password', { exact: true })
+      .fill('a temporary member password');
+    await member
+      .getByLabel('New password', { exact: true })
+      .fill('a permanent member password');
+    await member
+      .getByLabel('Confirm new password')
+      .fill('a permanent member password');
+    await member
+      .getByRole('button', { name: 'Change password', exact: true })
+      .click();
+    await member.getByLabel('Username').fill(memberUsername);
+    await member
+      .getByLabel('Password', { exact: true })
+      .fill('a permanent member password');
+    await member.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(
+      member.getByRole('button', { name: 'New chat', exact: true }),
+    ).toBeVisible();
+    await member
+      .getByRole('button', { name: 'Account settings', exact: true })
+      .click();
+    const memberSettings = memberPage.getByRole('dialog', {
+      name: 'Account settings',
+    });
+    await expect(
+      memberSettings.getByRole('region', { name: 'Member administration' }),
+    ).toHaveCount(0);
+    await memberSettings
+      .getByLabel('Display name', { exact: true })
+      .fill('Updated Member');
+    await memberSettings
+      .getByRole('button', { name: 'Save display name' })
+      .click();
+    await expect(memberSettings.getByRole('status')).toContainText(
+      'Display name saved',
+    );
+    await memberSettings
+      .getByRole('button', { name: 'Sign out all devices' })
+      .click();
+    await expect(
+      member.getByRole('button', { name: 'Sign in', exact: true }),
+    ).toBeVisible();
+
+    await settings
+      .getByRole('button', { name: `Reset password for ${memberUsername}` })
+      .click();
+    await settings
+      .getByLabel('Replacement temporary password')
+      .fill('a reset temporary password');
+    await settings
+      .getByRole('button', { name: 'Reset temporary password', exact: true })
+      .click();
+    await expect(settings.getByRole('status')).toContainText(
+      'Temporary password reset',
+    );
+    await settings
+      .getByRole('button', { name: `Disable ${memberUsername}`, exact: true })
+      .click();
+    await settings
+      .getByRole('button', { name: `Confirm disable ${memberUsername}` })
+      .click();
+    await expect(
+      settings.getByRole('button', { name: `Enable ${memberUsername}` }),
+    ).toBeVisible();
+    await member.getByLabel('Username').fill(memberUsername);
+    await member
+      .getByLabel('Password', { exact: true })
+      .fill('a reset temporary password');
+    await member.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(member.getByRole('alert')).toContainText(
+      'Username or password is incorrect',
+    );
+    await settings
+      .getByRole('button', { name: `Enable ${memberUsername}` })
+      .click();
+    await expect(
+      settings.getByRole('button', {
+        name: `Disable ${memberUsername}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await member.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(
+      member.getByRole('heading', { name: 'Password change required' }),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({
   page,
 }) => {

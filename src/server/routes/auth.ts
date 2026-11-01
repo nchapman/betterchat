@@ -5,6 +5,11 @@ import {
   authResponseSchema,
   loginSchema,
   setupOwnerSchema,
+  changePasswordSchema,
+  memberInputSchema,
+  memberActionSchema,
+  profileInputSchema,
+  type User,
 } from '../../shared/auth.js';
 import { AccountError, AccountService } from '../services/accounts.js';
 import { LoginLimiter } from '../services/login-limiter.js';
@@ -231,5 +236,140 @@ export function authRoutes(
     });
     return context.json({ ok: true });
   });
+  const protectedRoutes = new Hono<{
+    Variables: { token: string; user: User };
+  }>();
+  protectedRoutes.use('*', async (context, next) => {
+    const bearer = context.req
+      .header('Authorization')
+      ?.match(/^Bearer (.+)$/i)?.[1];
+    const token = bearer ?? getCookie(context, SESSION_COOKIE_NAME);
+    const session = accounts.authenticate(token);
+    if (!token || !session) throw new AccountError(401, 'Sign in to continue.');
+    if (
+      context.req.method !== 'GET' &&
+      !bearer &&
+      !accounts.verifyCsrf(token, context.req.header('X-CSRF-Token'))
+    )
+      throw new AccountError(401, 'Session or CSRF token is invalid.');
+    if (
+      session.user.mustChangePassword &&
+      !context.req.path.endsWith('/password') &&
+      !context.req.path.endsWith('/logout-all')
+    )
+      throw new AccountError(
+        403,
+        'Change your temporary password before continuing.',
+      );
+    context.set('token', token);
+    context.set('user', session.user);
+    if (context.req.method === 'GET') return next();
+    const key = `account:${session.user.id}`;
+    const address = clientAddress(context);
+    const release = loginLimiter.acquire(key, address);
+    if (!release)
+      return context.json(
+        {
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many account changes. Try again later.',
+          },
+        },
+        429,
+      );
+    try {
+      await next();
+      if (context.res.status < 400) loginLimiter.succeeded(key, address);
+    } finally {
+      release();
+    }
+  });
+  protectedRoutes.post('/password', async (context) => {
+    const input = changePasswordSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      throw new AccountError(
+        400,
+        'Provide your current password and a new password of 12–256 characters.',
+      );
+    await accounts.changeOwnPassword(
+      context.get('token'),
+      input.data.currentPassword,
+      input.data.password,
+    );
+    deleteCookie(context, SESSION_COOKIE_NAME, {
+      path: '/',
+      secure: secureCookies,
+      sameSite: 'Lax',
+    });
+    return context.json({ ok: true });
+  });
+  protectedRoutes.post('/logout-all', (context) => {
+    accounts.revokeUserSessions(context.get('user').id);
+    deleteCookie(context, SESSION_COOKIE_NAME, {
+      path: '/',
+      secure: secureCookies,
+      sameSite: 'Lax',
+    });
+    return context.json({ ok: true });
+  });
+  protectedRoutes.post('/profile', async (context) => {
+    const input = profileInputSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      throw new AccountError(400, 'Provide a display name of 1–80 characters.');
+    return context.json(
+      accounts.updateProfile(context.get('user').id, input.data),
+    );
+  });
+  protectedRoutes.get('/users', (context) =>
+    context.json(accounts.listUsers(context.get('user').id)),
+  );
+  protectedRoutes.post('/users', async (context) => {
+    const input = memberInputSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      throw new AccountError(
+        400,
+        'Invalid member fields. Passwords require at least 12 characters.',
+      );
+    return context.json(
+      await accounts.createMember(context.get('user').id, input.data),
+      201,
+    );
+  });
+  protectedRoutes.post('/users/:id', async (context) => {
+    const input = memberActionSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success) throw new AccountError(400, 'Invalid account action.');
+    return context.json(
+      await accounts.manageMember(
+        context.get('user').id,
+        context.req.param('id'),
+        input.data,
+      ),
+    );
+  });
+  routes.route('/account', protectedRoutes);
+  routes.onError((error, context) =>
+    error instanceof AccountError
+      ? context.json(
+          { error: { code: 'AUTH_ERROR', message: error.message } },
+          error.status,
+        )
+      : context.json(
+          {
+            error: {
+              code: 'INTERNAL_ERROR',
+              message: 'Unexpected account error.',
+            },
+          },
+          500,
+        ),
+  );
   return routes;
 }
