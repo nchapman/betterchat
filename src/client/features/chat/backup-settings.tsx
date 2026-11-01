@@ -29,7 +29,7 @@ export function BackupSettings({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = 'betterchat-backup-v1.json';
+      anchor.download = 'betterchat-backup-v2.json';
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
@@ -57,7 +57,7 @@ export function BackupSettings({
       const parsed = backupSchema.safeParse(JSON.parse(await file.text()));
       if (!parsed.success)
         throw new Error(
-          'This is not a valid BetterChat version-1 JSON backup. Check the version, limits, IDs, and project references.',
+          'This is not a valid BetterChat version-1 or version-2 JSON backup. Check the version, limits, IDs, and project references.',
         );
       setPending({ requestId: crypto.randomUUID(), backup: parsed.data });
     } catch (cause) {
@@ -125,13 +125,15 @@ export function BackupSettings({
           </button>
         </header>
         <p>
-          JSON backup v1 includes your chats, projects, recorded instructions,
+          JSON backup v2 includes your chats, projects, recorded instructions,
           and original supported documents, including PDF, DOCX, and XLSX bytes.
           It does not contain passwords, sessions, or provider credentials. Keep
           it private. Finish all responses and document processing before
           exporting; retry or delete unsuccessful documents first. The backup
-          limit is 8 MB, including base64 expansion of binary files. For larger
-          accounts, use an operator-managed volume backup.
+          deduplicates repeated answer evidence. The limit is 8 MB on disk
+          (including base64 binary files) and 64 MB when expanded. Backups are
+          not unlimited or streamed. Version-1 backups remain importable. For
+          larger accounts, use an operator-managed volume backup.
         </p>
         <button type="button" disabled={busy} onClick={() => void download()}>
           Download JSON backup

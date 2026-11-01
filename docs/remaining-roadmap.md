@@ -19,7 +19,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
   document/table fixtures and multi-document answer-quality checks.
 - Per-answer frozen evidence, exact linked attribution, and source inspection are
   implemented; see `citations.md`. Larger archive/event payloads remain a gate:
-  repeated evidence copies can reach the current 8 MB backup limit sooner.
+  v2 archives now deduplicate repeated per-answer evidence (8 MB wire / 64 MB
+  expanded limits), but durable event payloads and large unique/binary data remain
+  bounded; see `backups.md`.
 - Archive extensions for future image formats, larger/streamed backups,
   large-history limits/performance, and PDF conversation export. Supported text,
   PDF, DOCX, and XLSX originals now round-trip through bounded JSON backups.
@@ -74,7 +76,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
   all three engines; OAuth and future multimodal flows still need coverage.
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
-  diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks.
+  diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks,
+  and archive import admission/rate controls with maximum-state RSS measurements.
 - Existing-volume permission migration/inspection. New files use 0600 and new
   application directories 0700; Docker's pre-created volume root remains 0755.
 - Cross-host/offsite disaster recovery, crash/power-loss consistency, full fresh

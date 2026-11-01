@@ -57,7 +57,8 @@ have already been deleted.
 Review found one nonblocking concern: full evidence copies increase serialized
 conversation/event size and can make an evidence-heavy account reach the existing
 **8 MB account-backup limit** sooner. No limits were bypassed, no evidence was
-silently dropped, and original-file deletion does not erase these copies. Larger,
-compact/streamed archives and long-history/event payload benchmarks remain release
-work. Archive deduplication is the next increment; the current citation slice does
-not claim to solve archive scaling or all release requirements.
+silently dropped, and original-file deletion does not erase these copies. Version-2 archive deduplication now addresses repeated per-answer copies on the
+wire; see [backups](backups.md) for the measured 20-chat/800-message roundtrip,
+8 MB wire and 64 MB expanded bounds, and backward-compatible v1 imports.
+Larger/streamed archives and long-history/event payload benchmarks remain release
+work. Durable event snapshots are not deduplicated by the archive change.

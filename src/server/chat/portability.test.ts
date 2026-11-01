@@ -116,6 +116,35 @@ function fixture() {
     seed,
   };
 }
+it('rejects an expanded-valid account whose unique transcript bytes exceed the wire cap without changing it', async () => {
+  const f = fixture();
+  const source: Backup = {
+    format: 'betterchat.backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    projects: [],
+    conversations: Array.from({ length: 20 }, () => ({
+      id: randomUUID(),
+      revision: 0,
+      run: null,
+      messages: Array.from({ length: 41 }, () => ({
+        id: randomUUID(),
+        role: 'assistant' as const,
+        text: 'x'.repeat(32000),
+      })),
+    })),
+  };
+  for (const state of source.conversations)
+    f.persistence.create(f.owner, state);
+  const response = await f.request(f.owner, '/backup');
+  expect(response.status).toBe(409);
+  expect(await response.text()).toContain('No partial backup was exported');
+  expect(f.persistence.count(f.owner)).toBe(20);
+  expect(f.persistence.load(f.owner, source.conversations[0]!.id)).toEqual(
+    source.conversations[0],
+  );
+}, 15000);
+
 function sample(): Backup {
   const projectId = randomUUID();
   return {
@@ -184,13 +213,13 @@ it('exports only caller-owned text records with attachment headers and no accoun
   const response = await f.request(f.owner, '/backup');
   expect(response.status).toBe(200);
   expect(response.headers.get('Content-Disposition')).toContain(
-    'attachment; filename="betterchat-backup-v1.json"',
+    'attachment; filename="betterchat-backup-v2.json"',
   );
   expect(response.headers.get('Cache-Control')).toBe('no-store');
   const body = await response.json();
   expect(body).toMatchObject({
     format: 'betterchat.backup',
-    version: 1,
+    version: 2,
     projects: source.projects,
     conversations: source.conversations,
   });

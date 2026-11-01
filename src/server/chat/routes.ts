@@ -479,7 +479,7 @@ export function chatRoutes(
       context.header('Content-Type', 'application/json; charset=utf-8');
       context.header(
         'Content-Disposition',
-        'attachment; filename="betterchat-backup-v1.json"',
+        'attachment; filename="betterchat-backup-v2.json"',
       );
       return context.body(JSON.stringify(backup));
     });

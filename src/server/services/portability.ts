@@ -1,8 +1,11 @@
 import { fileStore } from '../storage/file-store.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, count, eq } from 'drizzle-orm';
+import { ZodError } from 'zod';
 import {
-  backupSchema,
+  expandedBackupSchema,
+  compactValidatedBackup,
+  expandValidatedBackup,
   importRequestSchema,
   importResultSchema,
   type Backup,
@@ -58,7 +61,7 @@ export class PortabilityService {
           409,
           'Finish processing documents, or retry or delete unsuccessful documents before exporting.',
         );
-      const parsed = backupSchema.safeParse({
+      const parsed = expandedBackupSchema.safeParse({
         format: 'betterchat.backup',
         version: 1,
         exportedAt: new Date().toISOString(),
@@ -89,7 +92,15 @@ export class PortabilityService {
           409,
           'Stop or finish all responses before exporting a backup.',
         );
-      return parsed.data;
+      try {
+        return compactValidatedBackup(parsed.data);
+      } catch (cause) {
+        if (!(cause instanceof ZodError)) throw cause;
+        throw new PortabilityError(
+          409,
+          'The account exceeds backup limits. No partial backup was exported.',
+        );
+      }
     });
   }
 
@@ -98,9 +109,13 @@ export class PortabilityService {
     if (!parsed.success)
       throw new PortabilityError(
         400,
-        'Invalid version-1 text backup: check size, IDs, project references, and field limits. No records were imported.',
+        'Invalid version-1 or version-2 backup: check size, IDs, project references, and field limits. No records were imported.',
       );
-    const { requestId, backup } = parsed.data;
+    const { requestId, backup: wireBackup } = parsed.data;
+    const hash = createHash('sha256')
+      .update(JSON.stringify(wireBackup))
+      .digest('hex');
+    const backup = expandValidatedBackup(wireBackup);
     if (
       (backup.documents ?? []).some(
         (record) => record.originalBase64 !== undefined,
@@ -125,9 +140,6 @@ export class PortabilityService {
         'Invalid document content, format, byte count, or checksum. Nothing was imported.',
       );
     }
-    const hash = createHash('sha256')
-      .update(JSON.stringify(backup))
-      .digest('hex');
     const created: string[] = [];
     try {
       return this.db.transaction(() => {

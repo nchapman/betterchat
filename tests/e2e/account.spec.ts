@@ -1087,11 +1087,12 @@ test('downloads a private text backup and safely retries an additive import with
   const original = JSON.parse(
     await readFile((await downloaded.path())!, 'utf8'),
   );
-  expect(original).toMatchObject({ format: 'betterchat.backup', version: 1 });
+  expect(original).toMatchObject({ format: 'betterchat.backup', version: 2 });
   expect(original.conversations.length).toBeGreaterThan(0);
   expect(Object.keys(original).sort()).toEqual([
     'conversations',
     'documents',
+    'evidence',
     'exportedAt',
     'format',
     'projects',
@@ -2751,6 +2752,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
     buffer: Buffer.from(
       JSON.stringify({
         ...exported,
+        evidence: [],
         conversations: [],
         projects: [],
         documents: originals.map((file: object) => ({
