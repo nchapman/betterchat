@@ -244,11 +244,18 @@ describe('durable account conversations', () => {
       2_000,
       new SqliteConversationPersistence(database.db),
     );
-    for (let index = 0; index < 20; index++) service.create(ownerId);
-    expect(() => service.create(ownerId)).toThrow('20-conversation limit');
-    const remove = service.list(ownerId)[0]!;
+    const remove = service.create(ownerId);
+    const persistence = new SqliteConversationPersistence(database.db);
+    for (let index = 1; index < 1000; index++)
+      persistence.create(ownerId, {
+        id: randomUUID(),
+        revision: 0,
+        messages: [],
+        run: null,
+      });
+    expect(() => service.create(ownerId)).toThrow('1000-conversation limit');
     service.delete(remove.id, ownerId);
-    expect(service.list(ownerId)).toHaveLength(19);
+    expect(persistence.count(ownerId)).toBe(999);
     expect(service.create(ownerId).revision).toBe(0);
     expect(service.create(otherId).revision).toBe(0);
     service.close();

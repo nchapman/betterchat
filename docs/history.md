@@ -15,8 +15,9 @@ Under `/api/v1/chat`:
 - `GET /search?q=…` returns conversation/message IDs, display titles, plain-text excerpts, and archive state.
 - `POST /conversations/:id/history` accepts `{revision, title?, pinned?, archived?}` with cookie CSRF or bearer authorization.
 - `GET /conversations/:id/export?format=json|markdown|pdf` downloads the caller's conversation.
+- `GET /history?archived=false&projectId=…&cursor=…` returns an owner-scoped summary page; see [pagination semantics](large-history.md).
 
-All reads, mutations, and exports enforce account ownership. Existing conservative limits remain: 20 conversations per account and 40 visible messages per conversation. This slice does not claim large-history release readiness.
+All reads, mutations, and exports enforce account ownership. [Paginated history](large-history.md) now supports 1,000 stored conversations per account, 50 summary rows per page and 20 explicitly managed open views. The 40-visible-message per-chat limit remains; long-transcript paging and streaming deltas are still outstanding.
 
 ## Verification
 

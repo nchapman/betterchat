@@ -9,6 +9,185 @@ test.describe.configure({ mode: 'default' });
 const setupToken = 'e2e-owner-bootstrap-token-32chars';
 const password = 'a sufficiently long password';
 
+test('pages stored history without loading transcripts and explicitly closes sessions without deleting drafts', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  const base = 'http://127.0.0.1:4176/api/v1';
+  const login = await page.request.post(`${base}/auth/login`, {
+    headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { username: 'browser_owner', password },
+  });
+  const headers = {
+    Authorization: `Bearer ${(await login.json()).sessionToken}`,
+  };
+  const projectId = crypto.randomUUID();
+  const name = `Paged history ${Date.now()}`;
+  const importedResponse = await page.request.post(
+    `${base}/chat/backup/import`,
+    {
+      headers,
+      data: {
+        requestId: crypto.randomUUID(),
+        backup: {
+          format: 'betterchat.backup',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          projects: [
+            { id: projectId, name, instructions: '', model: '', revision: 0 },
+          ],
+          conversations: Array.from({ length: 55 }, (_, i) => ({
+            id: crypto.randomUUID(),
+            projectId,
+            title: `Paged chat ${i}`,
+            revision: 0,
+            messages: [],
+            run: null,
+          })),
+        },
+      },
+    },
+  );
+  expect(importedResponse.status()).toBe(200);
+  const imported = (await importedResponse.json()) as {
+    conversationIds: string[];
+    projectIds: string[];
+  };
+  try {
+    let failFirstTranscript = true;
+    await page.route('**/api/v1/chat/conversations/*', async (route) => {
+      if (
+        failFirstTranscript &&
+        route.request().method() === 'GET' &&
+        /\/conversations\/[\da-f-]+$/.test(route.request().url())
+      ) {
+        failFirstTranscript = false;
+        await route.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: 'UNAVAILABLE',
+              message: 'One transcript is unavailable',
+            },
+          },
+        });
+      } else await route.continue();
+    });
+    await page.reload();
+    await account.getByLabel('Username').fill('browser_owner');
+    await account.getByLabel('Password').fill(password);
+    await account.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(
+      account.getByRole('button', { name: 'New chat', exact: true }),
+    ).toBeEnabled();
+    await expect(account.getByRole('alert')).toContainText(
+      'One transcript is unavailable',
+    );
+    await account
+      .locator('.account-chat-history-item')
+      .first()
+      .getByRole('button')
+      .first()
+      .click();
+    await account.getByLabel('Project view').selectOption({ label: name });
+    const rows = account.locator('.account-chat-history-item');
+    await expect(rows).toHaveCount(50);
+    const composer = account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .filter({ visible: true });
+    await expect(composer).toBeEnabled();
+    await composer.fill('Draft survives history paging');
+    let transcriptGets = 0;
+    page.on('request', (request) => {
+      if (
+        request.method() === 'GET' &&
+        /\/chat\/conversations\/[\da-f-]+$/.test(request.url())
+      )
+        transcriptGets++;
+    });
+    await account.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(rows).toHaveCount(5);
+    await expect(composer).toHaveValue('Draft survives history paging');
+    expect(transcriptGets).toBe(0);
+    const target = rows.first().getByRole('button').first();
+    const title = (await target.innerText()).trim();
+    await target.click();
+    await expect(composer).toHaveValue('');
+    await composer.fill('Saved after explicit session closure');
+    expect(transcriptGets).toBeGreaterThan(0);
+    await account
+      .getByRole('button', { name: 'Open chats', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', {
+      name: 'Open chats',
+      exact: true,
+    });
+    const close = dialog.getByRole('button', {
+      name: `Close session: ${title}`,
+      exact: true,
+    });
+    await expect(close).toBeEnabled();
+    await close.click();
+    await expect(close).toHaveCount(0);
+    await dialog
+      .getByRole('button', { name: 'Close Open chats', exact: true })
+      .click();
+    await expect(composer).toHaveValue('Draft survives history paging');
+    await target.click();
+    await expect(composer).toHaveValue('Saved after explicit session closure');
+    await account
+      .getByRole('button', { name: 'Previous', exact: true })
+      .click();
+    await expect(rows).toHaveCount(50);
+    await expect(composer).toHaveValue('Saved after explicit session closure');
+    for (let i = 0; i < 21; i++) {
+      await rows.nth(i).getByRole('button').first().click();
+      await expect(
+        account.getByRole('button', { name: 'New chat', exact: true }),
+      ).toBeEnabled();
+    }
+    await expect(account.locator('.chat-thread')).toHaveCount(20);
+    await expect(account.getByRole('alert')).toContainText('20 chats are open');
+    const beforeBlockedOpen = transcriptGets;
+    await rows.nth(22).getByRole('button').first().click();
+    expect(transcriptGets).toBe(beforeBlockedOpen);
+  } finally {
+    for (const id of imported.conversationIds)
+      expect(
+        (
+          await page.request.delete(`${base}/chat/conversations/${id}`, {
+            headers,
+          })
+        ).ok(),
+      ).toBe(true);
+    for (const id of imported.projectIds)
+      expect(
+        (
+          await page.request.delete(`${base}/chat/projects/${id}`, { headers })
+        ).ok(),
+      ).toBe(true);
+  }
+});
+
 test('persists appearance and keyboard/pointer sidebar sizing without losing the composer draft', async ({
   page,
 }) => {
@@ -105,10 +284,13 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
     account.getByRole('button', { name: 'Appearance', exact: true }),
   ).toBeFocused();
   const resize = page.getByRole('separator', { name: 'Resize chat sidebar' });
-  // WebKit's default macOS tab mode skips the intervening palette button.
-  await page.keyboard.press('Shift+Tab');
-  if (!(await resize.evaluate((element) => document.activeElement === element)))
+  // Reach the separator through real keyboard navigation. WebKit's default
+  // macOS tab mode may skip the palette button; Open chats is another stop.
+  for (let steps = 0; steps < 3; steps++) {
     await page.keyboard.press('Shift+Tab');
+    if (await resize.evaluate((element) => document.activeElement === element))
+      break;
+  }
   await expect(resize).toBeFocused();
   await resize.press('End');
   await expect(resize).toHaveAttribute('aria-valuenow', '380');
@@ -1286,7 +1468,7 @@ test('downloads a private text backup and safely retries an additive import with
     account.getByRole('button', { name: marker, exact: true }),
   ).toHaveCount(1);
   let failHistory = true;
-  await page.route('**/api/v1/chat/conversations', async (route) => {
+  await page.route('**/api/v1/chat/history?*', async (route) => {
     if (route.request().method() === 'GET' && failHistory) {
       failHistory = false;
       await route.abort('failed');

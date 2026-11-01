@@ -334,3 +334,211 @@ describe('history organization, search, and export', () => {
     }
   });
 });
+
+it('backfills summary metadata without requiring valid snapshots for every row', () => {
+  const sqlite = new Database(':memory:');
+  try {
+    sqlite.pragma('foreign_keys = ON');
+    sqlite.exec(
+      'CREATE TABLE conversations (id TEXT PRIMARY KEY, owner_id TEXT, state TEXT, updated_at INTEGER)',
+    );
+    const insert = sqlite.prepare(
+      'INSERT INTO conversations VALUES (?, ?, ?, ?)',
+    );
+    insert.run(
+      'valid',
+      'owner',
+      JSON.stringify({
+        revision: 3,
+        pinned: true,
+        messages: [
+          { role: 'assistant', text: 'Not the title' },
+          { role: 'user', text: 'User title' },
+        ],
+        run: null,
+      }),
+      42,
+    );
+    insert.run('damaged', 'owner', 'invalid json', 43);
+    sqlite.exec(
+      readFileSync(
+        new URL(
+          '../../../drizzle/0014_overjoyed_mephisto.sql',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    );
+    expect(
+      sqlite
+        .prepare(
+          'SELECT id, first_user_text, revision, pinned, updated_at FROM conversation_summaries',
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: 'valid',
+        first_user_text: 'User title',
+        revision: 3,
+        pinned: 1,
+        updated_at: 42,
+      },
+    ]);
+    sqlite.prepare('DELETE FROM conversations WHERE id = ?').run('valid');
+    expect(
+      sqlite.prepare('SELECT id FROM conversation_summaries').all(),
+    ).toEqual([]);
+  } finally {
+    sqlite.close();
+  }
+});
+
+it('selects the latest summary independently of pins and within history filters', () => {
+  const { database, owner, other } = fixture();
+  let now = 1;
+  const persistence = new SqliteConversationPersistence(
+    database.db,
+    () => now++,
+  );
+  const projectId = randomUUID();
+  const create = (
+    ownerId: string,
+    pinned = false,
+    archived = false,
+    project: string | null = null,
+  ) => {
+    const id = randomUUID();
+    persistence.create(ownerId, {
+      id,
+      revision: 0,
+      pinned,
+      archived,
+      projectId: project,
+      messages: [],
+      run: null,
+    });
+    return id;
+  };
+  const pinned = create(owner, true);
+  const recent = create(owner);
+  const project = create(owner, false, false, projectId);
+  const archived = create(owner, false, true);
+  create(other);
+  const page = persistence.historyPage(owner, {
+    archived: 'false',
+    projectId: 'unassigned',
+  });
+  expect(page.items[0]?.id).toBe(pinned);
+  expect(page.latestId).toBe(recent);
+  expect(persistence.historyPage(owner, { archived: 'false' }).latestId).toBe(
+    project,
+  );
+  expect(
+    persistence.historyPage(owner, { archived: 'false', projectId }).latestId,
+  ).toBe(project);
+  expect(persistence.historyPage(owner, { archived: 'true' }).latestId).toBe(
+    archived,
+  );
+  expect(
+    persistence.historyPage(owner, { archived: 'true', projectId }).latestId,
+  ).toBeNull();
+});
+
+it('pages projection with tie-safe ordering, filters, isolation and strict cursors', async () => {
+  const { database, owner, other, persistence, app } = fixture();
+  const projectId = randomUUID();
+  const fixed = new SqliteConversationPersistence(database.db, () => 123);
+  for (let i = 0; i < 115; i++)
+    fixed.create(owner, {
+      id: randomUUID(),
+      revision: 0,
+      pinned: i % 3 === 0,
+      archived: i >= 110,
+      projectId: i % 2 ? projectId : null,
+      messages: [{ id: randomUUID(), role: 'user', text: 'hello\n  world' }],
+      run: null,
+    });
+  fixed.create(other, {
+    id: randomUUID(),
+    revision: 0,
+    messages: [],
+    run: null,
+  });
+  const seen = [];
+  let cursor: string | undefined;
+  do {
+    const page = fixed.historyPage(owner, { archived: 'false', cursor });
+    expect(page.items.length).toBeLessThanOrEqual(50);
+    expect(JSON.stringify(page)).not.toContain('messages');
+    expect(page.items.every((item) => item.title === 'hello world')).toBe(true);
+    seen.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  expect(seen).toHaveLength(110);
+  expect(new Set(seen.map((item) => item.id)).size).toBe(110);
+  expect(seen).toEqual(
+    [...seen].sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.id.localeCompare(a.id),
+    ),
+  );
+  expect(fixed.historyPage(owner, { archived: 'true' }).items).toHaveLength(5);
+  expect(
+    fixed
+      .historyPage(owner, { archived: 'false', projectId })
+      .items.every((item) => item.projectId === projectId),
+  ).toBe(true);
+  expect(
+    fixed
+      .historyPage(owner, { archived: 'false', projectId: 'unassigned' })
+      .items.every((item) => item.projectId === null),
+  ).toBe(true);
+  expect(() =>
+    persistence.historyPage(owner, { archived: 'false', cursor: 'e30' }),
+  ).toThrow('cursor');
+  for (const query of [
+    'archived=bad',
+    'projectId=bad',
+    'cursor=e30',
+    'archived=true&archived=false',
+  ]) {
+    const response = await app.request(`/api/v1/chat/history?${query}`, {
+      headers: { Authorization: `Bearer ${owner}` },
+    });
+    expect(response.status).toBe(400);
+  }
+  const response = await app.request('/api/v1/chat/conversations', {
+    headers: { Authorization: `Bearer ${owner}` },
+  });
+  expect(response.status).toBe(400);
+});
+
+it('maintains summaries on writes and delete, bounds idle cache and enforces durable cap', () => {
+  const { owner, persistence, service } = fixture();
+  const first = service.create(owner);
+  for (let i = 1; i < 40; i++) service.create(owner);
+  expect(
+    (service as unknown as { entries: Map<string, unknown> }).entries.size,
+  ).toBeLessThanOrEqual(32);
+  expect(service.snapshot(first.id, owner)).toEqual(first);
+  persistence.save(owner, {
+    ...first,
+    revision: 4,
+    title: 'Changed',
+    archived: true,
+  });
+  expect(
+    persistence.historyPage(owner, { archived: 'true' }).items[0],
+  ).toMatchObject({ id: first.id, title: 'Changed', revision: 4 });
+  persistence.delete(owner, first.id);
+  expect(persistence.historyPage(owner, { archived: 'true' }).items).toEqual(
+    [],
+  );
+  for (let i = 39; i < 1000; i++)
+    persistence.create(owner, {
+      id: randomUUID(),
+      revision: 0,
+      messages: [],
+      run: null,
+    });
+  expect(() => service.create(owner)).toThrow('1000-conversation');
+});

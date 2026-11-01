@@ -21,10 +21,11 @@ import type { Preferences } from '../../../shared/context';
 import type { Project } from '../../../shared/projects';
 import { HistoryActions, HistorySearch } from './history-controls';
 import {
-  conversationTitle as title,
   type HistorySearchResult,
+  type HistorySummary,
 } from '../../../shared/history';
 import { ChatSession } from './spike-chat';
+import { summarize, overlayHistory } from './history-page';
 import { CommandPalette } from './command-palette';
 import { createDraftPersistence } from '../../platform/drafts';
 import { AppearanceSettings } from '../appearance/appearance-settings';
@@ -34,6 +35,7 @@ import {
   saveSidebarWidth,
   SIDEBAR_DEFAULT,
 } from './sidebar-width';
+import { restoreDialogFocus } from '../../platform/dialog';
 import './chat.css';
 import './workspace-dialogs.css';
 import './workspace-layout.css';
@@ -87,11 +89,37 @@ export function AccountChat({
       }),
     [serverUrl, csrfToken, sessionToken],
   );
+  const openIds = useRef(new Set<string>());
+  const creating = useRef(false);
+  const openChatsDialog = useRef<HTMLDialogElement>(null);
+  const openChatsTrigger = useRef<HTMLButtonElement>(null);
+  const [protection, setProtection] = useState<Record<string, boolean>>({});
+  const onSessionProtectionChange = useCallback(
+    (id: string, value: boolean) => {
+      if (!openIds.current.has(id)) return;
+      setProtection((previous) =>
+        previous[id] === value ? previous : { ...previous, [id]: value },
+      );
+    },
+    [],
+  );
+  const capacityError =
+    '20 chats are open. Close a chat in Open chats before opening another.';
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [summaries, setSummaries] = useState<HistorySummary[]>([]);
+  const [cursors, setCursors] = useState<string[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const activeRef = useRef<string | null>(null);
+  const openRequest = useRef<AbortController | null>(null);
+  const openGeneration = useRef(0);
   const [activeId, setActiveId] = useState<string | null>(null);
+  useEffect(() => {
+    activeRef.current = activeId;
+  }, [activeId]);
   const [visitedIds, setVisitedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -167,20 +195,82 @@ export function AccountChat({
     return () => controller.abort();
   }, [client, providersRevision]);
 
+  const updateConversation = useCallback((conversation: Conversation) => {
+    if (!openIds.current.has(conversation.id)) return;
+    setConversations((items) =>
+      items.some((item) => item.id === conversation.id)
+        ? items.map((item) =>
+            item.id === conversation.id &&
+            conversation.revision >= item.revision
+              ? conversation
+              : item,
+          )
+        : [conversation, ...items],
+    );
+  }, []);
+  const refreshHistory = useCallback(() => {
+    setCursors([]);
+    setHistoryAttempt((value) => value + 1);
+  }, []);
+  useEffect(() => () => openRequest.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
+    const generation = openGeneration.current;
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      setLoading(true);
+      setHistoryFailed(false);
+    });
     void client
-      .list(controller.signal)
-      .then((items) => {
+      .history(controller.signal, {
+        archived: showArchived,
+        ...(projectFilter !== 'all' ? { projectId: projectFilter } : {}),
+        ...(cursors.length ? { cursor: cursors[cursors.length - 1]! } : {}),
+      })
+      .then(async (page) => {
         if (controller.signal.aborted) return;
-        setConversations(items);
-        setActiveId(items[0]?.id ?? null);
-        setVisitedIds(new Set(items[0] ? [items[0].id] : []));
-        setHistoryFailed(false);
+        setSummaries(page.items);
+        setNextCursor(page.nextCursor);
+        const latestId = page.latestId ?? page.items[0]?.id;
+        if (
+          !activeRef.current &&
+          openIds.current.size < 20 &&
+          !creating.current &&
+          latestId &&
+          generation === openGeneration.current
+        ) {
+          const snapshot = await client
+            .get(latestId, controller.signal)
+            .catch((cause: unknown) => {
+              if (
+                !controller.signal.aborted &&
+                generation === openGeneration.current
+              )
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : 'Could not open the first chat. Select another chat or retry.',
+                );
+              return null;
+            });
+          if (
+            !snapshot ||
+            controller.signal.aborted ||
+            generation !== openGeneration.current ||
+            activeRef.current
+          )
+            return;
+          if (openIds.current.size >= 20) return;
+          openIds.current.add(snapshot.id);
+          activeRef.current = snapshot.id;
+          updateConversation(snapshot);
+          setActiveId(snapshot.id);
+          setVisitedIds((ids) => new Set(ids).add(snapshot.id));
+        }
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
-          setError(
+          setHistoryError(
             cause instanceof Error ? cause.message : 'Could not load chats.',
           );
           setHistoryFailed(true);
@@ -190,9 +280,24 @@ export function AccountChat({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [client, historyAttempt]);
+  }, [
+    client,
+    historyAttempt,
+    showArchived,
+    projectFilter,
+    cursors,
+    updateConversation,
+  ]);
 
   async function createConversation() {
+    if (creating.current) return;
+    if (openIds.current.size >= 20) {
+      setError(capacityError);
+      return;
+    }
+    creating.current = true;
+    openRequest.current?.abort();
+    openGeneration.current += 1;
     const controller = new AbortController();
     setBusy(true);
     setError('');
@@ -203,16 +308,20 @@ export function AccountChat({
           ? undefined
           : projectFilter,
       );
-      setConversations((items) => [created, ...items]);
+      openIds.current.add(created.id);
+      activeRef.current = created.id;
+      updateConversation(created);
       setVisitedIds((ids) => new Set(ids).add(created.id));
       setActiveId(created.id);
       setShowArchived(false);
+      refreshHistory();
       setHistoryOpen(false);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Could not start a chat.',
       );
     } finally {
+      creating.current = false;
       setBusy(false);
     }
   }
@@ -223,6 +332,8 @@ export function AccountChat({
     setError('');
     try {
       await client.delete(id, controller.signal);
+      openRequest.current?.abort();
+      openGeneration.current += 1;
       try {
         createDraftPersistence({
           serverUrl,
@@ -235,16 +346,23 @@ export function AccountChat({
           'Chat deleted, but its local draft could not be removed. Clear site data in your browser to remove it.',
         );
       }
+      openIds.current.delete(id);
+      setProtection((previous) => {
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
       const nextId = conversations.find((item) => item.id !== id)?.id ?? null;
       setConversations((items) => items.filter((item) => item.id !== id));
       setVisitedIds((ids) => {
         const next = new Set(ids);
         next.delete(id);
-        if (nextId) next.add(nextId);
+
         return next;
       });
       setActiveId((current) => (current === id ? nextId : current));
       setConfirmDelete(null);
+      refreshHistory();
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Could not delete chat.',
@@ -254,57 +372,93 @@ export function AccountChat({
     }
   }
 
-  const updateConversation = useCallback((conversation: Conversation) => {
-    setConversations((items) =>
-      items.some((item) => item.id === conversation.id)
-        ? items.map((item) =>
-            item.id === conversation.id &&
-            conversation.revision >= item.revision
-              ? conversation
-              : item,
-          )
-        : [conversation, ...items],
-    );
-  }, []);
-  async function openSearchResult(result: HistorySearchResult) {
+  async function openSearchResult(
+    result: HistorySearchResult,
+    fromSearch = true,
+  ) {
+    if (creating.current) return;
+    if (
+      !openIds.current.has(result.conversationId) &&
+      openIds.current.size >= 20
+    ) {
+      setError(capacityError);
+      return;
+    }
+    openRequest.current?.abort();
+    const controller = new AbortController();
+    openRequest.current = controller;
+    const generation = ++openGeneration.current;
     setBusy(true);
     setError('');
     try {
-      const snapshot = await client.get(
-        result.conversationId,
-        new AbortController().signal,
-      );
+      const snapshot =
+        conversations.find((item) => item.id === result.conversationId) ??
+        (await client.get(result.conversationId, controller.signal));
+      if (controller.signal.aborted || generation !== openGeneration.current)
+        return;
+      openIds.current.add(snapshot.id);
+      activeRef.current = snapshot.id;
       updateConversation(snapshot);
       setVisitedIds((ids) => new Set(ids).add(snapshot.id));
       setActiveId(snapshot.id);
-      setShowArchived(Boolean(snapshot.archived));
-      setProjectFilter('all');
+      if (fromSearch) {
+        setShowArchived(Boolean(snapshot.archived));
+        setProjectFilter('all');
+        refreshHistory();
+      }
       setHistoryOpen(false);
+      setConfirmDelete(null);
       setFocusMessage(
         result.messageId
           ? { id: result.messageId, request: Date.now() }
           : undefined,
       );
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not open search result.',
-      );
+      if (!controller.signal.aborted)
+        setError(
+          cause instanceof Error ? cause.message : 'Could not open chat.',
+        );
     } finally {
-      setBusy(false);
+      if (generation === openGeneration.current) setBusy(false);
     }
   }
-  const visibleConversations = conversations
-    .filter(
-      (item) =>
-        Boolean(item.archived) === showArchived &&
-        (projectFilter === 'all' ||
-          (projectFilter === 'unassigned'
-            ? !item.projectId
-            : item.projectId === projectFilter)),
-    )
-    .toSorted((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  function sessionProtected(conversation: Conversation) {
+    return (
+      busy ||
+      protection[conversation.id] !== false ||
+      conversation.run?.status === 'running'
+    );
+  }
+  function closeSession(conversation: Conversation) {
+    if (sessionProtected(conversation)) return;
+    const id = conversation.id;
+    openIds.current.delete(id);
+    setConversations((items) => items.filter((item) => item.id !== id));
+    setVisitedIds((ids) => {
+      const next = new Set(ids);
+      next.delete(id);
+      return next;
+    });
+    setProtection((previous) => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+    if (activeRef.current === id) {
+      const nextId = conversations.find((item) => item.id !== id)?.id ?? null;
+      activeRef.current = nextId;
+      setActiveId(nextId);
+      setFocusMessage(undefined);
+    }
+  }
+  // Snapshots can be newer than a page fetched before a stream completed.
+  const visibleConversations = overlayHistory(summaries, conversations);
+  const paletteSummaries = [
+    ...visibleConversations,
+    ...conversations
+      .filter((item) => !summaries.some((summary) => summary.id === item.id))
+      .map((item) => summarize(item)),
+  ];
   const activeConversation = conversations.find((item) => item.id === activeId);
   return (
     <section
@@ -365,30 +519,14 @@ export function AccountChat({
                 items?.filter((item) => item.id !== id),
               );
               setProjectFilter((value) => (value === id ? 'all' : value));
+              refreshHistory();
               setProjectsRevision((value) => value + 1);
             }}
           />
           <BackupSettings
             client={client}
             onImported={async () => {
-              const items = await client.list(new AbortController().signal);
-              setHistoryFailed(false);
-              setError('');
-              // Keep mounted sessions and newer streaming snapshots so import never discards drafts.
-              setConversations((current) =>
-                items.map((item) => {
-                  const previous = current.find(
-                    (candidate) => candidate.id === item.id,
-                  );
-                  return previous && previous.revision > item.revision
-                    ? previous
-                    : item;
-                }),
-              );
-              if (!activeId && items[0]) {
-                setActiveId(items[0].id);
-                setVisitedIds((ids) => new Set(ids).add(items[0]!.id));
-              }
+              refreshHistory();
               setProjectsRevision((value) => value + 1);
               setProjectFilter('all');
             }}
@@ -398,7 +536,10 @@ export function AccountChat({
           Project view
           <select
             value={projectFilter}
-            onChange={(event) => setProjectFilter(event.target.value)}
+            onChange={(event) => {
+              setCursors([]);
+              setProjectFilter(event.target.value);
+            }}
           >
             <option value="all">All projects</option>
             <option value="unassigned">No project</option>
@@ -420,7 +561,10 @@ export function AccountChat({
         <button
           type="button"
           className="text-button"
-          onClick={() => setShowArchived((value) => !value)}
+          onClick={() => {
+            setCursors([]);
+            setShowArchived((value) => !value);
+          }}
         >
           {showArchived ? 'Show active chats' : 'Show archived chats'}
         </button>
@@ -428,7 +572,7 @@ export function AccountChat({
           <p className="field-help">Loading conversation history…</p>
         ) : historyFailed ? (
           <div role="alert" className="error-message">
-            <p>{error}</p>
+            <p>{historyError}</p>
             <button
               type="button"
               className="text-button"
@@ -455,15 +599,21 @@ export function AccountChat({
                   aria-current={
                     activeId === conversation.id ? 'page' : undefined
                   }
-                  onClick={() => {
-                    setConfirmDelete(null);
-                    setVisitedIds((ids) => new Set(ids).add(conversation.id));
-                    setActiveId(conversation.id);
-                    setHistoryOpen(false);
-                  }}
+                  onClick={() =>
+                    void openSearchResult(
+                      {
+                        conversationId: conversation.id,
+                        messageId: null,
+                        title: conversation.title,
+                        excerpt: '',
+                        archived: conversation.archived,
+                      },
+                      false,
+                    )
+                  }
                 >
                   {conversation.pinned && <span aria-hidden="true">★ </span>}
-                  {title(conversation)}
+                  {conversation.title}
                 </button>
                 {confirmDelete === conversation.id ? (
                   <div className="chat-actions">
@@ -471,7 +621,7 @@ export function AccountChat({
                     <button
                       type="button"
                       className="text-button"
-                      disabled={busy || conversation.run?.status === 'running'}
+                      disabled={busy || conversation.runStatus === 'running'}
                       onClick={() => void deleteConversation(conversation.id)}
                     >
                       Confirm delete
@@ -488,8 +638,8 @@ export function AccountChat({
                   <button
                     type="button"
                     className="text-button history-delete"
-                    aria-label={`Delete ${title(conversation)}`}
-                    disabled={busy || conversation.run?.status === 'running'}
+                    aria-label={`Delete ${conversation.title}`}
+                    disabled={busy || conversation.runStatus === 'running'}
                     onClick={() => setConfirmDelete(conversation.id)}
                   >
                     Delete
@@ -501,6 +651,31 @@ export function AccountChat({
         ) : (
           <p className="field-help">No conversations yet.</p>
         )}
+        <div
+          className="history-pagination"
+          role="group"
+          aria-label="History pages"
+        >
+          <button
+            type="button"
+            disabled={loading || !cursors.length}
+            onClick={() => setCursors((values) => values.slice(0, -1))}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={loading || historyFailed || !nextCursor}
+            onClick={() => {
+              if (nextCursor) setCursors((values) => [...values, nextCursor]);
+            }}
+          >
+            Next
+          </button>
+          <button type="button" onClick={refreshHistory}>
+            Refresh history
+          </button>
+        </div>
         <div className="sidebar-account">{accountControls}</div>
       </aside>
       <SidebarResize
@@ -534,11 +709,67 @@ export function AccountChat({
             </span>
             <CommandPalette
               client={client}
-              conversations={conversations}
+              conversations={paletteSummaries}
               disabled={busy || loading || historyFailed}
               onNew={() => void createConversation()}
               onOpen={(result) => void openSearchResult(result)}
             />
+            <button
+              ref={openChatsTrigger}
+              type="button"
+              className="text-button"
+              onClick={() => openChatsDialog.current?.showModal()}
+            >
+              Open chats
+            </button>
+            <dialog
+              ref={openChatsDialog}
+              className="provider-dialog"
+              aria-label="Open chats"
+              onClose={() =>
+                restoreDialogFocus(
+                  openChatsDialog.current,
+                  openChatsTrigger.current,
+                )
+              }
+            >
+              <header>
+                <h2>Open chats ({conversations.length}/20)</h2>
+                <button
+                  type="button"
+                  aria-label="Close Open chats"
+                  onClick={() => openChatsDialog.current?.close()}
+                >
+                  Close
+                </button>
+              </header>
+              <p>
+                Closing a session frees its view, not the stored chat.
+                Browser-saved composer and edit drafts return when you reopen
+                it. Scroll position and unsent model and connection choices
+                reset.
+              </p>
+              <p>
+                Busy, pending, running, disconnected, or unsaved-draft sessions
+                cannot be closed. No chats are closed automatically.
+              </p>
+              <ul>
+                {conversations.map((conversation) => (
+                  <li key={conversation.id}>
+                    <span>{summarize(conversation).title}</span>{' '}
+                    <button
+                      type="button"
+                      aria-label={`Close session: ${summarize(conversation).title}`}
+                      disabled={sessionProtected(conversation)}
+                      onClick={() => closeSession(conversation)}
+                    >
+                      Close session
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {!conversations.length && <p>No chats are open.</p>}
+            </dialog>
             <AppearanceSettings />
             <ProviderSettings
               client={client}
@@ -568,7 +799,10 @@ export function AccountChat({
                 key={`history-${activeConversation.id}`}
                 client={client}
                 conversation={activeConversation}
-                onChange={updateConversation}
+                onChange={(snapshot) => {
+                  updateConversation(snapshot);
+                  refreshHistory();
+                }}
                 projects={projectList}
               />
             )}
@@ -627,6 +861,7 @@ export function AccountChat({
                     accountId,
                     conversationId: conversation.id,
                   }}
+                  onSessionProtectionChange={onSessionProtectionChange}
                   onConversationChange={updateConversation}
                   focusMessage={
                     activeId === conversation.id ? focusMessage : undefined
@@ -655,7 +890,7 @@ export function AccountChat({
             </div>
           )}
         </div>
-        {error && !historyFailed && (
+        {error && (
           <p role="alert" className="error-message">
             {error}
           </p>

@@ -24,7 +24,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
   v2 archives now deduplicate repeated per-answer evidence (8 MB wire / 64 MB
   expanded limits), but durable event payloads and large unique/binary data remain
   bounded; see `backups.md`.
-- Larger/streamed backups and large-history limits/performance. Bounded paginated
+- Larger/streamed backups, long-transcript message paging and streaming deltas.
+  Indexed summary pagination and on-demand loading support 1,000 stored chats with
+  20 explicitly managed open views (`large-history.md`). Bounded paginated
   plain-text PDF conversation export is implemented; see `pdf-export.md`. Supported text, PDF, DOCX, XLSX, PNG/JPG/JPEG originals already round-trip
   through bounded v2 JSON backups; binary portability is not a missing feature.
 

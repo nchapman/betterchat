@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_ACCOUNT_CONVERSATIONS } from './history.js';
 import { messageEvidenceSchema } from './evidence.js';
 import {
   chatMessageSchema,
@@ -33,7 +34,9 @@ export const expandedBackupSchema = z
     version: z.literal(1),
     exportedAt: z.iso.datetime(),
     projects: projectSchema.strict().array().max(20),
-    conversations: portableConversationSchema.array().max(20),
+    conversations: portableConversationSchema
+      .array()
+      .max(MAX_ACCOUNT_CONVERSATIONS),
     documents: documentRecordSchema.array().max(20).optional(),
   })
   .strict()
@@ -151,9 +154,9 @@ const v2Schema = z
       })
       .strict()
       .array()
-      .max(20),
+      .max(MAX_ACCOUNT_CONVERSATIONS),
     documents: documentRecordSchema.array().max(20).optional(),
-    evidence: messageEvidenceSchema.array().max(820),
+    evidence: messageEvidenceSchema.array().max(MAX_ACCOUNT_CONVERSATIONS * 41),
   })
   .strict()
   .superRefine((backup, context) => {
@@ -268,7 +271,7 @@ export const importRequestSchema = z
 export const importResultSchema = z
   .object({
     projectIds: z.uuid().array().max(20),
-    conversationIds: z.uuid().array().max(20),
+    conversationIds: z.uuid().array().max(MAX_ACCOUNT_CONVERSATIONS),
     documentIds: z.uuid().array().max(20).optional(),
   })
   .strict();

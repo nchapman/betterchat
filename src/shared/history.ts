@@ -94,3 +94,35 @@ export function exportConversation(
       : '')
   );
 }
+
+export const MAX_ACCOUNT_CONVERSATIONS = 1000;
+export const historySummarySchema = z.object({
+  id: z.uuid(),
+  revision: z.number().int().nonnegative(),
+  title: z.string().max(120),
+  pinned: z.boolean(),
+  archived: z.boolean(),
+  projectId: z.uuid().nullable(),
+  runStatus: z.enum(['running', 'completed', 'failed', 'cancelled']).nullable(),
+  updatedAt: z.number().int().nonnegative(),
+});
+export type HistorySummary = z.infer<typeof historySummarySchema>;
+export const historyPageSchema = z.object({
+  latestId: z.uuid().nullable().optional(),
+  items: z.array(historySummarySchema).max(50),
+  nextCursor: z.string().nullable(),
+});
+export type HistoryPage = z.infer<typeof historyPageSchema>;
+export const historyQuerySchema = z
+  .object({
+    archived: z.enum(['true', 'false']).default('false'),
+    projectId: z.union([z.uuid(), z.literal('unassigned')]).optional(),
+    cursor: z
+      .string()
+      .min(1)
+      .max(1024)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional(),
+  })
+  .strict();
+export type HistoryQuery = z.infer<typeof historyQuerySchema>;

@@ -4,6 +4,7 @@ import { and, count, eq } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import {
   expandedBackupSchema,
+  MAX_EXPANDED_BACKUP_BYTES,
   compactValidatedBackup,
   expandValidatedBackup,
   importRequestSchema,
@@ -11,6 +12,7 @@ import {
   type Backup,
   type ImportResult,
 } from '../../shared/backup.js';
+import { MAX_ACCOUNT_CONVERSATIONS } from '../../shared/history.js';
 import type { Conversation } from '../../shared/chat.js';
 import type { openDatabase } from '../db/database.js';
 import {
@@ -36,6 +38,21 @@ export class PortabilityService {
 
   export(ownerId: string): Backup {
     return this.db.transaction(() => {
+      // Fail before materializing a large account into JS. Iterate lengths so an
+      // oversized account stops early without reading every remaining snapshot.
+      let storedBytes = 0;
+      for (const row of this.db.$client
+        .prepare(
+          'SELECT length(CAST(state AS BLOB)) AS bytes FROM conversations WHERE owner_id = ?',
+        )
+        .iterate(ownerId) as Iterable<{ bytes: number }>) {
+        storedBytes += row.bytes;
+        if (storedBytes > MAX_EXPANDED_BACKUP_BYTES)
+          throw new PortabilityError(
+            409,
+            'Stored conversation data exceeds the 64 MB backup limit. No partial backup was exported.',
+          );
+      }
       const projectRows = this.db
         .select()
         .from(projects)
@@ -189,11 +206,12 @@ export class PortabilityService {
         if (
           documentCount + (backup.documents?.length ?? 0) > 20 ||
           projectCount + backup.projects.length > 20 ||
-          conversationCount + backup.conversations.length > 20
+          conversationCount + backup.conversations.length >
+            MAX_ACCOUNT_CONVERSATIONS
         )
           throw new PortabilityError(
             409,
-            'Import would exceed the account limit of 20 documents, 20 projects or 20 chats. Nothing was imported.',
+            `Import would exceed the account limit of 20 documents, 20 projects or ${MAX_ACCOUNT_CONVERSATIONS} chats. Nothing was imported.`,
           );
         const projectIds = new Map(
           backup.projects.map((project) => [project.id, randomUUID()]),

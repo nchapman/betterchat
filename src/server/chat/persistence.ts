@@ -1,10 +1,17 @@
-import { and, count, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { ChatError } from '../spike/conversations.js';
+import { and, count, desc, eq, sql, isNull, or } from 'drizzle-orm';
 import { conversationSchema, type Conversation } from '../../shared/chat.js';
 import type { openDatabase } from '../db/database.js';
-import { chatCommands, conversations } from '../db/schema.js';
+import {
+  chatCommands,
+  conversations,
+  conversationSummaries,
+} from '../db/schema.js';
 import type { ConversationPersistence } from '../spike/conversations.js';
 import {
-  conversationTitle,
+  type HistoryPage,
+  type HistoryQuery,
   type HistorySearchResult,
 } from '../../shared/history.js';
 
@@ -41,6 +48,97 @@ export class SqliteConversationPersistence implements ConversationPersistence {
       });
   }
 
+  historyPage(ownerId: string, input: HistoryQuery): HistoryPage {
+    const t = conversationSummaries;
+    const conditions = [
+      eq(t.ownerId, ownerId),
+      eq(t.archived, input.archived === 'true'),
+    ];
+    if (input.projectId)
+      conditions.push(
+        input.projectId === 'unassigned'
+          ? isNull(t.projectId)
+          : eq(t.projectId, input.projectId),
+      );
+    const latest = !input.cursor
+      ? this.db
+          .select({ id: t.id })
+          .from(t)
+          .where(and(...conditions))
+          .orderBy(desc(t.updatedAt), desc(t.id))
+          .limit(1)
+          .get()
+      : undefined;
+    if (input.cursor) {
+      try {
+        if (
+          input.cursor.length > 1024 ||
+          !/^[A-Za-z0-9_-]+$/.test(input.cursor)
+        )
+          throw new Error();
+        const decoded = Buffer.from(input.cursor, 'base64url');
+        if (decoded.toString('base64url') !== input.cursor) throw new Error();
+        const cursor = z
+          .object({
+            id: z.uuid(),
+            pinned: z.boolean(),
+            updatedAt: z.number().int().nonnegative(),
+            archived: z.enum(['true', 'false']),
+            projectId: z.union([z.uuid(), z.literal('unassigned')]).nullable(),
+          })
+          .strict()
+          .parse(JSON.parse(decoded.toString('utf8')));
+        if (
+          cursor.archived !== input.archived ||
+          cursor.projectId !== (input.projectId ?? null)
+        )
+          throw new Error();
+        conditions.push(
+          sql`(${t.pinned}, ${t.updatedAt}, ${t.id}) < (${Number(cursor.pinned)}, ${cursor.updatedAt}, ${cursor.id})`,
+        );
+      } catch {
+        throw new ChatError(400, 'Invalid history cursor.');
+      }
+    }
+    const rows = this.db
+      .select()
+      .from(t)
+      .where(and(...conditions))
+      .orderBy(desc(t.pinned), desc(t.updatedAt), desc(t.id))
+      .limit(51)
+      .all();
+    const items = rows.slice(0, 50).map((row) => ({
+      id: row.id,
+      revision: row.revision,
+      pinned: row.pinned,
+      archived: row.archived,
+      projectId: row.projectId,
+      runStatus: row.runStatus,
+      updatedAt: row.updatedAt,
+      title:
+        row.title ??
+        row.firstUserText?.replace(/\s+/g, ' ').slice(0, 120) ??
+        'New conversation',
+    }));
+    const last = items.at(-1);
+    return {
+      items,
+      ...(!input.cursor ? { latestId: latest?.id ?? null } : {}),
+      nextCursor:
+        rows.length > 50 && last
+          ? Buffer.from(
+              JSON.stringify({
+                id: last.id,
+                pinned: last.pinned,
+                updatedAt: last.updatedAt,
+                archived: input.archived,
+                projectId: input.projectId ?? null,
+              }),
+            ).toString('base64url')
+          : null,
+    };
+  }
+
   search(ownerId: string, text: string): HistorySearchResult[] {
     // Each term is quoted: user input is data, never an FTS expression.
     const terms = text.trim().split(/\s+/).filter(Boolean).slice(0, 10);
@@ -52,8 +150,8 @@ export class SqliteConversationPersistence implements ConversationPersistence {
       .prepare(
         `
       SELECT h.conversation_id AS conversationId, h.message_id AS messageId,
-        snippet(history_fts, -1, '', '', '…', 24) AS excerpt, c.state
-      FROM history_fts h JOIN conversations c ON c.id = h.conversation_id
+        snippet(history_fts, -1, '', '', '…', 24) AS excerpt, c.title, c.first_user_text AS firstUserText, c.archived
+      FROM history_fts h JOIN conversation_summaries c ON c.id = h.conversation_id
       WHERE history_fts MATCH ? AND h.owner_id = ? AND c.owner_id = ?
       ORDER BY rank LIMIT 50
     `,
@@ -62,18 +160,21 @@ export class SqliteConversationPersistence implements ConversationPersistence {
       conversationId: string;
       messageId: string;
       excerpt: string;
-      state: string;
+      title: string | null;
+      firstUserText: string | null;
+      archived: number;
     }[];
     return rows.flatMap((row) => {
-      const parsed = conversationSchema.safeParse(JSON.parse(row.state));
-      if (!parsed.success) return [];
       return [
         {
           conversationId: row.conversationId,
           messageId: row.messageId || null,
-          title: conversationTitle(parsed.data),
+          title:
+            row.title ??
+            row.firstUserText?.replace(/\s+/g, ' ').slice(0, 120) ??
+            'New conversation',
           excerpt: row.excerpt,
-          archived: Boolean(parsed.data.archived),
+          archived: Boolean(row.archived),
         },
       ];
     });
@@ -202,8 +303,29 @@ export class SqliteConversationPersistence implements ConversationPersistence {
   }
 
   recoverInterrupted() {
-    const rows = this.db.select().from(conversations).all();
-    for (const row of rows) {
+    // Select IDs first: recover unfinished runs and quarantine missing summaries
+    // without materializing every transcript (including potentially damaged ones).
+    const ids = this.db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .leftJoin(
+        conversationSummaries,
+        eq(conversationSummaries.id, conversations.id),
+      )
+      .where(
+        or(
+          eq(conversationSummaries.runStatus, 'running'),
+          isNull(conversationSummaries.id),
+        ),
+      )
+      .all();
+    for (const { id } of ids) {
+      const row = this.db
+        .select({ id: conversations.id, state: conversations.state })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+        .get();
+      if (!row) continue;
       let state: Conversation;
       try {
         const parsed = conversationSchema.safeParse(JSON.parse(row.state));

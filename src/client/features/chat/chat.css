@@ -494,3 +494,10 @@ textarea:focus-visible {
     display: none;
   }
 }
+
+.history-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-block: 0.75rem;
+}

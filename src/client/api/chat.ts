@@ -8,6 +8,7 @@ import { normalizeServerUrl } from './client';
 import { modelCatalogSchema } from '../../shared/models';
 import {
   historySearchResultSchema,
+  historyPageSchema,
   type HistoryUpdate,
 } from '../../shared/history';
 import {
@@ -485,6 +486,19 @@ function createClient(
           format === 'pdf' ? 20_000 : 10_000,
         )
       ).blob();
+    },
+    async history(
+      signal: AbortSignal,
+      options: { archived?: boolean; projectId?: string; cursor?: string } = {},
+    ) {
+      const query = new URLSearchParams({
+        archived: String(options.archived ?? false),
+      });
+      if (options.projectId !== undefined)
+        query.set('projectId', options.projectId);
+      if (options.cursor !== undefined) query.set('cursor', options.cursor);
+      const response = await request(`?${query}`, {}, signal, false, 'history');
+      return historyPageSchema.parse(await response.json());
     },
     async list(signal: AbortSignal) {
       const response = await request('', {}, signal);

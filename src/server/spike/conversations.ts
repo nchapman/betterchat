@@ -1,3 +1,8 @@
+import {
+  MAX_ACCOUNT_CONVERSATIONS,
+  type HistoryPage,
+  type HistoryQuery,
+} from '../../shared/history.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
   ChatCommand,
@@ -33,6 +38,7 @@ class ConversationPersistenceError extends Error {
 }
 
 export interface ConversationPersistence {
+  historyPage?(ownerId: string, input: HistoryQuery): HistoryPage;
   count(ownerId: string): number;
   list(ownerId: string): Conversation[];
   search?(ownerId: string, text: string): HistorySearchResult[];
@@ -92,10 +98,13 @@ export class ConversationService {
         429,
         'The in-memory conversation limit has been reached.',
       );
-    if (ownerId && (this.persistence?.count(ownerId) ?? 0) >= 20)
+    if (
+      ownerId &&
+      (this.persistence?.count(ownerId) ?? 0) >= MAX_ACCOUNT_CONVERSATIONS
+    )
       throw new ChatError(
         409,
-        'This account has reached its 20-conversation limit.',
+        'This account has reached its 1000-conversation limit.',
       );
     const state: Conversation = {
       id: randomUUID(),
@@ -113,6 +122,7 @@ export class ConversationService {
     };
     if (ownerId) this.persistence?.create(ownerId, state);
     this.entries.set(state.id, entry);
+    this.prune(entry);
     return structuredClone(state);
   }
 
@@ -140,6 +150,9 @@ export class ConversationService {
           : 'Conversation not found. Spike conversations are lost when the server restarts.',
       );
     entry.lastAccess = Date.now();
+    this.entries.delete(id);
+    this.entries.set(id, entry);
+    this.prune(entry);
     return entry;
   }
 
@@ -147,7 +160,37 @@ export class ConversationService {
     return structuredClone(this.entry(id, ownerId).state);
   }
 
+  private prune(current: Entry) {
+    const persistent = [...this.entries.values()].filter((e) => e.ownerId);
+    let size = persistent.length;
+    for (const entry of persistent) {
+      if (size <= 32) break;
+      if (
+        entry !== current &&
+        entry.state.run?.status !== 'running' &&
+        !entry.listeners.size
+      ) {
+        this.entries.delete(entry.state.id);
+        size--;
+      }
+    }
+  }
+
+  historyPage(ownerId: string, input: HistoryQuery): HistoryPage {
+    return (
+      this.persistence?.historyPage?.(ownerId, input) ?? {
+        items: [],
+        nextCursor: null,
+      }
+    );
+  }
+
   list(ownerId: string) {
+    if ((this.persistence?.count(ownerId) ?? 0) > 50)
+      throw new ChatError(
+        400,
+        'Use paginated history for accounts with more than 50 conversations.',
+      );
     return (this.persistence?.list(ownerId) ?? []).map((state) =>
       structuredClone(state),
     );

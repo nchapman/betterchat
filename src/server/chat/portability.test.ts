@@ -19,6 +19,7 @@ import { ConversationService } from '../spike/conversations.js';
 import { SqliteConversationPersistence } from './persistence.js';
 import { createApp } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../routes/auth.js';
+import { MAX_ACCOUNT_CONVERSATIONS } from '../../shared/history.js';
 import { MAX_BACKUP_BYTES, type Backup } from '../../shared/backup.js';
 
 const cleanup: (() => void)[] = [];
@@ -144,6 +145,45 @@ it('rejects an expanded-valid account whose unique transcript bytes exceed the w
     source.conversations[0],
   );
 }, 15000);
+
+it('round-trips more than 20 chats without truncation or duplicate retry imports', () => {
+  const f = fixture();
+  const source = sample();
+  source.conversations = Array.from({ length: 21 }, () => ({
+    ...source.conversations[0]!,
+    id: randomUUID(),
+  }));
+  f.seed(f.owner, source);
+  const backup = f.portability.export(f.owner);
+  expect(backup.conversations).toHaveLength(21);
+  const request = { requestId: randomUUID(), backup };
+  const imported = f.portability.import(f.other, request);
+  expect(imported.conversationIds).toHaveLength(21);
+  expect(f.portability.import(f.other, request)).toEqual(imported);
+  expect(f.persistence.count(f.other)).toBe(21);
+  expect(
+    f.persistence.load(f.other, imported.conversationIds[20]!)?.messages,
+  ).toMatchObject(
+    source.conversations[20]!.messages.map(({ role, text }) => ({
+      role,
+      text,
+    })),
+  );
+});
+
+it('rejects oversized stored snapshots before parsing their removable fields', () => {
+  const f = fixture();
+  const state = f.chat.create(f.owner);
+  f.database.db.$client
+    .prepare(
+      `UPDATE conversations SET state = json_object(
+    'id', id, 'revision', 0, 'run', NULL, 'messages', json('[]'),
+    'unused', printf('%*s', ?, '')) WHERE id = ?`,
+    )
+    .run(64_000_001, state.id);
+  expect(() => f.portability.export(f.owner)).toThrow('64 MB');
+  expect(f.persistence.count(f.owner)).toBe(1);
+}, 15_000);
 
 function sample(): Backup {
   const projectId = randomUUID();
@@ -435,14 +475,20 @@ it('accepts backups above the ordinary JSON body limit without relaxing other ro
 
 it('checks destination capacity before importing any projects or chats', () => {
   const f = fixture();
-  for (let i = 0; i < 20; i++) f.chat.create(f.owner);
+  for (let i = 0; i < MAX_ACCOUNT_CONVERSATIONS; i++)
+    f.persistence.create(f.owner, {
+      id: randomUUID(),
+      revision: 0,
+      run: null,
+      messages: [],
+    });
   expect(() =>
     f.portability.import(f.owner, {
       requestId: randomUUID(),
       backup: sample(),
     }),
   ).toThrow('account limit');
-  expect(f.persistence.count(f.owner)).toBe(20);
+  expect(f.persistence.count(f.owner)).toBe(MAX_ACCOUNT_CONVERSATIONS);
   expect(f.database.db.select().from(projects).all()).toEqual([]);
   expect(f.database.db.select().from(backupImports).all()).toEqual([]);
 });

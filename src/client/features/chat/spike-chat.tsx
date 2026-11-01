@@ -257,6 +257,7 @@ export function ChatSession({
   client,
   initial,
   onConversationChange,
+  onSessionProtectionChange,
   providers,
   providersRevision = 0,
   focusMessage,
@@ -269,6 +270,7 @@ export function ChatSession({
   client: ReturnType<typeof createChatClient>;
   initial: Conversation;
   onConversationChange?: (conversation: Conversation) => void;
+  onSessionProtectionChange?: (id: string, protectedSession: boolean) => void;
   providers?: ProviderSummary[] | undefined;
   providersRevision?: number;
   focusMessage?: { id: string; request: number } | undefined;
@@ -364,6 +366,15 @@ export function ChatSession({
     onConversationChange?.(conversation);
   }, [conversation, onConversationChange]);
   const running = conversation.run?.status === 'running';
+  const protectedSession =
+    busy ||
+    disconnected ||
+    Boolean(pending) ||
+    Boolean(state.draftError) ||
+    running;
+  useEffect(() => {
+    onSessionProtectionChange?.(conversation.id, protectedSession);
+  }, [conversation.id, protectedSession, onSessionProtectionChange]);
   const blocked = busy || disconnected || Boolean(pending) || missingProvider;
   const { reducedMotion } = useAppearance();
   const runtime = useExternalStoreRuntime<ChatMessage>({

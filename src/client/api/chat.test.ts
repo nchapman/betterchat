@@ -96,3 +96,61 @@ describe('account chat client', () => {
     expect(calls[0]?.init?.headers).not.toHaveProperty('X-CSRF-Token');
   });
 });
+
+describe('paged account history', () => {
+  const summary = {
+    id: conversation.id,
+    revision: 0,
+    title: 'Computed title',
+    pinned: false,
+    archived: false,
+    projectId: null,
+    runStatus: null,
+    updatedAt: 123,
+  };
+  it('uses the normalized server path and encodes filters/cursors as query values', async () => {
+    const calls: string[] = [];
+    const client = createAccountChatClient(
+      'https://example.com/prefix/',
+      { csrfToken: 'csrf' },
+      async (input) => {
+        calls.push(String(input));
+        return response({ items: [summary], nextCursor: 'next_cursor' });
+      },
+    );
+    const signal = new AbortController().signal;
+    await expect(client.history(signal)).resolves.toEqual({
+      items: [summary],
+      nextCursor: 'next_cursor',
+    });
+    await client.history(signal, {
+      archived: true,
+      projectId: 'unassigned',
+      cursor: 'a/b?c=1&d',
+    });
+    expect(calls).toEqual([
+      'https://example.com/prefix/api/v1/chat/history?archived=false',
+      'https://example.com/prefix/api/v1/chat/history?archived=true&projectId=unassigned&cursor=a%2Fb%3Fc%3D1%26d',
+    ]);
+    await client.history(signal, { projectId: conversation.id });
+    expect(calls[2]).toContain(`projectId=${conversation.id}`);
+  });
+  it.each([
+    { items: [], nextCursor: 12 },
+    { items: Array.from({ length: 51 }, () => summary), nextCursor: null },
+    { items: [{ ...summary, title: undefined }], nextCursor: null },
+    { items: [{ ...summary, runStatus: 'unknown' }], nextCursor: null },
+    { items: [{ ...summary, projectId: 'invalid' }], nextCursor: null },
+    { items: [conversation], nextCursor: null },
+    { items: [] },
+  ])('rejects malformed history pages %#', async (page) => {
+    const client = createAccountChatClient(
+      'https://example.com',
+      { csrfToken: 'csrf' },
+      async () => response(page),
+    );
+    await expect(
+      client.history(new AbortController().signal),
+    ).rejects.toThrow();
+  });
+});

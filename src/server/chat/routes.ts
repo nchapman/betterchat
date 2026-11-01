@@ -14,6 +14,7 @@ import { providerInputSchema } from '../../shared/providers.js';
 import {
   exportConversation,
   historyUpdateSchema,
+  historyQuerySchema,
 } from '../../shared/history.js';
 
 import type { ProjectService } from '../services/projects.js';
@@ -596,6 +597,14 @@ export function chatRoutes(
       return context.json({ deleted: true });
     });
   }
+  app.get('/history', (context) => {
+    const queries = context.req.queries();
+    if (Object.values(queries).some((values) => values.length !== 1))
+      throw new ChatError(400, 'Invalid history filters.');
+    const input = historyQuerySchema.safeParse(context.req.query());
+    if (!input.success) throw new ChatError(400, 'Invalid history filters.');
+    return context.json(service.historyPage(context.get('userId'), input.data));
+  });
   app.get('/search', (context) => {
     const query = context.req.query('q')?.trim() ?? '';
     if (!query || query.length > 200)

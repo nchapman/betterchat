@@ -220,3 +220,40 @@ export const mcpExecutions = sqliteTable(
 export const documentGarbage = sqliteTable('document_garbage', {
   id: text('id').primaryKey(),
 });
+
+export const conversationSummaries = sqliteTable(
+  'conversation_summaries',
+  {
+    id: text('id')
+      .primaryKey()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    ownerId: text('owner_id').notNull(),
+    revision: integer('revision').notNull(),
+    title: text('title'),
+    firstUserText: text('first_user_text'),
+    pinned: integer('pinned', { mode: 'boolean' }).notNull(),
+    archived: integer('archived', { mode: 'boolean' }).notNull(),
+    projectId: text('project_id'),
+    runStatus: text('run_status', {
+      enum: ['running', 'completed', 'failed', 'cancelled'],
+    }),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('summaries_owner_history_idx').on(
+      t.ownerId,
+      t.archived,
+      t.pinned,
+      t.updatedAt,
+      t.id,
+    ),
+    index('summaries_owner_project_idx').on(
+      t.ownerId,
+      t.archived,
+      t.projectId,
+      t.pinned,
+      t.updatedAt,
+      t.id,
+    ),
+  ],
+);

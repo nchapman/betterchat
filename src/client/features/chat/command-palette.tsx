@@ -6,16 +6,15 @@ import {
   type KeyboardEvent,
 } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
-import type { Conversation } from '../../../shared/chat';
 import {
-  conversationTitle,
+  type HistorySummary,
   type HistorySearchResult,
 } from '../../../shared/history';
 import './command-palette.css';
 
 type Props = {
   client: ReturnType<typeof createAccountChatClient>;
-  conversations: Conversation[];
+  conversations: HistorySummary[];
   disabled: boolean;
   onNew: () => void;
   onOpen: (result: HistorySearchResult) => void;
@@ -164,7 +163,7 @@ export function CommandPalette({
   const filter = query.trim().toLowerCase();
   // The history client supplies conversations in recent order; preserve that order.
   const local = conversations
-    .filter((chat) => conversationTitle(chat).toLowerCase().includes(filter))
+    .filter((chat) => chat.title.toLowerCase().includes(filter))
     .slice(0, 20);
   function open(result: HistorySearchResult) {
     close();
@@ -262,11 +261,11 @@ export function CommandPalette({
           </section>
           <section aria-label="Local title matches">
             <h3>Local title matches</h3>
-            <p>Recent chats · up to 20 title matches</p>
+            <p>Loaded chats · up to 20 title matches</p>
             {local.length === 0 && <p>No matching chat titles.</p>}
             <ul>
               {local.map((chat) => {
-                const title = conversationTitle(chat);
+                const title = chat.title;
                 return (
                   <li key={chat.id}>
                     <button
