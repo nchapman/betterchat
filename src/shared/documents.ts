@@ -33,6 +33,11 @@ export const SUPPORTED_DOCUMENT_EXTENSIONS = [
   'docx',
   'xlsx',
 ];
+export function isRichDocument(name: string) {
+  return ['pdf', 'docx', 'xlsx'].includes(
+    name.split('.').at(-1)?.toLowerCase() ?? '',
+  );
+}
 export const documentNameSchema = z
   .string()
   .min(1)

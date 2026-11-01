@@ -3,8 +3,8 @@
 Supported formats are UTF-8 text, Markdown, CSV, JSON/common source code, text-bearing
 PDF, DOCX, and XLSX. CSV/code are reference text, never executed. This remains a
 bounded Stage 4 implementation, **not release completion**: OCR, image input,
-filesystem-backed originals/derived artifacts, indexed retrieval, larger archives,
-and a general linked citation panel remain outstanding.
+indexed retrieval, larger archives, and a general linked citation panel remain
+outstanding. Originals and derived text now use crash-recoverable filesystem storage.
 
 ## Use and consent
 
@@ -73,10 +73,13 @@ viewer. Extracted line numbers do not refer to the original visual layout.
 
 ## Persistence, recovery, and portability
 
-Original bytes remain immutable. This bounded slice keeps text and base64 binary
-originals plus extracted text in SQLite, with account/project ownership, status,
-byte count, creation time, and SHA-256. Moving bytes/artifacts into `uploads/` and
-`derived/` with transactional lifecycle recovery is still required by PLAN.md.
+Original bytes remain immutable under `uploads/documents/`; extracted text lives
+under `derived/documents/`. SQLite retains ownership, job state, checksums, and
+storage/extraction versions, not inline document payloads. Private UUID-keyed files
+are flushed before metadata commits; legacy payload migration is resumable,
+deletions use durable cleanup records, and startup reconciles recognized orphans.
+See [filesystem lifecycle and upgrade precautions](file-storage.md). A database-only
+backup is insufficient; preserve the complete stopped-instance data directory.
 
 Repeated uploads with the same account, name, project, and checksum return the
 existing file, including its failure status. Reload after an uncertain response;
@@ -127,8 +130,8 @@ the smaller per-file limit. Ordinary chat routes retain their smaller body limit
 
 ## Verification and review
 
-`pnpm check` passes formatting, lint, three TypeScript projects, and 214 tests
-across 31 files. The production browser suite runs 31 cases per engine in Chromium, Firefox, and
+`pnpm check` passes formatting, lint, three TypeScript projects, and 240 tests
+across 33 files. The production browser suite runs 31 cases per engine in Chromium, Firefox, and
 WebKit. The rich-document flow uploads all three real formats over remote bearer
 transport, waits for processing, approves excerpts, checks the model request,
 compares original download bytes, exports/imports binaries with remapped IDs,
@@ -171,6 +174,26 @@ the 1,426-byte XLSX averaged 66.38 ms (p95 80.44 ms). Parent event-loop maximum
 delay was 9.29 ms during the run. Other verification was running concurrently;
 this is a bounded local sample, not a production load/RSS guarantee. The mobile
 answer screenshot is `.playwright-mcp/rich-documents-mobile.png`.
+
+The filesystem slice additionally upgraded the existing manual account after a
+hash-verified stopped-instance safety backup. All four legacy originals retained
+their hashes, all inline payloads were cleared, and original/derived files were 0600. At 375px, fresh previews read migrated PDF/DOCX/XLSX evidence and exact browser
+downloads matched the pre-migration originals. A new Markdown audit file was
+uploaded to disk and explicitly attached; the same local model returned
+**SAPPHIRE-73**, `betterchat-filesystem-audit.md`, and total **288**. The dialog
+intentionally remains open after approving evidence; close it before composing.
+
+A local filesystem retrieval sample (Node v24.21.0, darwin/arm64) used five text
+files totaling 639,000 bytes, five warm-ups, and 50 measured reads: mean **8.37 ms**,
+p95 **9.30 ms**. This includes original/derived checksum validation and returns
+bounded excerpts; it is not a concurrent-load or startup-scale guarantee.
+
+Filesystem failure regressions distinguish damaged originals from capacity,
+permission/read-only, and transient I/O faults without leaking paths or content.
+Derived-write faults pause the queue and preserve the backlog; retry succeeds after
+repair. Startup retries deferred deletion/orphan cleanup and rebuilds damaged
+artifacts without substituting them for missing originals. A full-directory restore
+test covers real text/PDF files, exact bytes, evidence, private modes, and ownership.
 
 Fresh discovery confirmed the exact local GGUF ID. models.dev returned 235
 providers, without that exact ID; metadata remains optional, not guessed.

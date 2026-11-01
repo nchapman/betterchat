@@ -286,3 +286,41 @@ it('puts a retry behind already queued uploads without changing createdAt', asyn
     cleanup();
   }
 });
+
+it('pauses on derived storage failure and retries the original after repair', async () => {
+  const { fileStore, StorageUnavailableError } =
+    await import('../storage/file-store.js');
+  const { database, owner, cleanup } = queueFixture();
+  const extractor = vi.fn(async () => ({ content: 'recovered' }));
+  const service = new DocumentService(database.db, extractor);
+  const store = fileStore(database.db);
+  try {
+    const files = ['a.pdf', 'b.pdf'].map((name) =>
+      service.upload(owner, name, original, null),
+    );
+    const put = vi.spyOn(store, 'putDerived').mockImplementationOnce(() => {
+      throw new StorageUnavailableError('ENOSPC');
+    });
+    service.start();
+    await service.drain();
+    expect(files.map((file) => service.get(owner, file.id).status)).toEqual([
+      'interrupted',
+      'queued',
+    ]);
+    expect(extractor).toHaveBeenCalledTimes(1);
+    for (const file of files)
+      expect(service.original(owner, file.id)).toEqual(original);
+    put.mockRestore();
+    service.retry(owner, files[0]!.id);
+    await service.drain();
+    expect(files.map((file) => service.get(owner, file.id).status)).toEqual([
+      'ready',
+      'ready',
+    ]);
+    expect(extractor).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.restoreAllMocks();
+    service.close();
+    cleanup();
+  }
+});

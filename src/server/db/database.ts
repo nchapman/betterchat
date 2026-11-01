@@ -1,3 +1,5 @@
+import { FileStore, registerStore } from '../storage/file-store.js';
+import { initializeDocuments } from '../storage/lifecycle.js';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,6 +23,9 @@ export function openDatabase(dataDir: string) {
         new URL('../../../drizzle/', import.meta.url),
       ),
     });
+    const store = new FileStore(dataDir);
+    registerStore(db, store);
+    initializeDocuments(db, store);
     db.insert(instanceMetadata)
       .values({ key: 'server_id', value: randomUUID() })
       .onConflictDoNothing()

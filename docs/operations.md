@@ -8,6 +8,14 @@ This is an offline full-instance workflow, not account export/import or a live S
 
 The script copies the complete tree without opening SQLite, checkpointing, migrating, or interpreting application records. Missing `app.sqlite` is rejected; a missing key is not automatically rejected (older instances may not have one), so the operator must establish whether the source is complete. Keep deployment configuration, external environment secrets, application image/version and migration revision separately: they are not all in `DATA_DIR`.
 
+Document originals and derived text now live in `uploads/documents/` and
+`derived/documents/`, not inline SQLite payloads. Preserve both directories even
+for a cleanly stopped backup. Legacy data migrates at startup; make a complete
+stopped-instance backup before upgrading. See [filesystem storage](file-storage.md)
+for commit, recovery, migration, and single-writer assumptions. The operator test
+suite also restores real filesystem-backed text/PDF documents and verifies exact
+originals, retrieved evidence, owner isolation, and private permissions.
+
 ## Local backup and restore
 
 Stop the API, development watcher, and all other writers first. Disable supervisors/restart automation during the operation. **`--server-stopped` is a mandatory operator acknowledgement, not a lock or runtime stop detector.** The script cannot prove that the server is stopped. Keep it stopped through verification.

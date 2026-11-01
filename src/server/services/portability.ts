@@ -1,3 +1,4 @@
+import { fileStore } from '../storage/file-store.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, count, eq } from 'drizzle-orm';
 import {
@@ -127,192 +128,222 @@ export class PortabilityService {
     const hash = createHash('sha256')
       .update(JSON.stringify(backup))
       .digest('hex');
-    return this.db.transaction(() => {
-      const receipt = this.db
-        .select()
-        .from(backupImports)
-        .where(
-          and(
-            eq(backupImports.ownerId, ownerId),
-            eq(backupImports.requestId, requestId),
-          ),
-        )
-        .get();
-      if (receipt) {
-        if (receipt.hash !== hash)
+    const created: string[] = [];
+    try {
+      return this.db.transaction(() => {
+        const receipt = this.db
+          .select()
+          .from(backupImports)
+          .where(
+            and(
+              eq(backupImports.ownerId, ownerId),
+              eq(backupImports.requestId, requestId),
+            ),
+          )
+          .get();
+        if (receipt) {
+          if (receipt.hash !== hash)
+            throw new PortabilityError(
+              409,
+              'Import request ID was already used for a different backup.',
+            );
+          return importResultSchema.parse(JSON.parse(receipt.result));
+        }
+        const priorImports = this.db
+          .select({ value: count() })
+          .from(backupImports)
+          .where(eq(backupImports.ownerId, ownerId))
+          .get()!.value;
+        if (priorImports >= 100)
           throw new PortabilityError(
             409,
-            'Import request ID was already used for a different backup.',
+            'This account has reached its 100-import limit.',
           );
-        return importResultSchema.parse(JSON.parse(receipt.result));
-      }
-      const priorImports = this.db
-        .select({ value: count() })
-        .from(backupImports)
-        .where(eq(backupImports.ownerId, ownerId))
-        .get()!.value;
-      if (priorImports >= 100)
-        throw new PortabilityError(
-          409,
-          'This account has reached its 100-import limit.',
+        const projectCount = this.db
+          .select({ value: count() })
+          .from(projects)
+          .where(eq(projects.ownerId, ownerId))
+          .get()!.value;
+        const conversationCount = this.db
+          .select({ value: count() })
+          .from(conversations)
+          .where(eq(conversations.ownerId, ownerId))
+          .get()!.value;
+        const documentCount = this.db
+          .select({ value: count() })
+          .from(documents)
+          .where(eq(documents.ownerId, ownerId))
+          .get()!.value;
+        if (
+          documentCount + (backup.documents?.length ?? 0) > 20 ||
+          projectCount + backup.projects.length > 20 ||
+          conversationCount + backup.conversations.length > 20
+        )
+          throw new PortabilityError(
+            409,
+            'Import would exceed the account limit of 20 documents, 20 projects or 20 chats. Nothing was imported.',
+          );
+        const projectIds = new Map(
+          backup.projects.map((project) => [project.id, randomUUID()]),
         );
-      const projectCount = this.db
-        .select({ value: count() })
-        .from(projects)
-        .where(eq(projects.ownerId, ownerId))
-        .get()!.value;
-      const conversationCount = this.db
-        .select({ value: count() })
-        .from(conversations)
-        .where(eq(conversations.ownerId, ownerId))
-        .get()!.value;
-      const documentCount = this.db
-        .select({ value: count() })
-        .from(documents)
-        .where(eq(documents.ownerId, ownerId))
-        .get()!.value;
-      if (
-        documentCount + (backup.documents?.length ?? 0) > 20 ||
-        projectCount + backup.projects.length > 20 ||
-        conversationCount + backup.conversations.length > 20
-      )
-        throw new PortabilityError(
-          409,
-          'Import would exceed the account limit of 20 documents, 20 projects or 20 chats. Nothing was imported.',
-        );
-      const projectIds = new Map(
-        backup.projects.map((project) => [project.id, randomUUID()]),
-      );
-      for (const project of backup.projects)
-        this.db
-          .insert(projects)
-          .values({
-            ...project,
-            parameters: JSON.stringify(project.parameters ?? {}),
-            id: projectIds.get(project.id)!,
-            revision: 0,
-            ownerId,
-          })
-          .run();
-      const result: ImportResult = {
-        projectIds: [...projectIds.values()],
-        conversationIds: [],
-      };
-      const documentIds = new Map(
-        (backup.documents ?? []).map((document) => [document.id, randomUUID()]),
-      );
-      if (documentIds.size) result.documentIds = [...documentIds.values()];
-      for (const document of backup.documents ?? [])
-        this.db
-          .insert(documents)
-          .values({
-            ...document,
-            ...(document.originalBase64
-              ? {
-                  content: '',
-                  status: 'queued' as const,
-                  queuedAt: Date.now(),
-                  error: null,
-                }
-              : { status: 'ready' as const, error: null }),
-            id: documentIds.get(document.id)!,
-            ownerId,
-            projectId: document.projectId
-              ? projectIds.get(document.projectId)!
-              : null,
-          })
-          .run();
-      const remapDocuments = (context: DocumentContext): DocumentContext => ({
-        ...context,
-        sources: context.sources.map((source) => ({
-          ...source,
-          documentId: documentIds.get(source.documentId) ?? source.documentId,
-        })),
-      });
-      for (const source of backup.conversations) {
-        const messageIds = new Map(
-          source.messages.map((message) => [message.id, randomUUID()]),
-        );
-        const remapCompaction = (
-          compaction: NonNullable<Conversation['compaction']>,
-        ) => ({
-          ...compaction,
-          fromMessageId: messageIds.get(compaction.fromMessageId)!,
-        });
-        const state: Conversation = {
-          ...source,
-          id: randomUUID(),
-          revision: 0,
-          ...(source.documentSources
-            ? { documentSources: remapDocuments(source.documentSources) }
-            : {}),
-          ...(source.projectId
-            ? { projectId: projectIds.get(source.projectId)! }
-            : {}),
-          messages: source.messages.map((message) => ({
-            ...message,
-            id: messageIds.get(message.id)!,
-          })),
-          ...(source.compaction
-            ? { compaction: remapCompaction(source.compaction) }
-            : {}),
-          run: source.run
-            ? {
-                ...source.run,
-                id: randomUUID(),
-                ...(source.run.context
-                  ? {
-                      context: {
-                        ...source.run.context,
-                        ...(source.run.context.documentSources
-                          ? {
-                              documentSources: remapDocuments(
-                                source.run.context.documentSources,
-                              ),
-                            }
-                          : {}),
-                        messageIds: source.run.context.messageIds.map((id) =>
-                          messageIds.get(id)!,
-                        ),
-                        ...(source.run.context.compaction
-                          ? {
-                              compaction: remapCompaction(
-                                source.run.context.compaction,
-                              ),
-                            }
-                          : {}),
-                      },
-                    }
-                  : {}),
-                ...(source.run.status === 'running'
-                  ? {
-                      status: 'failed' as const,
-                      error:
-                        'This imported response was unfinished. Review the transcript before retrying.',
-                    }
-                  : {}),
-              }
-            : null,
+        for (const project of backup.projects)
+          this.db
+            .insert(projects)
+            .values({
+              ...project,
+              parameters: JSON.stringify(project.parameters ?? {}),
+              id: projectIds.get(project.id)!,
+              revision: 0,
+              ownerId,
+            })
+            .run();
+        const result: ImportResult = {
+          projectIds: [...projectIds.values()],
+          conversationIds: [],
         };
-        const now = Date.now();
+        const documentIds = new Map(
+          (backup.documents ?? []).map((document) => [
+            document.id,
+            randomUUID(),
+          ]),
+        );
+        if (documentIds.size) result.documentIds = [...documentIds.values()];
+        for (const document of backup.documents ?? []) {
+          const id = documentIds.get(document.id)!;
+          const derivedSha256 = fileStore(this.db).create(
+            id,
+            document.originalBase64
+              ? Buffer.from(document.originalBase64, 'base64')
+              : Buffer.from(document.content),
+            document.originalBase64 ? undefined : document.content,
+          );
+          created.push(id);
+          this.db
+            .insert(documents)
+            .values({
+              ...document,
+              ...(document.originalBase64
+                ? {
+                    content: '',
+                    status: 'queued' as const,
+                    queuedAt: Date.now(),
+                    error: null,
+                  }
+                : { status: 'ready' as const, error: null }),
+              id,
+              content: '',
+              originalBase64: null,
+              storageVersion: 1,
+              derivedSha256,
+              extractionVersion: derivedSha256 ? 1 : null,
+              ownerId,
+              projectId: document.projectId
+                ? projectIds.get(document.projectId)!
+                : null,
+            })
+            .run();
+        }
+        const remapDocuments = (context: DocumentContext): DocumentContext => ({
+          ...context,
+          sources: context.sources.map((source) => ({
+            ...source,
+            documentId: documentIds.get(source.documentId) ?? source.documentId,
+          })),
+        });
+        for (const source of backup.conversations) {
+          const messageIds = new Map(
+            source.messages.map((message) => [message.id, randomUUID()]),
+          );
+          const remapCompaction = (
+            compaction: NonNullable<Conversation['compaction']>,
+          ) => ({
+            ...compaction,
+            fromMessageId: messageIds.get(compaction.fromMessageId)!,
+          });
+          const state: Conversation = {
+            ...source,
+            id: randomUUID(),
+            revision: 0,
+            ...(source.documentSources
+              ? { documentSources: remapDocuments(source.documentSources) }
+              : {}),
+            ...(source.projectId
+              ? { projectId: projectIds.get(source.projectId)! }
+              : {}),
+            messages: source.messages.map((message) => ({
+              ...message,
+              id: messageIds.get(message.id)!,
+            })),
+            ...(source.compaction
+              ? { compaction: remapCompaction(source.compaction) }
+              : {}),
+            run: source.run
+              ? {
+                  ...source.run,
+                  id: randomUUID(),
+                  ...(source.run.context
+                    ? {
+                        context: {
+                          ...source.run.context,
+                          ...(source.run.context.documentSources
+                            ? {
+                                documentSources: remapDocuments(
+                                  source.run.context.documentSources,
+                                ),
+                              }
+                            : {}),
+                          messageIds: source.run.context.messageIds.map((id) =>
+                            messageIds.get(id)!,
+                          ),
+                          ...(source.run.context.compaction
+                            ? {
+                                compaction: remapCompaction(
+                                  source.run.context.compaction,
+                                ),
+                              }
+                            : {}),
+                        },
+                      }
+                    : {}),
+                  ...(source.run.status === 'running'
+                    ? {
+                        status: 'failed' as const,
+                        error:
+                          'This imported response was unfinished. Review the transcript before retrying.',
+                      }
+                    : {}),
+                }
+              : null,
+          };
+          const now = Date.now();
+          this.db
+            .insert(conversations)
+            .values({
+              id: state.id,
+              ownerId,
+              state: JSON.stringify(state),
+              createdAt: now,
+              updatedAt: now,
+            })
+            .run();
+          result.conversationIds.push(state.id);
+        }
+        // Receipt and imported records commit together, so ambiguous responses can be retried safely.
         this.db
-          .insert(conversations)
-          .values({
-            id: state.id,
-            ownerId,
-            state: JSON.stringify(state),
-            createdAt: now,
-            updatedAt: now,
-          })
+          .insert(backupImports)
+          .values({ ownerId, requestId, hash, result: JSON.stringify(result) })
           .run();
-        result.conversationIds.push(state.id);
+        return result;
+      });
+    } catch (error) {
+      for (const id of created) {
+        try {
+          fileStore(this.db).remove(id);
+        } catch {
+          /* Startup removes orphans. */
+        }
       }
-      // Receipt and imported records commit together, so ambiguous responses can be retried safely.
-      this.db
-        .insert(backupImports)
-        .values({ ownerId, requestId, hash, result: JSON.stringify(result) })
-        .run();
-      return result;
-    });
+      throw error;
+    }
   }
 }

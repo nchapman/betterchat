@@ -1,4 +1,7 @@
 import { test } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { DocumentService } from '../src/server/services/documents.js';
+import { richDocumentFixtures } from '../tests/fixtures/rich-documents.js';
 import assert from 'node:assert/strict';
 import {
   realpathSync,
@@ -14,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { openDatabase } from '../src/server/db/database.js';
-import { providers, users } from '../src/server/db/schema.js';
+import { documents, providers, users } from '../src/server/db/schema.js';
 import { loadSecretKey, SecretBox } from '../src/server/services/secret-box.js';
 import { run } from './instance-backup.js';
 
@@ -85,7 +88,7 @@ test('stopped SQLite and its real key restore decryptable provider credentials a
           updatedAt: 1,
         })
         .run();
-      mkdirSync(join(data, 'uploads'));
+      mkdirSync(join(data, 'uploads'), { recursive: true });
       writeFileSync(join(data, 'uploads', 'binary.bin'), upload);
     } finally {
       source.close();
@@ -118,6 +121,83 @@ test('stopped SQLite and its real key restore decryptable provider credentials a
         new SecretBox(restoredKey).open(provider.credentials, provider.id),
         secret,
       );
+    } finally {
+      recovered.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+test('restores filesystem document originals and derived evidence with their SQLite ownership', async () => {
+  const root = mkdtempSync(
+    join(realpathSync(tmpdir()), 'betterchat-document-restore-'),
+  );
+  const data = join(root, 'data'),
+    backup = join(root, 'backup'),
+    restored = join(root, 'restored');
+  const owner = randomUUID();
+  const originalText = Buffer.from('\uFEFFMission budget 84 🪐\r\n');
+  const pdf = richDocumentFixtures()[0]!;
+  try {
+    const source = openDatabase(data);
+    const library = new DocumentService(source.db);
+    let textId: string, pdfId: string;
+    try {
+      source.db
+        .insert(users)
+        .values({
+          id: owner,
+          username: 'file-owner',
+          displayName: 'File Owner',
+          role: 'owner',
+          passwordHash: 'unused',
+          createdAt: 0,
+        })
+        .run();
+      textId = library.upload(owner, 'budget.txt', originalText, null).id;
+      pdfId = library.upload(owner, pdf.name, pdf.bytes, null).id;
+      library.start();
+      await library.drain();
+      assert.equal(library.get(owner, pdfId).status, 'ready');
+      for (const row of source.db.select().from(documents).all()) {
+        assert.equal(row.content, '');
+        assert.equal(row.originalBase64, null);
+      }
+      assert.deepEqual(
+        readFileSync(join(data, 'uploads', 'documents', `${textId}.bin`)),
+        originalText,
+      );
+      assert.deepEqual(
+        readFileSync(join(data, 'uploads', 'documents', `${pdfId}.bin`)),
+        pdf.bytes,
+      );
+    } finally {
+      library.close();
+      source.close();
+    }
+    run(['backup', data, backup, stopped]);
+    rmSync(data, { recursive: true });
+    run(['restore', backup, restored, stopped]);
+    const recovered = openDatabase(restored);
+    try {
+      const files = new DocumentService(recovered.db);
+      assert.deepEqual(files.original(owner, textId), originalText);
+      assert.deepEqual(files.original(owner, pdfId), pdf.bytes);
+      assert.match(
+        files.retrieve(owner, { documentIds: [pdfId], query: 'LANTERN' })
+          .sources[0]!.text,
+        /LANTERN/,
+      );
+      assert.throws(() => files.original(randomUUID(), pdfId), /not found/);
+      for (const [directory, id, extension] of [
+        ['uploads', pdfId, 'bin'],
+        ['derived', pdfId, 'txt'],
+      ] as const)
+        assert.equal(
+          statSync(join(restored, directory, 'documents', `${id}.${extension}`))
+            .mode & 0o777,
+          0o600,
+        );
     } finally {
       recovered.close();
     }

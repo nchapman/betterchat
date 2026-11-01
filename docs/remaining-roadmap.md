@@ -1,6 +1,6 @@
 # Remaining first-release work
 
-Audit against PLAN.md after the integrated text/PDF/Office document-processing,
+Audit against PLAN.md after filesystem document lifecycle and the integrated text/PDF/Office document-processing,
 explicit HTTP MCP, draft-recovery, and command-palette slices. This is a remaining-work list, not release
 sign-off. Earlier account, provider/models.dev, durable chat, history, context,
 rendering, search, document, and Docker evidence remains in their feature guides.
@@ -9,11 +9,12 @@ rendering, search, document, and Docker evidence remains in their feature guides
 
 - Scanned-PDF/image OCR and image inputs for capable models. Bounded text-bearing
   PDF/DOCX/XLSX extraction and binary-original backup/import are implemented.
-- Filesystem-backed original/derived artifacts with migration and deletion/recovery
-  consistency; originals currently remain bounded SQLite records. Extraction versioning,
-  stronger OS sandbox/RSS controls, and broader complex-format fixtures remain.
-  Managed subprocess jobs now provide persisted states, FIFO scheduling,
-  cancellation/retry, shutdown/startup recovery, and input/output/time/heap limits.
+- Stronger OS sandbox/RSS controls and broader complex-format fixtures. Originals
+  and derived text now use private UUID-keyed filesystem artifacts, versioned
+  metadata, resumable legacy migration, and durable deletion/orphan recovery;
+  see `file-storage.md`. Managed subprocess jobs provide persisted states, FIFO
+  scheduling, cancellation/retry, shutdown/startup recovery, and input/output/time/heap
+  limits. Full power-loss and offsite drills remain release gates.
 - Larger/indexed retrieval and supported embedding policy; representative complex
   document/table fixtures and multi-document answer-quality checks.
 - General citation/source side panel and linked attribution, not only inspectable

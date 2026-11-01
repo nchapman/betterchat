@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -108,6 +108,7 @@ function fixture() {
     return request(owner, '/documents', 'POST', form);
   };
   return {
+    dir,
     alice,
     bob,
     database,
@@ -142,6 +143,25 @@ async function finished(
     );
   });
 }
+it('downloads intact originals without requiring a derived artifact and deletes damaged files', async () => {
+  const f = fixture();
+  const original = 'Recover this original 🪐\r\n';
+  const response = await f.upload(f.alice, 'recover.txt', original);
+  const file = (await response.json()) as DocumentInfo;
+  const derivedPath = join(f.dir, 'derived', 'documents', `${file.id}.txt`);
+  expect(statSync(derivedPath).isFile()).toBe(true);
+  unlinkSync(derivedPath);
+  const download = await f.request(f.alice, `/documents/${file.id}/content`);
+  expect(download.status).toBe(200);
+  expect(await download.text()).toBe(original);
+  unlinkSync(join(f.dir, 'uploads', 'documents', `${file.id}.bin`));
+  expect(
+    (await f.request(f.alice, `/documents/${file.id}`, 'DELETE')).status,
+  ).toBe(204);
+  expect(
+    (await f.request(f.alice, `/documents/${file.id}/content`)).status,
+  ).toBe(404);
+});
 it('authorizes rich-document recovery and returns exact originals before extraction', async () => {
   const f = fixture();
   const original = '%PDF-1.4\nOriginal bytes retained while queued\n';

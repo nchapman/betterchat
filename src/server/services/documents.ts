@@ -1,7 +1,9 @@
+import { fileStore, StorageUnavailableError } from '../storage/file-store.js';
+import { collectGarbage } from '../storage/lifecycle.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, count, eq, sql } from 'drizzle-orm';
 import { extractDocument } from './document-extractor.js';
-import { documents, projects, users } from '../db/schema.js';
+import { documents, documentGarbage, projects, users } from '../db/schema.js';
 import type { openDatabase } from '../db/database.js';
 import { ChatError } from '../spike/conversations.js';
 import {
@@ -11,6 +13,7 @@ import {
   MAX_DOCUMENT_BYTES,
   MAX_TEXT_DOCUMENT_BYTES,
   TEXT_EXTENSIONS,
+  isRichDocument,
   type DocumentRecord,
   type DocumentQuery,
   type DocumentContext,
@@ -55,15 +58,10 @@ export function validateDocument(name: string, bytes: Uint8Array) {
     sha256: createHash('sha256').update(bytes).digest('hex'),
   };
 }
-function binary(name: string) {
-  return ['pdf', 'docx', 'xlsx'].includes(
-    name.split('.').at(-1)?.toLowerCase() ?? '',
-  );
-}
 function validateBinary(name: string, bytes: Uint8Array) {
   if (
     !documentNameSchema.safeParse(name).success ||
-    !binary(name) ||
+    !isRichDocument(name) ||
     !bytes.length ||
     bytes.length > MAX_DOCUMENT_BYTES
   )
@@ -85,7 +83,7 @@ function validateBinary(name: string, bytes: Uint8Array) {
 }
 export function validateRecord(record: DocumentRecord) {
   let actual;
-  if (binary(record.name)) {
+  if (isRichDocument(record.name)) {
     if (!record.originalBase64)
       throw new ChatError(400, 'Missing original document.');
     const bytes = Buffer.from(record.originalBase64, 'base64');
@@ -191,7 +189,7 @@ export class DocumentService {
     let failed = false;
     // Storage faults pause this run; only a later explicit wake retries.
     this.running = this.work()
-      .catch(() => {
+      .catch((error: unknown) => {
         failed = true;
         this.active?.controller.abort();
         if (!this.closed && this.active) {
@@ -214,9 +212,10 @@ export class DocumentService {
           }
         }
         this.active = undefined;
-        console.error(
-          'Document queue storage failure; paused until next wake.',
-        );
+        if (!(error instanceof StorageUnavailableError))
+          console.error(
+            'Document queue storage failure; paused until next wake.',
+          );
       })
       .finally(() => {
         this.running = undefined;
@@ -258,20 +257,37 @@ export class DocumentService {
         .where(eq(documents.id, row.id))
         .run();
       let outcome:
-        | { content: string; status: 'ready'; error: null }
+        | {
+            content: string;
+            derivedSha256: string;
+            extractionVersion: number;
+            status: 'ready';
+            error: null;
+          }
         | { status: 'failed'; error: string };
       try {
         const result = await this.extractor(
           row.name,
-          Buffer.from(row.originalBase64!, 'base64'),
+          fileStore(this.db).original(row),
           controller.signal,
         );
         const content = validateDocument(
           'extracted.txt',
           new TextEncoder().encode(result.content),
         ).content;
-        outcome = { content, status: 'ready', error: null };
+        if (this.closed || controller.signal.aborted) {
+          this.active = undefined;
+          continue;
+        }
+        outcome = {
+          content: '',
+          derivedSha256: fileStore(this.db).putDerived(row.id, content),
+          extractionVersion: 1,
+          status: 'ready',
+          error: null,
+        };
       } catch (error) {
+        if (error instanceof StorageUnavailableError) throw error;
         outcome = {
           status: 'failed',
           error:
@@ -305,23 +321,21 @@ export class DocumentService {
       .run();
   }
   original(ownerId: string, id: string): Uint8Array {
-    const row = this.get(ownerId, id);
-    return row.originalBase64 === undefined
-      ? Buffer.from(row.content, 'utf8')
-      : Buffer.from(row.originalBase64, 'base64');
+    return fileStore(this.db).original(this.row(ownerId, id));
   }
   retry(ownerId: string, id: string) {
-    const row = this.get(ownerId, id);
+    const row = this.row(ownerId, id);
     this.enabled(ownerId);
     if (
       this.closed ||
       !['failed', 'cancelled', 'interrupted'].includes(row.status) ||
-      !row.originalBase64
+      !isRichDocument(row.name)
     )
       throw new ChatError(
         409,
         'Only failed, cancelled or interrupted rich documents can be retried.',
       );
+    fileStore(this.db).original(row);
     this.db
       .update(documents)
       .set({ status: 'queued', queuedAt: Date.now(), content: '', error: null })
@@ -332,7 +346,7 @@ export class DocumentService {
     return result;
   }
   cancel(ownerId: string, id: string) {
-    const row = this.get(ownerId, id);
+    const row = this.row(ownerId, id);
     if (!['queued', 'processing'].includes(row.status))
       throw new ChatError(
         409,
@@ -354,38 +368,36 @@ export class DocumentService {
       .all()
       .map((row) => documentSchema.parse(normalized(row)));
   }
-  records(ownerId: string) {
-    return this.db
-      .select({
-        ...metadata,
-        content: documents.content,
-        originalBase64: documents.originalBase64,
-      })
-      .from(documents)
-      .where(eq(documents.ownerId, ownerId))
-      .all()
-      .map((row) =>
-        documentRecordSchema.parse({
-          ...normalized(row),
-          originalBase64: row.originalBase64 ?? undefined,
-        }),
-      );
-  }
-  get(ownerId: string, id: string) {
+  private row(ownerId: string, id: string) {
     const row = this.db
-      .select({
-        ...metadata,
-        content: documents.content,
-        originalBase64: documents.originalBase64,
-      })
+      .select()
       .from(documents)
       .where(and(eq(documents.id, id), eq(documents.ownerId, ownerId)))
       .get();
     if (!row) throw new ChatError(404, 'Document not found.');
+    return row;
+  }
+  private record(row: typeof documents.$inferSelect) {
+    const store = fileStore(this.db);
+    const original = store.original(row);
     return documentRecordSchema.parse({
-      ...normalized(row),
-      originalBase64: row.originalBase64 ?? undefined,
+      ...documentSchema.strip().parse(normalized(row)),
+      content: row.status === 'ready' ? store.derived(row) : '',
+      originalBase64: isRichDocument(row.name)
+        ? original.toString('base64')
+        : undefined,
     });
+  }
+  records(ownerId: string) {
+    return this.db
+      .select()
+      .from(documents)
+      .where(eq(documents.ownerId, ownerId))
+      .all()
+      .map((row) => this.record(row));
+  }
+  get(ownerId: string, id: string) {
+    return this.record(this.row(ownerId, id));
   }
   upload(
     ownerId: string,
@@ -395,7 +407,7 @@ export class DocumentService {
   ) {
     this.enabled(ownerId);
     if (this.closed) throw new ChatError(409, 'Document service is closed.');
-    const extracted = binary(name)
+    const extracted = isRichDocument(name)
       ? {
           ...validateBinary(name, bytes),
           content: '',
@@ -404,47 +416,76 @@ export class DocumentService {
           queuedAt: Date.now(),
         }
       : { ...validateDocument(name, bytes), status: 'ready' as const };
-    const result = this.db.transaction(() => {
-      if (
-        projectId !== null &&
-        !this.db
-          .select({ id: projects.id })
-          .from(projects)
-          .where(and(eq(projects.id, projectId), eq(projects.ownerId, ownerId)))
-          .get()
-      )
-        throw new ChatError(404, 'Project not found.');
-      const duplicate = this.list(ownerId).find(
-        (row) =>
-          row.name === name &&
-          row.projectId === projectId &&
-          row.sha256 === extracted.sha256,
-      );
-      if (duplicate) return documentSchema.strip().parse(duplicate);
-      if (
-        this.db
-          .select({ value: count() })
-          .from(documents)
-          .where(eq(documents.ownerId, ownerId))
-          .get()!.value >= 20
-      )
-        throw new ChatError(
-          409,
-          'This account has reached its 20-document limit.',
+    const created: string[] = [];
+    let result;
+    try {
+      result = this.db.transaction(() => {
+        if (
+          projectId !== null &&
+          !this.db
+            .select({ id: projects.id })
+            .from(projects)
+            .where(
+              and(eq(projects.id, projectId), eq(projects.ownerId, ownerId)),
+            )
+            .get()
+        )
+          throw new ChatError(404, 'Project not found.');
+        const duplicate = this.list(ownerId).find(
+          (row) =>
+            row.name === name &&
+            row.projectId === projectId &&
+            row.sha256 === extracted.sha256,
         );
-      const record = {
-        id: randomUUID(),
-        name,
-        ...extracted,
-        projectId,
-        createdAt: new Date().toISOString(),
-      };
-      this.db
-        .insert(documents)
-        .values({ ...record, ownerId })
-        .run();
-      return documentSchema.strip().parse(record);
-    });
+        if (duplicate) return documentSchema.strip().parse(duplicate);
+        if (
+          this.db
+            .select({ value: count() })
+            .from(documents)
+            .where(eq(documents.ownerId, ownerId))
+            .get()!.value >= 20
+        )
+          throw new ChatError(
+            409,
+            'This account has reached its 20-document limit.',
+          );
+        const record = {
+          id: randomUUID(),
+          name,
+          ...extracted,
+          projectId,
+          createdAt: new Date().toISOString(),
+        };
+        const derivedSha256 = fileStore(this.db).create(
+          record.id,
+          bytes,
+          record.status === 'ready' ? record.content : undefined,
+        );
+        created.push(record.id);
+        this.db
+          .insert(documents)
+          .values({
+            ...record,
+            ownerId,
+            content: '',
+            originalBase64: null,
+            storageVersion: 1,
+            derivedSha256,
+            extractionVersion: derivedSha256 ? 1 : null,
+          })
+          .run();
+        return documentSchema.strip().parse(record);
+      });
+    } catch (error) {
+      for (const id of created) {
+        try {
+          fileStore(this.db).remove(id);
+        } catch {
+          /* Startup removes orphans. */
+        }
+      }
+      throw error;
+    }
     this.wake();
     return result;
   }
@@ -482,11 +523,15 @@ export class DocumentService {
     };
   }
   delete(ownerId: string, id: string) {
-    this.get(ownerId, id);
+    this.row(ownerId, id);
     if (this.active?.id === id) this.active.controller.abort();
-    this.db
-      .delete(documents)
-      .where(and(eq(documents.id, id), eq(documents.ownerId, ownerId)))
-      .run();
+    this.db.transaction(() => {
+      this.db.insert(documentGarbage).values({ id }).run();
+      this.db
+        .delete(documents)
+        .where(and(eq(documents.id, id), eq(documents.ownerId, ownerId)))
+        .run();
+    });
+    collectGarbage(this.db, fileStore(this.db));
   }
 }

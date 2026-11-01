@@ -159,6 +159,9 @@ export const documents = sqliteTable(
     sha256: text('sha256').notNull(),
     content: text('content').notNull().default(''),
     originalBase64: text('original_base64'),
+    storageVersion: integer('storage_version').notNull().default(0),
+    derivedSha256: text('derived_sha256'),
+    extractionVersion: integer('extraction_version'),
     queuedAt: integer('queued_at').notNull().default(0),
     status: text('status', {
       enum: [
@@ -212,3 +215,7 @@ export const mcpExecutions = sqliteTable(
     uniqueIndex('mcp_execution_owner_request').on(table.ownerId, table.id),
   ],
 );
+
+export const documentGarbage = sqliteTable('document_garbage', {
+  id: text('id').primaryKey(),
+});

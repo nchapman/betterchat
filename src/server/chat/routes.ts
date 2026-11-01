@@ -321,7 +321,11 @@ export function chatRoutes(
       );
     });
     app.get('/documents/:id/content', (c) => {
-      const record = documents.get(c.get('userId'), c.req.param('id'));
+      // Original downloads must remain usable even if derived text needs repair.
+      const record = documents
+        .list(c.get('userId'))
+        .find((file) => file.id === c.req.param('id'));
+      if (!record) throw new ChatError(404, 'Document not found.');
       c.header('Content-Type', 'application/octet-stream');
       c.header(
         'Content-Disposition',
