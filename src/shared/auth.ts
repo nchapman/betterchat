@@ -25,9 +25,11 @@ export const userSchema = z.object({
   role: z.enum(['owner', 'member']),
   mustChangePassword: z.boolean(),
 });
-export const authResponseSchema = z.object({
+export const authSessionSchema = z.object({
   user: userSchema,
   csrfToken: z.string().min(32),
+});
+export const authResponseSchema = authSessionSchema.extend({
   sessionToken: z.string().min(32).optional(),
 });
 export const authStatusSchema = z.object({

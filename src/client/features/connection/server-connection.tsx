@@ -7,6 +7,7 @@ import {
 } from '../../platform/preferences';
 import type { ServerInfo } from '../../../shared/api';
 import { FeatureBoundary } from '../../components/feature-boundary';
+import { AccountPanel } from '../account/account-panel';
 const SpikeChat = lazy(() =>
   import('../chat/spike-chat').then((module) => ({
     default: module.SpikeChat,
@@ -136,10 +137,16 @@ export function ServerConnection() {
         <p className="connection-detail">
           API v{connection.info.apiVersion} · Connection verified.{' '}
           {connection.info.capabilities.chat
-            ? 'Streaming spike enabled; accounts are not implemented.'
-            : 'Accounts and chat are coming next.'}
+            ? 'Streaming chat is enabled.'
+            : connection.info.capabilities.authentication
+              ? 'Account access is enabled.'
+              : 'Accounts and chat are coming next.'}
         </p>
       )}
+      {connection.status === 'connected' &&
+        connection.info.capabilities.authentication && (
+          <AccountPanel key={serverUrl} serverUrl={serverUrl} />
+        )}
       <button type="button" className="text-button" onClick={useThisServer}>
         Use this server
       </button>

@@ -207,6 +207,34 @@ button:hover {
   color: var(--accent);
   font-size: 0.8rem;
 }
+.account-panel {
+  margin-top: 1.4rem;
+  padding: 1.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--surface), var(--tint) 24%);
+}
+.account-panel .field-help {
+  margin: 0.5rem 0 0.75rem;
+}
+.account-form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+.account-form label {
+  margin: 0.2rem 0 0;
+}
+.account-form button {
+  margin-top: 0.5rem;
+}
+.account-session {
+  margin-top: 0.8rem;
+}
+.account-name {
+  margin: 0.6rem 0 0;
+  font-weight: 600;
+}
 .preview-note {
   text-align: center;
   margin: 1.5rem 0 0;

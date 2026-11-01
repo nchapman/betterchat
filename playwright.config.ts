@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { AUTH_E2E_DATA_DIR } from './tests/fixtures/auth-e2e-constants';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -15,6 +16,20 @@ export default defineConfig({
     {
       command: 'pnpm exec tsx tests/fixtures/server.ts',
       url: 'http://127.0.0.1:4175/healthz',
+    },
+    {
+      command: 'pnpm exec tsx tests/fixtures/reset-auth-db.ts && pnpm start',
+      url: 'http://127.0.0.1:4176/healthz',
+      reuseExistingServer: false,
+      env: {
+        NODE_ENV: 'production',
+        HOST: '127.0.0.1',
+        PORT: '4176',
+        DATA_DIR: AUTH_E2E_DATA_DIR,
+        ALLOWED_ORIGINS: 'http://127.0.0.1:4173',
+        SETUP_TOKEN: 'e2e-owner-bootstrap-token-32chars',
+        CHAT_SPIKE_ENABLED: 'false',
+      },
     },
     {
       command: 'pnpm start',

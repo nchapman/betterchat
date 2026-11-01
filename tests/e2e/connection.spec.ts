@@ -9,7 +9,7 @@ test('connects to the bundled backend and clearly identifies the scaffold', asyn
   ).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Connected');
   await expect(
-    page.getByText('Accounts and chat are coming next.', { exact: false }),
+    page.getByText('Account access is enabled.', { exact: false }),
   ).toBeVisible();
 });
 
