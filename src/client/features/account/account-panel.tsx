@@ -23,11 +23,13 @@ type AccountState =
 
 export function AccountPanel({
   serverUrl,
+  serverId,
   chatEnabled,
   onAuthenticatedChange,
   onOpenSettings,
 }: {
   serverUrl: string;
+  serverId: string;
   chatEnabled: boolean;
   onAuthenticatedChange: (authenticated: boolean) => void;
   onOpenSettings: () => void;
@@ -222,6 +224,9 @@ export function AccountPanel({
             }
           >
             <AccountChat
+              key={`${serverId}:${state.user.id}`}
+              serverId={serverId}
+              accountId={state.user.id}
               canManageProviders={state.user.role === 'owner'}
               serverUrl={serverUrl}
               auth={{

@@ -193,8 +193,9 @@ export function ServerConnection() {
       {connection.status === 'connected' &&
         connection.info.capabilities.authentication && (
           <AccountPanel
-            key={serverUrl}
+            key={`${serverUrl}:${connection.info.serverId}`}
             serverUrl={serverUrl}
+            serverId={connection.info.serverId}
             chatEnabled={connection.info.capabilities.chat}
             onAuthenticatedChange={onAuthenticatedChange}
             onOpenSettings={() => settingsDialog.current?.showModal()}

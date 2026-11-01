@@ -23,17 +23,22 @@ import {
   type HistorySearchResult,
 } from '../../../shared/history';
 import { ChatSession } from './spike-chat';
+import { createDraftPersistence } from '../../platform/drafts';
 import './chat.css';
 
 type Auth = { csrfToken: string; sessionToken?: string };
 
 export function AccountChat({
   serverUrl,
+  serverId,
+  accountId,
   auth,
   accountControls,
   canManageProviders = false,
 }: {
   serverUrl: string;
+  serverId: string;
+  accountId: string;
   auth: Auth;
   accountControls: ReactNode;
   canManageProviders?: boolean;
@@ -183,6 +188,18 @@ export function AccountChat({
     setError('');
     try {
       await client.delete(id, controller.signal);
+      try {
+        createDraftPersistence({
+          serverUrl,
+          serverId,
+          accountId,
+          conversationId: id,
+        }).clear();
+      } catch {
+        setError(
+          'Chat deleted, but its local draft could not be removed. Clear site data in your browser to remove it.',
+        );
+      }
       const nextId = conversations.find((item) => item.id !== id)?.id ?? null;
       setConversations((items) => items.filter((item) => item.id !== id));
       setVisitedIds((ids) => {
@@ -525,6 +542,12 @@ export function AccountChat({
                 <ChatSession
                   client={client}
                   initial={conversation}
+                  draftScope={{
+                    serverUrl,
+                    serverId,
+                    accountId,
+                    conversationId: conversation.id,
+                  }}
                   onConversationChange={updateConversation}
                   focusMessage={
                     activeId === conversation.id ? focusMessage : undefined

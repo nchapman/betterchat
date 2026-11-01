@@ -1,8 +1,17 @@
 import { ChatApiError, type createChatClient } from '../../api/chat';
 import type { ChatCommand, Conversation } from '../../../shared/chat';
 
+import type {
+  DraftData,
+  DraftEdit,
+  DraftPersistence,
+} from '../../platform/drafts';
+
 type Client = ReturnType<typeof createChatClient>;
 type State = {
+  draft: string;
+  edit: DraftEdit | null;
+  draftError: string;
   conversation: Conversation;
   busy: boolean;
   disconnected: boolean;
@@ -10,7 +19,7 @@ type State = {
   pending: ChatCommand | null;
 };
 
-// This adapter owns transport state only. The server owns messages and run state.
+// The server owns messages and run state; local storage owns unsent work.
 export class ChatStore {
   private state: State;
   private listeners = new Set<() => void>();
@@ -20,15 +29,63 @@ export class ChatStore {
   constructor(
     private readonly client: Client,
     initial: Conversation,
+    private readonly persistence?: DraftPersistence,
   ) {
     this.state = {
+      draft: '',
+      edit: null,
+      draftError: '',
       conversation: initial,
       busy: false,
       disconnected: true,
       error: '',
       pending: null,
     };
+    try {
+      const saved = this.persistence?.read();
+      if (saved) this.state = { ...this.state, ...saved };
+    } catch {
+      this.state.draftError =
+        'Saved draft could not be loaded. Check browser storage access before continuing; saved work has not been removed.';
+    }
   }
+
+  private persist(data: DraftData): boolean {
+    try {
+      this.persistence?.write(data);
+      this.update({ draftError: '' });
+      return true;
+    } catch {
+      this.update({
+        draftError:
+          'Draft could not be saved. Free browser storage or allow storage access, then retry. Keep this page open to preserve your text.',
+      });
+      return false;
+    }
+  }
+
+  private draftData(pending = this.state.pending): DraftData {
+    return { draft: this.state.draft, edit: this.state.edit, pending };
+  }
+
+  setDraft = (draft: string) => {
+    if (this.lifetime.signal.aborted) return;
+    this.update({ draft });
+    this.persist(this.draftData());
+  };
+
+  setEdit = (edit: DraftEdit | null) => {
+    if (this.lifetime.signal.aborted) return;
+    this.update({ edit: edit ? { ...edit } : null });
+    this.persist(this.draftData());
+  };
+
+  private clearPending() {
+    // Use the latest composer state, not a snapshot from dispatch time.
+    // On failure retain the original command in memory as well as on disk.
+    if (this.persist(this.draftData(null))) this.update({ pending: null });
+  }
+
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -135,6 +192,12 @@ export class ChatStore {
     return this.execute(command);
   };
 
+  dismissSubmission = () => {
+    if (this.state.busy || !this.state.pending) return;
+    this.clearPending();
+    if (!this.state.pending) this.update({ error: '' });
+  };
+
   retrySubmission = async () => {
     if (!this.state.pending || this.state.busy || this.state.disconnected)
       return false;
@@ -143,6 +206,7 @@ export class ChatStore {
 
   private async execute(command: ChatCommand, preservePending = false) {
     const signal = this.lifetime.signal;
+    if (!this.persist(this.draftData(command))) return false;
     this.update({ busy: true, pending: command, error: '' });
     try {
       const snapshot = await this.client.command(
@@ -152,7 +216,8 @@ export class ChatStore {
       );
       if (signal.aborted) return false;
       this.accept(snapshot);
-      this.update({ busy: false, pending: null });
+      this.clearPending();
+      this.update({ busy: false });
       this.watch();
       return true;
     } catch (error) {
@@ -162,9 +227,10 @@ export class ChatStore {
         const rejected = error instanceof ChatApiError && error.status < 500;
         this.update({
           busy: false,
-          pending: rejected && !preservePending ? null : command,
+          pending: command,
           error: error instanceof Error ? error.message : 'Request failed.',
         });
+        if (rejected && !preservePending) this.clearPending();
       }
       return false;
     }

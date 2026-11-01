@@ -41,7 +41,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
 
 ## Core experience and compatibility
 
-- Durable drafts scoped by server/account/conversation across reloads.
+- Recoverable attachment selections and richer draft portability. Text composer/edit
+  drafts and uncertain submission IDs now survive reloads, scoped by backend URL,
+  server identity, account, and conversation; see `drafts.md`.
 - Command palette, safe diagrams, explicit reasoning presentation, broader model
   capability overrides/policies, and member endpoint-configuration policy.
 - Complete accessibility, keyboard/mobile-keyboard, theme/reduced-motion and

@@ -250,6 +250,20 @@ test('retains an ambiguous submission when its retry is rejected', async ({
   await expect(page.locator('.pending-command')).toContainText(
     'Preserve the uncertain submission',
   );
+  page.once('dialog', (dialog) => dialog.accept());
+  await page
+    .getByRole('button', { name: 'Dismiss retained submission', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Retry submission', exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('A separate new draft');
+  await expect(
+    page.getByRole('button', { name: 'Send', exact: true }),
+  ).toBeEnabled();
+  expect(attempts).toBe(2);
 });
 
 test('restores the composer when the server rejects a submission', async ({

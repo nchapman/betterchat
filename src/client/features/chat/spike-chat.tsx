@@ -18,6 +18,7 @@ import {
 } from '@assistant-ui/react';
 import { ChatApiError, createChatClient } from '../../api/chat';
 import { ChatStore } from './chat-store';
+import { createDraftPersistence } from '../../platform/drafts';
 import {
   readSpikeConversation,
   saveSpikeConversation,
@@ -247,7 +248,9 @@ export function ChatSession({
   allowModelSelection = false,
   project,
   preferences,
+  draftScope,
 }: {
+  draftScope?: Parameters<typeof createDraftPersistence>[0];
   client: ReturnType<typeof createChatClient>;
   initial: Conversation;
   onConversationChange?: (conversation: Conversation) => void;
@@ -258,7 +261,14 @@ export function ChatSession({
   project?: Project | undefined;
   preferences?: Preferences | undefined;
 }) {
-  const [store] = useState(() => new ChatStore(client, initial));
+  const [store] = useState(
+    () =>
+      new ChatStore(
+        client,
+        initial,
+        draftScope ? createDraftPersistence(draftScope) : undefined,
+      ),
+  );
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {
     store.adoptSnapshot(initial);
@@ -273,7 +283,8 @@ export function ChatSession({
     return () => cancelAnimationFrame(frame);
   }, [focusMessage]);
   const { conversation, busy, disconnected, pending } = state;
-  const [edit, setEdit] = useState<string | null>(null);
+  const edit = state.edit;
+  const setEdit = store.setEdit;
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   const [providerOverride, setProviderOverride] = useState<string | null>(null);
   const providerId = providerOverride ?? conversation.run?.providerId ?? '';
@@ -374,14 +385,32 @@ export function ChatSession({
     onCancel: store.stop,
     // No setMessages/onReload: no client-owned history, branches, or regeneration.
   });
+  useEffect(() => {
+    const composer = runtime.thread.composer;
+    composer.setText(store.getSnapshot().draft);
+    return composer.subscribe(() => {
+      const text = composer.getState().text;
+      if (text !== store.getSnapshot().draft) store.setDraft(text);
+    });
+  }, [runtime, store]);
   const lastUser = conversation.messages.findLast(
     (message) => message.role === 'user',
+  );
+  const staleEdit = Boolean(
+    edit &&
+    (edit.messageId !== lastUser?.id || edit.originalText !== lastUser.text),
   );
   async function saveEdit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
       edit !== null &&
-      (await store.submit('edit', edit, selectedModel, providerId || undefined))
+      !staleEdit &&
+      (await store.submit(
+        'edit',
+        edit.text,
+        selectedModel,
+        providerId || undefined,
+      ))
     )
       setEdit(null);
   }
@@ -582,10 +611,32 @@ export function ChatSession({
         {pending && !busy && (
           <div className="pending-command">
             <p>
-              Submission could not be confirmed. Retrying uses the same request
-              ID.
+              A submission is retained for safe retry and may already have
+              completed. Retrying uses the same request ID. Inspect the
+              transcript before dismissing it or sending again.
             </p>
-            {'text' in pending && <pre>{pending.text}</pre>}
+            {'text' in pending && (
+              <>
+                <pre>{pending.text}</pre>
+                <CopyText
+                  text={pending.text}
+                  label="Copy retained submission"
+                />
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'The remote action may already have completed. Dismissing removes its retry ID from this browser, not its server result. Check the transcript before sending again.',
+                  )
+                )
+                  store.dismissSubmission();
+              }}
+            >
+              Dismiss retained submission
+            </button>
             <button
               disabled={disconnected}
               onClick={() => {
@@ -629,24 +680,51 @@ export function ChatSession({
               type="button"
               className="text-button"
               disabled={blocked}
-              onClick={() => setEdit(lastUser.text)}
+              onClick={() =>
+                setEdit({
+                  text: lastUser.text,
+                  messageId: lastUser.id,
+                  originalText: lastUser.text,
+                })
+              }
             >
               Edit last message
             </button>
           )}
         </div>
+        {state.draftError && (
+          <p role="alert" className="error-message">
+            {state.draftError}
+          </p>
+        )}
+        {draftScope && (
+          <p className="field-help">
+            Drafts stay on this browser, scoped to this server and account. They
+            are not encrypted; use a private browser profile on shared devices.
+          </p>
+        )}
+        {staleEdit && (
+          <p role="alert">
+            The message changed while this edit was saved. Copy your draft
+            before cancelling; start a new edit from the current message.
+          </p>
+        )}
         {edit !== null ? (
           <form onSubmit={saveEdit} className="chat-composer">
             <label htmlFor="edit-message">Edit last message</label>
             <textarea
               id="edit-message"
-              value={edit}
-              onChange={(event) => setEdit(event.target.value)}
+              value={edit.text}
+              onChange={(event) =>
+                setEdit({ ...edit, text: event.target.value })
+              }
               maxLength={8_000}
               required
             />
             <div className="chat-actions">
-              <button disabled={blocked || running || !edit.trim()}>
+              <button
+                disabled={blocked || running || staleEdit || !edit.text.trim()}
+              >
                 Save and send
               </button>
               <button
@@ -666,6 +744,15 @@ export function ChatSession({
               maxLength={8_000}
             />
             <ComposerPrimitive.Send>Send</ComposerPrimitive.Send>
+            {state.draft && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => runtime.thread.composer.setText('')}
+              >
+                Clear draft
+              </button>
+            )}
           </ComposerPrimitive.Root>
         )}
       </ThreadPrimitive.Root>

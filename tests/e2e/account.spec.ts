@@ -69,6 +69,9 @@ test('manages saved connections and preserves provider selection through reload 
   );
   await dialog.getByRole('button', { name: 'Close connections' }).click();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
   await account
     .getByRole('combobox', { name: 'Connection', exact: true })
     .selectOption(saved.id);
@@ -319,6 +322,9 @@ test('renames, pins, archives, searches, and exports history without losing draf
     .click();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await expect(
     account
       .getByRole('button', { name: 'New conversation', exact: true })
       .and(page.locator('[aria-current="page"]')),
@@ -389,6 +395,9 @@ test('renames, pins, archives, searches, and exports history without losing draf
   await search.getByRole('button', { name: 'Clear results' }).click();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await expect(
     history
       .locator('.account-chat-history-item')
       .first()
@@ -447,6 +456,9 @@ test('organizes project chats and sends inspectable project instructions and mod
   await projects.getByRole('button', { name: 'Close projects' }).click();
   await account.getByLabel('Project view').selectOption({ label: projectName });
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
   await expect(
     account.getByText(`Project: ${projectName}`, { exact: true }),
   ).toBeVisible();
@@ -613,6 +625,9 @@ test('downloads a private text backup and safely retries an additive import with
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
   await expect(
     account
       .getByRole('button', { name: 'New conversation', exact: true })
@@ -819,6 +834,9 @@ test('resolves instructions, compacts only model context, and displays recorded 
   await expect(global).not.toBeVisible();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await expect(
     account
       .getByRole('button', { name: 'New conversation', exact: true })
       .and(page.locator('[aria-current="page"]')),
@@ -996,6 +1014,9 @@ test('uploads private files, previews multi-document evidence, sends it explicit
     .click();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await expect(
     account
       .getByRole('button', { name: 'New conversation', exact: true })
       .and(page.locator('[aria-current="page"]')),
@@ -1147,6 +1168,9 @@ test('searches explicitly with both providers and attaches, inspects, and remove
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
   await expect(
     account
       .getByRole('button', { name: 'New conversation', exact: true })
@@ -1306,6 +1330,9 @@ test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicit
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
   await expect(
     account
       .getByRole('button', { name: 'New conversation', exact: true })
@@ -1480,6 +1507,212 @@ test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicit
     .click();
   await expect(
     dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
+  ).toHaveCount(0);
+});
+
+test('preserves composer and edit drafts across reloads and clears only the chosen chat', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const login = async () => {
+    const setup = account.getByLabel('One-time setup token');
+    await expect(
+      setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+    ).toBeVisible();
+    if (await setup.isVisible()) {
+      await setup.fill(setupToken);
+      await account.getByLabel('Display name').fill('Browser Owner');
+    }
+    await account.getByLabel('Username').fill('browser_owner');
+    await account.getByLabel('Password').fill(password);
+    await account
+      .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+      .click();
+  };
+  await login();
+  const composer = account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true });
+  const send = account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true });
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await composer.fill('durable first chat');
+  await send.click();
+  await expect(
+    account.getByText('Fixture: durable first chat — done.', { exact: true }),
+  ).toBeVisible();
+  const firstDraft = '  Unsent first draft\nwith Unicode: 桜 🌱  ';
+  await composer.fill(firstDraft);
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await expect(composer).toHaveValue('');
+  await composer.fill('durable second chat');
+  await send.click();
+  await expect(
+    account.getByText('Fixture: durable second chat — done.', { exact: true }),
+  ).toBeVisible();
+  await composer.fill('Second private draft');
+  await page.reload();
+  await login();
+  await expect(composer).toHaveValue('Second private draft');
+  await account
+    .getByRole('navigation', { name: 'Conversation history' })
+    .getByRole('button', { name: 'durable first chat', exact: true })
+    .click();
+  await expect(composer).toHaveValue(firstDraft);
+  await account
+    .getByRole('button', { name: 'Edit last message', exact: true })
+    .filter({ visible: true })
+    .click();
+  await account
+    .getByRole('textbox', { name: 'Edit last message', exact: true })
+    .filter({ visible: true })
+    .fill('Unsent edited message');
+  await page.reload();
+  await login();
+  await account
+    .getByRole('navigation', { name: 'Conversation history' })
+    .getByRole('button', { name: 'durable first chat', exact: true })
+    .click();
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Edit last message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue('Unsent edited message');
+  await account
+    .getByRole('button', { name: 'Cancel edit', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(composer).toHaveValue(firstDraft);
+  await account
+    .getByRole('button', { name: 'Clear draft', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(composer).toHaveValue('');
+  await account
+    .getByRole('navigation', { name: 'Conversation history' })
+    .getByRole('button', { name: 'durable second chat', exact: true })
+    .click();
+  await expect(composer).toHaveValue('Second private draft');
+  await account
+    .getByRole('button', { name: 'Delete durable second chat', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Confirm delete', exact: true })
+    .click();
+  await expect(
+    account.getByRole('button', {
+      name: 'Delete durable second chat',
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await expect(
+    account.getByRole('button', { name: 'Confirm delete', exact: true }),
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      Object.entries(localStorage)
+        .filter(([key]) => key.startsWith('betterchat.draft.'))
+        .some(([, value]) => value.includes('Second private draft')),
+    ),
+  ).toBe(false);
+  await page.reload();
+  await login();
+  await account
+    .getByRole('navigation', { name: 'Conversation history' })
+    .getByRole('button', { name: 'durable first chat', exact: true })
+    .click();
+  await expect(composer).toHaveValue('');
+});
+
+test('recovers an uncertain submission after reload without repeating the model request', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const login = async () => {
+    const setup = account.getByLabel('One-time setup token');
+    await expect(
+      setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+    ).toBeVisible();
+    if (await setup.isVisible()) {
+      await setup.fill(setupToken);
+      await account.getByLabel('Display name').fill('Browser Owner');
+    }
+    await account.getByLabel('Username').fill('browser_owner');
+    await account.getByLabel('Password').fill(password);
+    await account
+      .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+      .click();
+  };
+  await login();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  const prompt = `durable uncertain request ${crypto.randomUUID()}`;
+  await page.route(
+    '**/api/v1/chat/conversations/*/commands',
+    async (route) => {
+      await route.fetch();
+      await route.abort('failed');
+    },
+    { times: 1 },
+  );
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true })
+    .fill(prompt);
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account.getByRole('button', { name: 'Retry submission', exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await login();
+  await expect(
+    account.getByRole('button', { name: 'Retry submission', exact: true }),
+  ).toBeVisible();
+  await expect(
+    account
+      .getByRole('button', { name: 'Send', exact: true })
+      .filter({ visible: true }),
+  ).toBeDisabled();
+  await account
+    .getByRole('button', { name: 'Retry submission', exact: true })
+    .click();
+  await expect(
+    account.getByRole('button', { name: 'Retry submission', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  const requests = (await (
+    await page.request.get('http://127.0.0.1:4175/requests')
+  ).json()) as { prompt: string }[];
+  expect(requests.filter((item) => item.prompt === prompt)).toHaveLength(1);
+  await page.reload();
+  await login();
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue('');
+  await expect(
+    account.getByRole('button', { name: 'Retry submission', exact: true }),
   ).toHaveCount(0);
 });
 
