@@ -11,6 +11,7 @@ type ProviderConfig = {
 
 export type ModelEvent =
   | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string }
   | {
       type: 'finish';
       reason: string;
@@ -53,6 +54,8 @@ export function createGenerator(config: ProviderConfig): Generate {
     });
     for await (const part of result.stream) {
       if (part.type === 'error') throw new Error('Provider generation failed');
+      if (part.type === 'reasoning-delta')
+        yield { type: 'reasoning', text: part.text };
       if (part.type === 'text-delta') yield { type: 'text', text: part.text };
       if (part.type === 'finish') {
         const reported = part.totalUsage;

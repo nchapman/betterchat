@@ -1,0 +1,19 @@
+.provider-reasoning {
+  margin-block: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  min-width: 0;
+}
+.provider-reasoning summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.provider-reasoning pre {
+  max-height: 20rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.5;
+}

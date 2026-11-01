@@ -17,6 +17,7 @@ export const chatMessageSchema = z.object({
   id: z.uuid(),
   role: z.enum(['user', 'assistant']),
   text: z.string(),
+  reasoning: z.string().max(32_000).optional(),
   // A retained pre-replacement answer remains inspectable but is not model context.
   outdated: z.boolean().optional(),
 });
@@ -24,6 +25,7 @@ export const chatRunSchema = z.object({
   id: z.uuid(),
   status: z.enum(['running', 'completed', 'failed', 'cancelled']),
   awaitingFirstToken: z.boolean(),
+  reasoning: z.string().max(32_000).optional(),
   replacesResponse: z.boolean(),
   error: z.string().optional(),
   finishReason: z.string().optional(),

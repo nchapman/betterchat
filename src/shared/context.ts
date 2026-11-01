@@ -117,7 +117,9 @@ export function assembleContext(
   >,
   defaults: Defaults,
 ) {
-  let messages = state.messages.filter((message) => !message.outdated);
+  let messages = state.messages
+    .filter((message) => !message.outdated)
+    .map(({ id, role, text }) => ({ id, role, text }));
   if (state.compaction) {
     const start = messages.findIndex(
       (message) =>

@@ -27,6 +27,7 @@ import type { ChatMessage, Conversation } from '../../../shared/chat';
 import type { ModelCatalog } from '../../../shared/models';
 import type { ProviderSummary } from '../../../shared/providers';
 import './chat.css';
+import { ProviderReasoning } from './provider-reasoning';
 
 export function SpikeChat({
   serverUrl,
@@ -225,7 +226,9 @@ function AssistantMessage() {
       className="chat-message assistant-message"
     >
       <span className="message-label">Assistant</span>
-      <MessagePrimitive.Parts components={{ Text: RichText }} />
+      <MessagePrimitive.Parts
+        components={{ Text: RichText, Reasoning: ProviderReasoning }}
+      />
       <MessageCopy />
     </MessagePrimitive.Root>
   );
@@ -358,6 +361,9 @@ export function ChatSession({
       id: message.id,
       role: message.role,
       content: [
+        ...(message.role === 'assistant' && message.reasoning
+          ? [{ type: 'reasoning' as const, text: message.reasoning }]
+          : []),
         {
           type: 'text',
           text: message.outdated
@@ -555,7 +561,9 @@ export function ChatSession({
               : busy
                 ? 'Working'
                 : running
-                  ? 'Generating'
+                  ? conversation.run?.reasoning
+                    ? 'Receiving reasoning'
+                    : 'Generating'
                   : conversation.run?.status === 'failed'
                     ? 'Failed'
                     : conversation.run?.status === 'cancelled'
@@ -582,6 +590,14 @@ export function ChatSession({
           <ThreadPrimitive.Messages
             components={{ UserMessage, AssistantMessage }}
           />
+          {conversation.run?.reasoning && (
+            <section aria-label="Pending provider reasoning">
+              <ProviderReasoning
+                text={conversation.run.reasoning}
+                label="Provider reasoning (no answer yet)"
+              />
+            </section>
+          )}
           <ThreadPrimitive.ScrollToBottom className="text-button">
             Jump to latest
           </ThreadPrimitive.ScrollToBottom>
@@ -589,8 +605,8 @@ export function ChatSession({
         {conversation.run?.awaitingFirstToken &&
           conversation.run.replacesResponse && (
             <p className="field-help">
-              The previous answer is shown until the replacement starts. It does
-              not answer the edited message.
+              The previous answer is shown until replacement answer text
+              arrives. It does not answer the edited message.
             </p>
           )}
         {conversation.run?.error && (

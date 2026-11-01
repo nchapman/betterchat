@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { FIXTURE_REASONING } from '../fixtures/openai.js';
 
 // One bounded spike backend is shared by these scenarios.
 test.describe.configure({ mode: 'default' });
@@ -269,6 +270,112 @@ test('invalidates a diagram preview when the streamed source changes and preserv
     .click();
   await expect(block.getByRole('alert')).toContainText('Diagram unavailable:');
   await expect(block.locator('pre')).toContainText('B[After] — done.');
+});
+
+test('shows explicit reasoning separately, reconnects during reasoning, and never resends it as context', async ({
+  page,
+  request,
+  context,
+  browserName,
+}) => {
+  if (browserName === 'chromium')
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 375, height: 812 });
+  let tracking = 0;
+  await page.route('https://tracker.invalid/**', (route) => {
+    tracking++;
+    return route.abort();
+  });
+  await openChat(page);
+  const prompt = `[reasoning] [hold] ${crypto.randomUUID()}`;
+  await send(page, prompt);
+  await expect(status(page)).toHaveText('Receiving reasoning');
+  let pending = page.getByRole('region', {
+    name: 'Pending provider reasoning',
+  });
+  await expect(pending.locator('pre')).toBeHidden();
+  await pending.locator('summary').click();
+  await expect(pending.locator('pre')).toHaveText(FIXTURE_REASONING);
+  await expect(pending.locator('script, img, a')).toHaveCount(0);
+  await page.reload();
+  await page.getByLabel('Spike access token').fill(token);
+  await page.getByRole('button', { name: 'Open chat' }).click();
+  await expect(status(page)).toHaveText('Receiving reasoning');
+  pending = page.getByRole('region', { name: 'Pending provider reasoning' });
+  await expect(pending.locator('pre')).toHaveText(FIXTURE_REASONING);
+  await expect(pending.locator('pre')).toBeHidden();
+  expect(
+    (
+      await request.post('http://127.0.0.1:4175/release', { data: { prompt } })
+    ).ok(),
+  ).toBe(true);
+  await expect(status(page)).toHaveText('Ready');
+  await expect(pending).toHaveCount(0);
+  const answer = page.locator('.assistant-message').last();
+  const reasoning = answer.locator('.provider-reasoning');
+  await expect(reasoning.locator('pre')).toBeHidden();
+  await reasoning.locator('summary').click();
+  await expect(reasoning.locator('pre')).toHaveText(FIXTURE_REASONING);
+  await answer
+    .getByRole('button', { name: 'Copy message', exact: true })
+    .click();
+  if (browserName === 'chromium')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      `Fixture: ${prompt} — done.`,
+    );
+  else {
+    const input = page.getByRole('textbox', { name: 'Message', exact: true });
+    await input.press('ControlOrMeta+v');
+    await expect(input).toHaveValue(`Fixture: ${prompt} — done.`);
+  }
+  expect(tracking).toBe(0);
+  expect(await page.evaluate(() => 'reasoningAttack' in window)).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  const followup = `follow-up ${crypto.randomUUID()}`;
+  await send(page, followup);
+  await expect(status(page)).toHaveText('Ready');
+  const calls = (await (
+    await request.get('http://127.0.0.1:4175/requests')
+  ).json()) as { prompt: string; messages: { content: string }[] }[];
+  const call = calls.findLast((entry) => entry.prompt === followup);
+  expect(call).toBeDefined();
+  expect(JSON.stringify(call!.messages)).not.toContain(
+    'Provider-only analysis',
+  );
+  expect(JSON.stringify(call!.messages)).toContain(
+    `Fixture: ${prompt} — done.`,
+  );
+});
+
+test('keeps reasoning-only failures inspectable and explicitly retries for an answer', async ({
+  page,
+}) => {
+  await openChat(page);
+  const prompt = `[reasoning-only] ${crypto.randomUUID()}`;
+  await send(page, prompt);
+  await expect(status(page)).toHaveText('Failed');
+  await expect(page.getByRole('alert')).toContainText(
+    'reasoning but no answer',
+  );
+  const pending = page.getByRole('region', {
+    name: 'Pending provider reasoning',
+  });
+  await pending.locator('summary').click();
+  await expect(pending.locator('pre')).toHaveText(FIXTURE_REASONING);
+  await expect(page.locator('.assistant-message')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry failed response' }).click();
+  await expect(status(page)).toHaveText('Ready');
+  await expect(pending).toHaveCount(0);
+  await expect(page.locator('.user-message')).toHaveCount(1);
+  await expect(page.locator('.assistant-message')).toHaveCount(1);
+  await expect(page.locator('.assistant-message .rich-text')).toHaveText(
+    `Fixture: ${prompt} — done.`,
+  );
+  await expect(
+    page.locator('.assistant-message .provider-reasoning pre'),
+  ).toHaveText(FIXTURE_REASONING);
 });
 
 test('keeps an incomplete streamed code fence readable and copyable after Stop', async ({

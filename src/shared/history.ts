@@ -55,8 +55,11 @@ export function exportConversation(
     conversation.messages
       .map(
         (message) =>
-          `## ${message.role === 'user' ? 'You' : 'Assistant'}${message.outdated ? ' (previous answer, excluded from context)' : ''}\n\n${escape(message.text)}\n`,
+          `## ${message.role === 'user' ? 'You' : 'Assistant'}${message.outdated ? ' (previous answer, excluded from context)' : ''}\n\n${message.reasoning !== undefined ? `### Provider reasoning\n\n${escape(message.reasoning)}\n\n### Answer\n\n` : ''}${escape(message.text)}\n`,
       )
-      .join('\n')
+      .join('\n') +
+    (conversation.run?.reasoning !== undefined
+      ? `\n## Provider reasoning (${conversation.run.status}, pending answer)\n\n${escape(conversation.run.reasoning)}\n`
+      : '')
   );
 }

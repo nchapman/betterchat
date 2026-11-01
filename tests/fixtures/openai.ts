@@ -2,6 +2,9 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 
+export const FIXTURE_REASONING =
+  'Provider-only analysis 🪐: <script>window.reasoningAttack = true</script> ![tracking](https://tracker.invalid/reasoning)';
+
 const requestSchema = z.object({
   model: z.enum(['fixture-model', 'fixture-alternate']),
   stream: z.literal(true),
@@ -101,7 +104,16 @@ export function createOpenAIFixture() {
           if (!finished) record.aborted = true;
           release?.();
         });
-        const chunk = (content: string, finishReason: string | null = null) =>
+        const exposedReasoning =
+          prompt.includes('[reasoning]') || prompt.includes('[reasoning-only]');
+        const reasoningOnly =
+          prompt.includes('[reasoning-only]') &&
+          requests.filter((request) => request.prompt === prompt).length === 1;
+        const chunk = (
+          content: string,
+          finishReason: string | null = null,
+          reasoning = false,
+        ) =>
           JSON.stringify({
             id: 'chatcmpl-fixture',
             object: 'chat.completion.chunk',
@@ -119,22 +131,29 @@ export function createOpenAIFixture() {
             choices: [
               {
                 index: 0,
-                delta: { role: 'assistant', content },
+                delta: {
+                  role: 'assistant',
+                  ...(reasoning ? { reasoning_content: content } : { content }),
+                },
                 finish_reason: finishReason,
               },
             ],
           });
         try {
           await stream.writeSSE({
-            data: chunk(prompt.includes('[empty]') ? '' : `Fixture: ${prompt}`),
+            data: exposedReasoning
+              ? chunk(FIXTURE_REASONING, null, true)
+              : chunk(prompt.includes('[empty]') ? '' : `Fixture: ${prompt}`),
           });
           await wait;
           if (stream.aborted) return;
           if (prompt.includes('[partial-fail]')) return;
+          if (exposedReasoning && !reasoningOnly)
+            await stream.writeSSE({ data: chunk(`Fixture: ${prompt}`) });
           await stream.writeSSE({
             data: chunk(
-              prompt.includes('[empty]') ? '' : ' — done.',
-              prompt.includes('[length]') ? 'length' : 'stop',
+              prompt.includes('[empty]') || reasoningOnly ? '' : ' — done.',
+              prompt.includes('[length]') || reasoningOnly ? 'length' : 'stop',
             ),
           });
           await stream.writeSSE({ data: '[DONE]' });

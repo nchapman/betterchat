@@ -60,6 +60,16 @@ export const backupSchema = z
           message: 'Invalid document project reference.',
         });
     for (const conversation of backup.conversations) {
+      if (
+        conversation.messages.some(
+          (message) =>
+            message.role !== 'assistant' && message.reasoning !== undefined,
+        )
+      )
+        context.addIssue({
+          code: 'custom',
+          message: 'Provider reasoning is assistant-only.',
+        });
       const ids = new Set(conversation.messages.map((message) => message.id));
       if (
         conversation.run?.context?.messageIds.some((id) => !ids.has(id)) ||

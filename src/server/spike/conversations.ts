@@ -508,6 +508,10 @@ export class ConversationService {
     }, this.timeoutMs);
     timer.unref();
     let output: ChatMessage | undefined;
+    let generatedLength = 0;
+    let pendingText = '';
+    let reasoningWithoutAnswer = false;
+    let outputLimitExceeded = false;
     let checkpointLength = 0;
     let checkpointAt = 0;
     let finishReason: string | undefined;
@@ -530,22 +534,46 @@ export class ConversationService {
           continue;
         }
         if (!event.text) continue;
-        if (!output) {
-          if (run.replacesResponse) entry.state.messages.pop();
-          output = { id: randomUUID(), role: 'assistant', text: '' };
-          entry.state.messages.push(output);
-          run.awaitingFirstToken = false;
-        }
-        if (output.text.length + event.text.length > 32_000)
+        if (generatedLength + event.text.length > 32_000) {
+          outputLimitExceeded = true;
           throw new Error('Output limit');
-        output.text += event.text;
+        }
+        generatedLength += event.text.length;
+        const firstReasoning =
+          event.type === 'reasoning' && !output?.reasoning && !run.reasoning;
+        let firstAnswer = false;
+        if (event.type === 'reasoning') {
+          if (output) output.reasoning = (output.reasoning ?? '') + event.text;
+          else run.reasoning = (run.reasoning ?? '') + event.text;
+        } else {
+          if (!output) {
+            pendingText += event.text;
+            if (pendingText.trim()) {
+              if (run.replacesResponse) entry.state.messages.pop();
+              output = {
+                id: randomUUID(),
+                role: 'assistant',
+                text: pendingText,
+                ...(run.reasoning !== undefined
+                  ? { reasoning: run.reasoning }
+                  : {}),
+              };
+              delete run.reasoning;
+              firstAnswer = true;
+              entry.state.messages.push(output);
+              run.awaitingFirstToken = false;
+            }
+          } else output.text += event.text;
+        }
         if (
+          firstReasoning ||
+          firstAnswer ||
           checkpointLength === 0 ||
-          output.text.length - checkpointLength >= 256 ||
+          generatedLength - checkpointLength >= 256 ||
           Date.now() - checkpointAt >= 400
         ) {
           this.publish(entry);
-          checkpointLength = output.text.length;
+          checkpointLength = generatedLength;
           checkpointAt = Date.now();
         } else {
           // Keep the in-memory spike's token-level stream responsiveness while
@@ -557,6 +585,11 @@ export class ConversationService {
         if (timedOut) throw new Error('Timeout');
         if (run.status === 'running') run.status = 'cancelled';
       } else {
+        reasoningWithoutAnswer =
+          !output &&
+          !!run.reasoning &&
+          !!finishReason &&
+          ['stop', 'length'].includes(finishReason);
         if (
           !output ||
           !finishReason ||
@@ -569,11 +602,15 @@ export class ConversationService {
     } catch (cause) {
       if (run.status !== 'cancelled') {
         run.status = 'failed';
-        run.error = timedOut
-          ? 'The model request timed out. You can retry.'
-          : cause instanceof ConversationPersistenceError
-            ? 'The conversation could not be saved. Reconnect before retrying.'
-            : 'The model request failed or returned an incomplete response. Check the server provider configuration, then retry.';
+        run.error = outputLimitExceeded
+          ? 'The response exceeded the combined reasoning and answer limit. Request a shorter response or lower the output budget, then retry.'
+          : reasoningWithoutAnswer
+            ? 'The model returned reasoning but no answer. Increase the output budget, then retry.'
+            : timedOut
+              ? 'The model request timed out. You can retry.'
+              : cause instanceof ConversationPersistenceError
+                ? 'The conversation could not be saved. Reconnect before retrying.'
+                : 'The model request failed or returned an incomplete response. Check the server provider configuration, then retry.';
       }
       controller.abort();
     } finally {

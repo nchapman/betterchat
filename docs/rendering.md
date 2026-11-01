@@ -17,7 +17,33 @@ Raw HTML is skipped; no raw-HTML parser or `dangerouslySetInnerHTML` is used. Ma
 
 Remote Markdown images are replaced with an explanatory placeholder and never automatically requested. This avoids tracking/exfiltration through model-supplied image URLs. Future authenticated attachment previews are a separate capability.
 
-KaTeX runs with trusted commands disabled, bounded macro expansion, and bounded sizing. Mermaid fences now offer explicit previews through a restricted flowchart/sequence parser and React-created SVG, not the full Mermaid runtime. Configuration, callbacks, styles, HTML, external resources, and unsupported syntax are rejected. Source stays available and any streamed source change invalidates the preview. See [supported diagrams and limits](diagrams.md). Citations/source panels, explicit provider reasoning, themes, and broader release accessibility/performance checks remain roadmap work.
+KaTeX runs with trusted commands disabled, bounded macro expansion, and bounded sizing. Mermaid fences now offer explicit previews through a restricted flowchart/sequence parser and React-created SVG, not the full Mermaid runtime. Configuration, callbacks, styles, HTML, external resources, and unsupported syntax are rejected. Source stays available and any streamed source change invalidates the preview. See [supported diagrams and limits](diagrams.md). Explicit provider reasoning now has its own collapsed, literal-text disclosure and copy action; see [reasoning](reasoning.md). Citations/source panels, themes, and broader release accessibility/performance checks remain roadmap work.
+
+## Explicit reasoning slice verification
+
+`pnpm check` passes **286 tests across 37 files**. The production browser matrix
+contains **35 cases per engine** (Chromium, Firefox, WebKit; 105 total). Coverage
+includes real SDK reasoning events, real SQLite checkpoints and restart recovery,
+edit/Stop/retry retention, ownership, backup roundtrips, explicit context omission,
+collapsed/literal rendering, clipboard separation, and reconnect during reasoning.
+
+Manual 375px Chrome used the saved local connection and exact
+`unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL` model. Asking for
+`(84 + 96 + 108) / 3` produced answer **96**, plus **456 code units** of explicitly
+exposed provider reasoning in a separate, initially collapsed panel. Expanding
+worked; **Copy reasoning** exactly matched that field, while **Copy message**
+retained only the raw answer (`\n96`, including its leading newline). Reload
+preserved both fields and collapsed the reasoning again. A graceful server restart
+also retained answer 96 and the 456-unit reasoning field. Document and viewport
+widths remained 375px with reasoning expanded; no alert appeared.
+
+A leading-whitespace checkpoint regression failed before the fix: first reasoning
+and first answer now persist immediately rather than waiting for the next batching
+threshold. Review suggested clearer output-limit guidance; a regression first
+confirmed the generic provider-configuration error, then passed with guidance to
+request a shorter response or lower the budget at the combined storage cap. This
+is distinct from a provider reasoning-only finish, which suggests increasing its
+output budget. No critical/important review findings remain.
 
 ## Diagram slice verification
 
