@@ -1,3 +1,4 @@
+import { pdfAdmission } from './resource-admission.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +22,7 @@ const limitMessage =
 export async function exportPdf(
   text: string,
   signal: AbortSignal,
+  ownerId?: string,
 ): Promise<Uint8Array> {
   if (signal.aborted) throw new PdfExportError(400, 'PDF export cancelled.');
   if (Buffer.byteLength(text, 'utf8') > PDF_INPUT_LIMIT)
@@ -30,6 +32,9 @@ export async function exportPdf(
       429,
       'PDF export is busy. Please retry shortly, or use Markdown/JSON.',
     );
+  const lease = ownerId ? pdfAdmission.acquire(ownerId) : undefined;
+  const releaseChild = lease?.retain();
+  lease?.release();
   active++;
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
   return new Promise((resolve, reject) => {
@@ -47,6 +52,7 @@ export async function exportPdf(
       );
     } catch {
       active--;
+      releaseChild?.();
       reject(
         new PdfExportError(
           503,
@@ -98,6 +104,7 @@ export async function exportPdf(
     // close also occurs after a failed spawn, and only after all stdio is closed.
     child.once('close', (code) => {
       active--;
+      releaseChild?.();
       if (done) return;
       if (code === 2) return fail(400, limitMessage);
       if (code !== 0 || !size)

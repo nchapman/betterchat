@@ -40,8 +40,9 @@ payload under an accepted request ID is rejected.
   deliberately lossy; image details/color can change.
 - Two children globally, 10-second worker deadline, bounded input/output, empty
   child environment, 128 MiB V8 heap, and cancellation until child close. These
-  are not OS sandbox, native-memory/RSS, per-account fairness, or request-rate
-  guarantees. Untrusted multi-tenant deployment remains a release gate.
+  are not OS sandbox or native-memory/RSS guarantees. Separate [per-account
+  admission](resource-admission.md) now enforces one preparation in flight and
+  12 starts per rolling minute. Untrusted multi-tenant deployment remains a gate.
 - Connection configuration is fingerprinted before asynchronous discovery and
   rechecked after preparation. Original ownership/hash/metadata is checked again
   after normalization; concurrent conversation changes fail revision validation
@@ -121,10 +122,10 @@ environment. Reproducible commands above are the durable evidence entry points.
 ## Review disposition and remaining gates
 
 Review found suggestions, no blocking findings. The container proof is documented
-above. Broader rate/fair-admission controls for image preparation and PDF export,
-cheap preflight rejection before expensive work, native RSS/sandbox enforcement,
-provider-config quarantine, and distinguishing discovery outages from unknown
-capabilities remain explicit release hardening work. A degraded catalog currently
+above. Per-account image/PDF concurrency/rate controls and cheap preflight
+rejection are now implemented; see `resource-admission.md`. Native RSS/sandbox
+enforcement, broader request limiting, provider-config quarantine, and distinguishing
+discovery outages from unknown capabilities remain release hardening work. A degraded catalog currently
 fails closed and may require waiting for its short cache expiry before retrying.
 
 Nonblocking UI refinements are deferred: preselecting the active set instead of

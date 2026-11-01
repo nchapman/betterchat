@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { normalizeVisionImages } from './vision-normalizer.js';
+import { ResourceLease } from './resource-admission.js';
 
 const signal = () => new AbortController().signal;
 const png = (w = 12, h = 6) => createCanvas(w, h).toBuffer('image/png');
@@ -94,6 +95,30 @@ describe('real vision worker', () => {
         signal(),
       ),
     ).rejects.toMatchObject({ status: expect.toBeOneOf([400, 503]) });
+  });
+
+  it('retains a real cancelled child lease after the request releases its reference', async () => {
+    let released = false;
+    let close!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      close = resolve;
+    });
+    const lease = new ResourceLease(() => {
+      released = true;
+      close();
+    });
+    const controller = new AbortController();
+    const work = normalizeVisionImages([input()], controller.signal, lease);
+    controller.abort();
+    try {
+      await expect(work).rejects.toMatchObject({ status: 400 });
+      lease.release();
+      expect(released).toBe(false);
+    } finally {
+      lease.release();
+      await closed;
+    }
+    expect(released).toBe(true);
   });
 
   it('cancels before spawn and in flight, retains slots until close, then recovers', async () => {

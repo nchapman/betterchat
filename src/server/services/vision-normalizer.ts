@@ -1,3 +1,4 @@
+import { type ResourceLease } from './resource-admission.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { imageSize } from 'image-size';
@@ -22,6 +23,7 @@ export class VisionNormalizationError extends Error {
 export async function normalizeVisionImages(
   inputs: { bytes: Uint8Array; format: 'png' | 'jpg' | 'jpeg' }[],
   signal: AbortSignal,
+  lease?: ResourceLease,
 ): Promise<{ data: Uint8Array; width: number; height: number }[]> {
   const error = (status: 400 | 413 | 429 | 503, message: string) =>
     new VisionNormalizationError(status, message);
@@ -59,6 +61,7 @@ export async function normalizeVisionImages(
       format,
     })),
   );
+  const releaseChild = lease?.retain();
   active++;
   return new Promise((resolve, reject) => {
     const ts = import.meta.url.endsWith('.ts');
@@ -80,6 +83,7 @@ export async function normalizeVisionImages(
       );
     } catch {
       active--;
+      releaseChild?.();
       reject(error(503, 'Image normalizer could not start.'));
       return;
     }
@@ -118,6 +122,7 @@ export async function normalizeVisionImages(
     // Never release on abort/error: the slot belongs to the child until close.
     child.once('close', (code) => {
       active--;
+      releaseChild?.();
       if (done) return;
       if (code === 2) return fail(400, 'Image could not be decoded safely.');
       if (code === 3)

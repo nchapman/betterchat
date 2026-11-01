@@ -329,3 +329,53 @@ it.each(['revision', 'connection'] as const)(
   },
   10000,
 );
+
+it('rejects stale and invalid retry commands before HTTP discovery', async () => {
+  const f = await fixture();
+  try {
+    const stale = f.command();
+    expect((await f.select(f.upload().id)).status).toBe(200);
+    expect((await f.post('commands', stale)).status).toBe(409);
+    expect(
+      (
+        await f.post('commands', {
+          ...f.command(),
+          action: 'retry',
+          text: undefined,
+        })
+      ).status,
+    ).toBe(409);
+    expect(f.modelRequests()).toBe(0);
+    expect(f.requests).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+it('admits one preparation per account while another account independently proceeds', async () => {
+  const f = await fixture(true, true);
+  const other = await fixture(true, true);
+  let pending: Promise<Response> | undefined;
+  let otherPending: Promise<Response> | undefined;
+  try {
+    await f.select(f.upload().id);
+    pending = Promise.resolve(f.post('commands', f.command()));
+    await f.entered.promise;
+    expect((await f.post('commands', f.command())).status).toBe(429);
+    expect(f.modelRequests()).toBe(1);
+    await other.select(other.upload().id);
+    otherPending = Promise.resolve(other.post('commands', other.command()));
+    await other.entered.promise;
+    expect(other.modelRequests()).toBe(1);
+    f.release.resolve();
+    other.release.resolve();
+    expect((await pending).status).toBe(202);
+    expect((await otherPending).status).toBe(202);
+    await Promise.all([f.finished(), other.finished()]);
+  } finally {
+    f.release.resolve();
+    other.release.resolve();
+    await Promise.all([pending, otherPending]);
+    await Promise.all([f.close(), other.close()]);
+  }
+});

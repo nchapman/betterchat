@@ -1,3 +1,4 @@
+import { retrieveIndexed } from './document-index.js';
 import { validateImageSignature } from './document-ocr.js';
 import { fileStore, StorageUnavailableError } from '../storage/file-store.js';
 import { collectGarbage } from '../storage/lifecycle.js';
@@ -8,6 +9,7 @@ import { documents, documentGarbage, projects, users } from '../db/schema.js';
 import type { openDatabase } from '../db/database.js';
 import { ChatError } from '../spike/conversations.js';
 import {
+  documentQuerySchema,
   documentRecordSchema,
   documentSchema,
   documentNameSchema,
@@ -119,36 +121,6 @@ export function validateRecord(record: DocumentRecord) {
 }
 function normalized<T extends { error: string | null }>(row: T) {
   return { ...row, error: row.error ?? undefined };
-}
-function chunks(record: DocumentRecord): DocumentContext['sources'] {
-  const output: DocumentContext['sources'] = [];
-  let text = '',
-    startLine = 1,
-    endLine = 1;
-  const flush = () => {
-    if (text.trim())
-      output.push({
-        documentId: record.id,
-        name: record.name,
-        sha256: record.sha256,
-        startLine,
-        endLine,
-        text,
-      });
-    text = '';
-  };
-  const lines = record.content.split('\n');
-  for (const [index, line] of lines.entries()) {
-    // Bound every excerpt, including a single very long line, without splitting Unicode pairs.
-    for (const char of line + (index < lines.length - 1 ? '\n' : '')) {
-      if (text.length + char.length > 1800) flush();
-      if (!text) startLine = index + 1;
-      endLine = index + 1;
-      text += char;
-    }
-  }
-  flush();
-  return output;
 }
 const metadata = {
   id: documents.id,
@@ -503,38 +475,19 @@ export class DocumentService {
     return result;
   }
   retrieve(ownerId: string, input: DocumentQuery): DocumentContext {
-    const candidates = input.documentIds.flatMap((id) => {
+    const parsed = documentQuerySchema.parse(input);
+    const records = parsed.documentIds.map((id) => {
       const row = this.get(ownerId, id);
       if (row.status !== 'ready')
         throw new ChatError(
           409,
           'Document is not ready. Retry or wait for processing.',
         );
-      return chunks(row);
+      return row;
     });
-    const terms = [
-      ...new Set(input.query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []),
-    ];
-    const ranked = candidates
-      .map((source, index) => {
-        const lower = source.text.toLowerCase();
-        return {
-          source,
-          index,
-          score: terms.reduce(
-            (score, term) => score + (lower.includes(term) ? 1 : 0),
-            0,
-          ),
-        };
-      })
-      .filter((item) => !terms.length || item.score > 0)
-      .sort((a, b) => b.score - a.score || a.index - b.index);
-    return {
-      query: input.query,
-      sources: ranked.slice(0, 8).map((item) => item.source),
-      limited: ranked.length < candidates.length || ranked.length > 8,
-    };
+    return retrieveIndexed(this.db, records, parsed.query);
   }
+
   delete(ownerId: string, id: string) {
     this.row(ownerId, id);
     if (this.active?.id === id) this.active.controller.abort();

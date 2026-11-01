@@ -20,8 +20,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
   see `file-storage.md`. Managed subprocess jobs provide persisted states, FIFO
   scheduling, cancellation/retry, shutdown/startup recovery, and input/output/time/heap
   limits. Full power-loss and offsite drills remain release gates.
-- Larger/indexed retrieval and supported embedding policy; representative complex
-  document/table fixtures and multi-document answer-quality checks.
+- Larger retrieval capacity and representative complex document/table fixtures
+  and multi-document answer-quality checks. Local private FTS5 indexing is now
+  implemented with an explicit no-external-embeddings policy (`document-index.md`).
+  Cold rebuilds remain synchronous within current small file/selection bounds.
 - Per-answer frozen evidence, exact linked attribution, and source inspection are
   implemented; see `citations.md`. Larger archive/event payloads remain a gate:
   v2 archives now deduplicate repeated per-answer evidence (8 MB wire / 64 MB
@@ -86,9 +88,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
   all three engines. Current history and consented-vision coverage brings the matrix
   to 42 cases per engine (126 total); OAuth flows still need coverage.
-- Per-account PDF export/image-preparation quotas, fair admission, early stale/busy
-  preflight rejection, and request-rate controls; the two-child global bounds are
-  not multi-tenant abuse boundaries (`pdf-export.md`, `vision.md`).
+- Broader request-rate controls and deployment abuse boundaries. Per-account PDF
+  and vision concurrency/rate budgets, child-close lease retention, and early
+  stale/busy preflight checks are implemented (`resource-admission.md`).
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks,
   and archive import admission/rate controls with maximum-state RSS measurements.

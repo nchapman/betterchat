@@ -457,21 +457,10 @@ export class ConversationService {
     return undefined;
   }
 
-  command(
-    id: string,
-    command: ChatCommand,
-    ownerId?: string,
-    defaults?: Defaults,
-    resources?: CommandResources,
-  ): Conversation {
-    const replay = this.commandResult(id, command, ownerId);
-    if (replay) return replay;
+  /** Nonmutating preflight; command repeats this after asynchronous preparation. */
+  commandReadiness(id: string, command: ChatCommand, ownerId?: string): void {
     const entry = this.entry(id, ownerId);
-    const hash = createHash('sha256')
-      .update(JSON.stringify(command))
-      .digest('hex');
-    const originalState = entry.state;
-    const state = structuredClone(originalState);
+    const state = entry.state;
     if (state.revision !== command.revision)
       throw new ChatError(
         409,
@@ -498,6 +487,35 @@ export class ConversationService {
         429,
         'Conversation command limit reached. Start a new conversation.',
       );
+    if (command.action === 'send' && state.messages.length >= 40)
+      throw new ChatError(
+        429,
+        'Conversation length limit reached. Start a new conversation.',
+      );
+    if (command.action !== 'send') {
+      if (!state.messages.some((message) => message.role === 'user'))
+        throw new ChatError(409, 'There is no user message to retry or edit.');
+      if (command.action === 'retry' && state.run?.status !== 'failed')
+        throw new ChatError(409, 'Only failed generations can be retried.');
+    }
+  }
+
+  command(
+    id: string,
+    command: ChatCommand,
+    ownerId?: string,
+    defaults?: Defaults,
+    resources?: CommandResources,
+  ): Conversation {
+    const replay = this.commandResult(id, command, ownerId);
+    if (replay) return replay;
+    const entry = this.entry(id, ownerId);
+    const hash = createHash('sha256')
+      .update(JSON.stringify(command))
+      .digest('hex');
+    const originalState = entry.state;
+    const state = structuredClone(originalState);
+    this.commandReadiness(id, command, ownerId);
     if (command.action === 'send') {
       if (state.messages.length >= 40)
         throw new ChatError(

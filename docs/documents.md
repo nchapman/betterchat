@@ -5,8 +5,9 @@ DOCX, XLSX, and PNG/JPG/JPEG. CSV/code are reference text, never executed.
 [Offline English OCR](ocr.md) supports images and textless PDF pages; per-answer
 frozen citations and source inspection are implemented. This remains a bounded
 Stage 4 implementation, **not release completion**. [Consented vision inputs](vision.md)
-now send sanitized image pixels separately from OCR excerpts; indexed retrieval,
-larger archives, and stronger sandbox/RSS limits remain outstanding.
+now send sanitized image pixels separately from OCR excerpts. [Local full-text
+indexing](document-index.md) is implemented; larger archives and stronger
+sandbox/RSS limits remain outstanding.
 Originals and derived text use crash-recoverable filesystem storage.
 
 ## Use and consent
@@ -25,8 +26,9 @@ cancellation, or interruption. Failed status refreshes explicitly offer **Reload
 documents**, rather than silently retrying authentication/network failures.
 
 Choose up to five ready files and enter keywords. **Preview excerpts** uses local
-substring matching of case-folded terms, ranked by distinct matches—not semantic
-retrieval. An empty query selects the beginning. Inspect filenames, extracted-line
+SQLite FTS5 word/prefix matching, ignoring case and accents, ranked by distinct
+matches—not semantic retrieval. An empty query selects the beginning; punctuation
+alone matches nothing. See [index lifecycle and benchmarks](document-index.md). Inspect filenames, extracted-line
 ranges, text, and original SHA-256, then explicitly approve **Use document excerpts**.
 Previewing alone changes no context and contacts no model or embeddings service.
 

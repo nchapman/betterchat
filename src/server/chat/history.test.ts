@@ -8,6 +8,7 @@ import { openDatabase } from '../db/database.js';
 import { sessions, users } from '../db/schema.js';
 import { ConversationService } from '../spike/conversations.js';
 import { SqliteConversationPersistence } from './persistence.js';
+import { pdfAdmission } from '../services/resource-admission.js';
 import { AccountService } from '../services/accounts.js';
 import { createApp } from '../app.js';
 import { exportConversation, conversationTitle } from '../../shared/history.js';
@@ -254,6 +255,61 @@ describe('history organization, search, and export', () => {
         'markdown',
       ),
     ).not.toContain('<script>');
+  });
+  it('returns the PDF quota contract over authenticated HTTP while another owner can export', async () => {
+    const { app, service, owner, other } = fixture();
+    const state = await send(service, owner, 'Busy PDF');
+    const otherState = await send(service, other, 'Independent PDF');
+    // Hold the same lease an actual PDF child retains until close, avoiding
+    // timing assumptions about authentication microtasks and worker startup.
+    const lease = pdfAdmission.acquire(owner);
+    try {
+      const [blocked, independent] = await Promise.all([
+        app.request(
+          `/api/v1/chat/conversations/${state.id}/export?format=pdf`,
+          {
+            headers: { Authorization: `Bearer ${owner}` },
+          },
+        ),
+        app.request(
+          `/api/v1/chat/conversations/${otherState.id}/export?format=pdf`,
+          {
+            headers: { Authorization: `Bearer ${other}` },
+          },
+        ),
+      ]);
+      expect(independent.status).toBe(200);
+      expect(independent.headers.get('content-type')).toBe('application/pdf');
+      expect(
+        Buffer.from(await independent.arrayBuffer())
+          .subarray(0, 5)
+          .toString(),
+      ).toBe('%PDF-');
+      expect(blocked.status).toBe(429);
+      expect
+        .soft(await blocked.json())
+        .toMatchObject({ error: { code: 'PDF_EXPORT_FAILED' } });
+      expect(blocked.headers.get('Retry-After')).toBe('1');
+    } finally {
+      lease.release();
+    }
+  });
+  it('returns the PDF quota contract when the authenticated owner exhausts starts', async () => {
+    const { app, service, owner } = fixture();
+    const state = await send(service, owner, 'Rate limited PDF');
+    for (let i = 0; i < 12; i++) pdfAdmission.acquire(owner).release();
+    const response = await app.request(
+      `/api/v1/chat/conversations/${state.id}/export?format=pdf`,
+      {
+        headers: { Authorization: `Bearer ${owner}` },
+      },
+    );
+    expect(response.status).toBe(429);
+    expect
+      .soft(await response.json())
+      .toMatchObject({ error: { code: 'PDF_EXPORT_FAILED' } });
+    expect(response.headers.get('Retry-After')).toMatch(/^[1-9]\d*$/);
+    expect(Number(response.headers.get('Retry-After'))).toBeLessThanOrEqual(60);
   });
   it('downloads an owner-private searchable PDF without modifying the conversation', async () => {
     const { app, service, owner, other } = fixture();

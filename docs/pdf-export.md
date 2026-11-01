@@ -34,10 +34,10 @@ alternatives. Font provenance, SHA-256, and SIL license are in `assets/pdf/`.
 - Input/page/output errors recommend Markdown/JSON. These are ceilings, not a
   guarantee that every document below them fits the heap/time budget.
 
-V8 heap limits are not OS/RSS isolation. Per-account quotas, fair admission and
-request-rate limits remain release hardening: one account can occupy both global
-slots, and repeated exports consume CPU. Do not treat this as a production-ready
-public/multi-tenant abuse boundary. The deployment-level process/memory/network
+V8 heap limits are not OS/RSS isolation. [Per-account admission](resource-admission.md)
+now limits exports to one in flight and 12 starts per rolling minute, retaining
+leases until child close. One account cannot occupy both global slots. This is
+not a complete production-ready public/multi-tenant abuse boundary. The deployment-level process/memory/network
 sandbox remains an operator responsibility.
 
 ## Verification
@@ -77,7 +77,7 @@ for active content, and rendered nonblank pixels using the embedded font.
 ## Review disposition
 
 Review found no blocking issues. The client deadline suggestion was reproduced
-and fixed; the container check is documented above. Per-user fairness/rate control
-is explicitly deferred to release hardening rather than represented by the global
-concurrency cap. A repeated suggestion about corrupted model-override records was
+and fixed; the container check is documented above. Per-account concurrency/rate
+control and its authenticated HTTP error contract are now verified separately in
+`resource-admission.md`; broader operational limits remain release gates. A repeated suggestion about corrupted model-override records was
 already triaged in `model-capabilities.md` and is unrelated to PDF export.

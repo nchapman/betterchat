@@ -527,9 +527,11 @@ export function Documents({
             />
           </label>
           <p>
-            Choose up to five files. Keyword matching ranks chunks containing
-            your terms; blank selects the beginning of files. At most eight
-            1,800-character excerpts are included.
+            Choose up to five files. Local full-text indexing matches words and
+            prefixes, ignoring case and accents. Up to 32 distinct terms are
+            used; chunks matching more terms rank first. Blank selects the
+            beginning of files. At most eight 1,800-character excerpts are
+            included. No embedding service receives your files.
           </p>
           <button
             type="button"

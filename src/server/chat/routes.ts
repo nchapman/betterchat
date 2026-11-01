@@ -1,3 +1,7 @@
+import {
+  ResourceAdmissionError,
+  visionAdmission,
+} from '../services/resource-admission.js';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { imageSourceSchema, type ImageSource } from '../../shared/images.js';
@@ -148,7 +152,10 @@ export function chatRoutes(
     })(context, next),
   );
   app.onError((error, context) => {
+    if (error instanceof ResourceAdmissionError)
+      context.header('Retry-After', String(error.retryAfter));
     if (
+      error instanceof ResourceAdmissionError ||
       error instanceof VisionNormalizationError ||
       error instanceof ChatError ||
       error instanceof ProviderError ||
@@ -676,6 +683,7 @@ export function chatRoutes(
         const bytes = await exportPdf(
           exportConversation(conversation, 'text'),
           context.req.raw.signal,
+          context.get('userId'),
         );
         context.header('Content-Type', 'application/pdf');
         context.header(
@@ -684,8 +692,18 @@ export function chatRoutes(
         );
         return context.body(new Uint8Array(bytes));
       } catch (error) {
-        if (!(error instanceof PdfExportError)) throw error;
-        if (error.status === 429) context.header('Retry-After', '2');
+        if (
+          !(error instanceof PdfExportError) &&
+          !(error instanceof ResourceAdmissionError)
+        )
+          throw error;
+        if (error.status === 429)
+          context.header(
+            'Retry-After',
+            error instanceof ResourceAdmissionError
+              ? String(error.retryAfter)
+              : '2',
+          );
         return context.json(
           { error: { code: 'PDF_EXPORT_FAILED', message: error.message } },
           error.status,
@@ -837,6 +855,11 @@ export function chatRoutes(
       context.get('userId'),
     );
     if (replay) return context.json(replay, 202);
+    service.commandReadiness(
+      context.req.param('id'),
+      command.data,
+      context.get('userId'),
+    );
     if (command.data.providerId) {
       if (!providers)
         throw new ProviderError(404, 'Provider connection not found.');
@@ -870,66 +893,76 @@ export function chatRoutes(
             ),
           )
           .digest('hex');
-      const preparedForConnection = connectionFingerprint();
-      const catalog = await providers.models(
-        context.get('userId'),
-        command.data.providerId,
-      );
-      const model = command.data.model ?? defaults.model;
-      if (
-        catalog.models.find((item) => item.id === model)?.capabilities
-          ?.imageInput !== true
-      )
-        throw new ChatError(
-          409,
-          'The selected model does not explicitly support image input.',
-        );
-      const originals = conversation.imageSources.map((source) => {
-        const original = originalImage(
+      if (context.req.raw.signal.aborted)
+        throw new ChatError(400, 'Request cancelled before acceptance.');
+      const lease = visionAdmission.acquire(context.get('userId'));
+      try {
+        const preparedForConnection = connectionFingerprint();
+        const catalog = await providers.models(
           context.get('userId'),
-          source.documentId,
+          command.data.providerId,
         );
+        const model = command.data.model ?? defaults.model;
         if (
-          (
-            ['documentId', 'name', 'sha256', 'bytes', 'mediaType'] as const
-          ).some((key) => source[key] !== original.source[key])
+          catalog.models.find((item) => item.id === model)?.capabilities
+            ?.imageInput !== true
         )
-          throw new ChatError(409, 'Selected image metadata has changed.');
-        return original;
-      });
-      const normalized = await normalizeVisionImages(
-        originals,
-        context.req.raw.signal,
-      );
-      for (const original of originals) {
-        const current = originalImage(
-          context.get('userId'),
-          original.source.documentId,
-        );
-        if (JSON.stringify(current.source) !== JSON.stringify(original.source))
           throw new ChatError(
             409,
-            'Selected image changed during preparation.',
+            'The selected model does not explicitly support image input.',
           );
-      }
-      if (connectionFingerprint() !== preparedForConnection)
-        throw new ChatError(
-          409,
-          'The selected connection changed during image preparation. Review it and retry.',
+        const originals = conversation.imageSources.map((source) => {
+          const original = originalImage(
+            context.get('userId'),
+            source.documentId,
+          );
+          if (
+            (
+              ['documentId', 'name', 'sha256', 'bytes', 'mediaType'] as const
+            ).some((key) => source[key] !== original.source[key])
+          )
+            throw new ChatError(409, 'Selected image metadata has changed.');
+          return original;
+        });
+        const normalized = await normalizeVisionImages(
+          originals,
+          context.req.raw.signal,
+          lease,
         );
-      resources.images = normalized.map((image, index) => ({
-        data: image.data,
-        mediaType: 'image/jpeg',
-        source: imageSourceSchema.parse({
-          ...originals[index]!.source,
-          normalized: {
-            sha256: createHash('sha256').update(image.data).digest('hex'),
-            bytes: image.data.byteLength,
-            width: image.width,
-            height: image.height,
-          },
-        }),
-      }));
+        for (const original of originals) {
+          const current = originalImage(
+            context.get('userId'),
+            original.source.documentId,
+          );
+          if (
+            JSON.stringify(current.source) !== JSON.stringify(original.source)
+          )
+            throw new ChatError(
+              409,
+              'Selected image changed during preparation.',
+            );
+        }
+        if (connectionFingerprint() !== preparedForConnection)
+          throw new ChatError(
+            409,
+            'The selected connection changed during image preparation. Review it and retry.',
+          );
+        resources.images = normalized.map((image, index) => ({
+          data: image.data,
+          mediaType: 'image/jpeg',
+          source: imageSourceSchema.parse({
+            ...originals[index]!.source,
+            normalized: {
+              sha256: createHash('sha256').update(image.data).digest('hex'),
+              bytes: image.data.byteLength,
+              width: image.width,
+              height: image.height,
+            },
+          }),
+        }));
+      } finally {
+        lease.release();
+      }
     }
     if (context.req.raw.signal.aborted)
       throw new ChatError(400, 'Request cancelled before acceptance.');

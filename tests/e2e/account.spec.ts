@@ -2001,7 +2001,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
 }) => {
   const marker = crypto.randomUUID().slice(0, 8),
     name = `budget-${marker}.csv`,
-    content = 'team,budget\norbital,72\n',
+    content = 'team,budget\norbital,72\ncafé reserve,0\n',
     prompt = `Explain document budget ${marker}`;
   await page.goto('/');
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
@@ -2051,7 +2051,9 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
     name: note,
     mimeType: 'text/markdown',
-    buffer: Buffer.from('Budget approval code: ORCHID.\n'),
+    buffer: Buffer.from(
+      'Budget approval code: ORCHID. Café expansion approved.\n',
+    ),
   });
   await dialog
     .getByRole('button', { name: 'Upload document', exact: true })
@@ -2059,13 +2061,32 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   await expect(
     dialog.getByRole('checkbox', { name: `Select ${note}`, exact: true }),
   ).toBeChecked();
-  await dialog
-    .getByRole('textbox', { name: 'Find document excerpts', exact: true })
-    .fill('budget');
+  await expect(dialog).toContainText(
+    'No embedding service receives your files.',
+  );
+  const query = dialog.getByRole('textbox', {
+    name: 'Find document excerpts',
+    exact: true,
+  });
+  const preview = dialog.getByRole('region', { name: 'Document preview' });
+  for (const noMatch of ['udget', '---']) {
+    await query.fill(noMatch);
+    await dialog
+      .getByRole('button', { name: 'Preview excerpts', exact: true })
+      .click();
+    await expect(preview).toContainText('No matching excerpts.');
+    await expect(
+      preview.getByRole('button', {
+        name: 'Use document excerpts',
+        exact: true,
+      }),
+    ).toBeDisabled();
+  }
+  // Accent-insensitive prefixes find both files; this is not substring search.
+  await query.fill('CAFE');
   await dialog
     .getByRole('button', { name: 'Preview excerpts', exact: true })
     .click();
-  const preview = dialog.getByRole('region', { name: 'Document preview' });
   await expect(preview).toContainText(name);
   await expect(preview).toContainText(note);
   await expect(dialog).toContainText(

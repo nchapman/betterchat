@@ -61,6 +61,20 @@ describe('PDF export real subprocess', { concurrent: false }, () => {
     await Promise.all([exportPdf('one', signal()), exportPdf('two', signal())]);
   });
 
+  it('rejects a second export by the same account while another account can render', async () => {
+    const owner = crypto.randomUUID();
+    const first = exportPdf('First account', signal(), owner);
+    await expect(
+      exportPdf('Duplicate active export', signal(), owner),
+    ).rejects.toMatchObject({ status: 429 });
+    const other = exportPdf('Other account', signal(), crypto.randomUUID());
+    for (const bytes of await Promise.all([first, other]))
+      expect(bytes).toBeInstanceOf(Uint8Array);
+    await expect(
+      exportPdf('Recovered account', signal(), owner),
+    ).resolves.toBeInstanceOf(Uint8Array);
+  });
+
   it('rejects saturation and retains cancelled slots until children close', async () => {
     const a = new AbortController();
     const b = new AbortController();
