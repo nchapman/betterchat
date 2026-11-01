@@ -9,7 +9,14 @@ import {
 } from '../../shared/backup.js';
 import type { Conversation } from '../../shared/chat.js';
 import type { openDatabase } from '../db/database.js';
-import { backupImports, conversations, projects } from '../db/schema.js';
+import {
+  backupImports,
+  conversations,
+  projects,
+  documents,
+} from '../db/schema.js';
+import { DocumentService, validateRecord } from './documents.js';
+import type { DocumentContext } from '../../shared/documents.js';
 
 export class PortabilityError extends Error {
   constructor(
@@ -58,6 +65,7 @@ export class PortabilityService {
           }),
         ),
         conversations: states,
+        documents: new DocumentService(this.db).records(ownerId),
       });
       if (!parsed.success)
         throw new PortabilityError(
@@ -85,6 +93,14 @@ export class PortabilityService {
         'Invalid version-1 text backup: check size, IDs, project references, and field limits. No records were imported.',
       );
     const { requestId, backup } = parsed.data;
+    try {
+      for (const record of backup.documents ?? []) validateRecord(record);
+    } catch {
+      throw new PortabilityError(
+        400,
+        'Invalid document content, format, byte count, or checksum. Nothing was imported.',
+      );
+    }
     const hash = createHash('sha256')
       .update(JSON.stringify(backup))
       .digest('hex');
@@ -127,13 +143,19 @@ export class PortabilityService {
         .from(conversations)
         .where(eq(conversations.ownerId, ownerId))
         .get()!.value;
+      const documentCount = this.db
+        .select({ value: count() })
+        .from(documents)
+        .where(eq(documents.ownerId, ownerId))
+        .get()!.value;
       if (
+        documentCount + (backup.documents?.length ?? 0) > 20 ||
         projectCount + backup.projects.length > 20 ||
         conversationCount + backup.conversations.length > 20
       )
         throw new PortabilityError(
           409,
-          'Import would exceed the account limit of 20 projects or 20 chats. Nothing was imported.',
+          'Import would exceed the account limit of 20 documents, 20 projects or 20 chats. Nothing was imported.',
         );
       const projectIds = new Map(
         backup.projects.map((project) => [project.id, randomUUID()]),
@@ -153,6 +175,29 @@ export class PortabilityService {
         projectIds: [...projectIds.values()],
         conversationIds: [],
       };
+      const documentIds = new Map(
+        (backup.documents ?? []).map((document) => [document.id, randomUUID()]),
+      );
+      if (documentIds.size) result.documentIds = [...documentIds.values()];
+      for (const document of backup.documents ?? [])
+        this.db
+          .insert(documents)
+          .values({
+            ...document,
+            id: documentIds.get(document.id)!,
+            ownerId,
+            projectId: document.projectId
+              ? projectIds.get(document.projectId)!
+              : null,
+          })
+          .run();
+      const remapDocuments = (context: DocumentContext): DocumentContext => ({
+        ...context,
+        sources: context.sources.map((source) => ({
+          ...source,
+          documentId: documentIds.get(source.documentId) ?? source.documentId,
+        })),
+      });
       for (const source of backup.conversations) {
         const messageIds = new Map(
           source.messages.map((message) => [message.id, randomUUID()]),
@@ -167,6 +212,9 @@ export class PortabilityService {
           ...source,
           id: randomUUID(),
           revision: 0,
+          ...(source.documentSources
+            ? { documentSources: remapDocuments(source.documentSources) }
+            : {}),
           ...(source.projectId
             ? { projectId: projectIds.get(source.projectId)! }
             : {}),
@@ -185,6 +233,13 @@ export class PortabilityService {
                   ? {
                       context: {
                         ...source.run.context,
+                        ...(source.run.context.documentSources
+                          ? {
+                              documentSources: remapDocuments(
+                                source.run.context.documentSources,
+                              ),
+                            }
+                          : {}),
                         messageIds: source.run.context.messageIds.map((id) =>
                           messageIds.get(id)!,
                         ),

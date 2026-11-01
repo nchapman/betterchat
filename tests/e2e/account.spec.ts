@@ -646,6 +646,7 @@ test('downloads a private text backup and safely retries an additive import with
   expect(original.conversations.length).toBeGreaterThan(0);
   expect(Object.keys(original).sort()).toEqual([
     'conversations',
+    'documents',
     'exportedAt',
     'format',
     'projects',
@@ -966,6 +967,159 @@ test('resolves instructions, compacts only model context, and displays recorded 
     .getByRole('button', { name: 'Save global defaults', exact: true })
     .click();
   await expect(global).not.toBeVisible();
+});
+
+test('uploads private files, previews multi-document evidence, sends it explicitly, and downloads/deletes originals', async ({
+  page,
+  request,
+}) => {
+  const marker = crypto.randomUUID().slice(0, 8),
+    name = `budget-${marker}.csv`,
+    content = 'team,budget\norbital,72\n',
+    prompt = `Explain document budget ${marker}`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' }),
+    setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account
+      .getByRole('button', { name: 'New conversation', exact: true })
+      .and(page.locator('[aria-current="page"]')),
+  ).toBeVisible();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Documents and knowledge',
+    exact: true,
+  });
+  await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(content),
+  });
+  await dialog
+    .getByRole('button', { name: 'Upload document', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('checkbox', { name: `Select ${name}`, exact: true }),
+  ).toBeChecked();
+  const note = `notes-${marker}.md`;
+  await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
+    name: note,
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('Budget approval code: ORCHID.\n'),
+  });
+  await dialog
+    .getByRole('button', { name: 'Upload document', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('checkbox', { name: `Select ${note}`, exact: true }),
+  ).toBeChecked();
+  await dialog
+    .getByRole('textbox', { name: 'Find document excerpts', exact: true })
+    .fill('budget');
+  await dialog
+    .getByRole('button', { name: 'Preview excerpts', exact: true })
+    .click();
+  const preview = dialog.getByRole('region', { name: 'Document preview' });
+  await expect(preview).toContainText(name);
+  await expect(preview).toContainText(note);
+  await expect(dialog).toContainText(
+    'No document excerpts are included in future requests.',
+  );
+  await preview
+    .getByRole('checkbox', {
+      name: 'Store these excerpts and send them to this chat’s model',
+      exact: true,
+    })
+    .check();
+  await preview
+    .getByRole('button', { name: 'Use document excerpts', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'Active document context' }),
+  ).toContainText(name);
+  const downloadEvent = page.waitForEvent('download');
+  await dialog
+    .getByRole('button', { name: `Download ${name}`, exact: true })
+    .click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe(name);
+  expect(await readFile((await download.path())!, 'utf8')).toBe(content);
+  await dialog
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(prompt);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  const requests = (await (
+    await request.get('http://127.0.0.1:4175/requests')
+  ).json()) as {
+    prompt: string;
+    messages: { role: string; content: string }[];
+  }[];
+  expect(
+    requests.find((item) => item.prompt === prompt)!.messages[0],
+  ).toMatchObject({ role: 'user', content: expect.stringContaining('ORCHID') });
+  await account
+    .getByText('Documents used for last response', { exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account
+      .getByRole('region', { name: 'Document evidence' })
+      .filter({ visible: true }),
+  ).toContainText(name);
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('button', { name: `Delete ${name}`, exact: true }),
+  ).toBeEnabled();
+  page.once('dialog', (confirmation) => confirmation.accept());
+  await dialog
+    .getByRole('button', { name: `Delete ${name}`, exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('checkbox', { name: `Select ${name}`, exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByRole('region', { name: 'Active document context' }),
+  ).toContainText(name);
+  await dialog
+    .getByRole('button', { name: 'Remove document context', exact: true })
+    .click();
+  await expect(dialog).toContainText(
+    'No document excerpts are included in future requests.',
+  );
+  await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
+    name: 'unsupported.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF fake fixture'),
+  });
+  await dialog
+    .getByRole('button', { name: 'Upload document', exact: true })
+    .click();
+  await expect(dialog.getByRole('alert')).toContainText('not supported yet');
 });
 
 test('searches explicitly with both providers and attaches, inspects, and removes web evidence', async ({

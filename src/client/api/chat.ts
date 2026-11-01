@@ -32,6 +32,12 @@ import {
   type SearchProvider,
 } from '../../shared/web-search';
 
+import {
+  documentSchema,
+  documentContextSchema,
+  type DocumentQuery,
+} from '../../shared/documents';
+
 export class ChatApiError extends Error {
   constructor(
     public readonly status: number,
@@ -69,7 +75,9 @@ function createClient(
         ...(authorization ? { Authorization: authorization } : {}),
         ...(method !== 'GET' && csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
         Accept: streaming ? 'text/event-stream' : 'application/json',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.body && !(init.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
       },
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     });
@@ -91,6 +99,77 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async documents(signal: AbortSignal) {
+      return documentSchema
+        .array()
+        .parse(
+          await (await request('', {}, signal, false, 'documents')).json(),
+        );
+    },
+    async uploadDocument(
+      file: File,
+      projectId: string | null,
+      signal: AbortSignal,
+    ) {
+      const body = new FormData();
+      body.set('file', file);
+      if (projectId) body.set('projectId', projectId);
+      return documentSchema.parse(
+        await (
+          await request(
+            '',
+            { method: 'POST', body },
+            signal,
+            false,
+            'documents',
+          )
+        ).json(),
+      );
+    },
+    async downloadDocument(id: string, signal: AbortSignal) {
+      return (
+        await request(
+          `/${encodeURIComponent(id)}/content`,
+          {},
+          signal,
+          false,
+          'documents',
+        )
+      ).blob();
+    },
+    async deleteDocument(id: string, signal: AbortSignal) {
+      await request(
+        `/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        signal,
+        false,
+        'documents',
+      );
+    },
+    async retrieveDocuments(input: DocumentQuery, signal: AbortSignal) {
+      return documentContextSchema.parse(
+        await (
+          await request(
+            '/retrieve',
+            { method: 'POST', body: JSON.stringify(input) },
+            signal,
+            false,
+            'documents',
+          )
+        ).json(),
+      );
+    },
+    updateDocuments: (
+      id: string,
+      revision: number,
+      selection: DocumentQuery | null,
+      signal: AbortSignal,
+    ) =>
+      json(
+        `/${encodeURIComponent(id)}/documents`,
+        { method: 'POST', body: JSON.stringify({ revision, selection }) },
+        signal,
+      ),
     async webCapabilities(signal: AbortSignal) {
       return webCapabilitiesSchema.parse(
         await (await request('', {}, signal, false, 'web-search')).json(),

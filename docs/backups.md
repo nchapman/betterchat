@@ -1,20 +1,20 @@
 # Text backups and additive restore
 
-Open **Backup / restore** in the history sidebar. **Download text backup** downloads a private, versioned JSON file containing your projects, conversations (including archived chats), model/provider references, and the latest recorded run instructions. Stop or finish every response first. Store the file securely: it contains conversation text and instructions, even though it excludes account credentials.
+Open **Backup / restore** in the history sidebar. **Download text backup** downloads a private, versioned JSON file containing your projects, conversations (including archived chats), original supported UTF-8 documents, model/provider references, and the latest recorded run instructions/evidence. Stop or finish every response first. Store the file securely: it contains conversation text and instructions, even though it excludes account credentials.
 
-Select the file under **Import as new copies**, review the counts, and confirm. Import never overwrites existing records. Project, conversation, message, and run IDs are regenerated; project membership is remapped. Titles, pin/archive state, message text, outdated-answer markers, project settings, and run metadata are retained. Unfinished imported runs become failed and are never executed automatically. Imported content is indexed for account-private history search.
+Select the file under **Import as new copies**, review the counts, and confirm. Import never overwrites existing records. Project, document, conversation, message, and run IDs are regenerated; project membership and references to included originals are remapped. Titles, pin/archive state, message text, outdated-answer markers, project settings, and run metadata are retained. Unfinished imported runs become failed and are never executed automatically. Imported content is indexed for account-private history search.
 
 Provider IDs are references, not exported connections. Import does not grant access to another account's provider or transfer API keys. A matching authorized connection on the same instance remains usable; otherwise the chat shows an unavailable saved connection and requires choosing another. A source chat that used the environment provider still has no saved connection reference: configure/select a provider before sending on a new instance.
 
 ## Scope and limits
 
 - Format: `betterchat.backup`, version `1`. This is distinct from the single-conversation JSON export format.
-- Text-only, **8,000,000 bytes maximum**. The import HTTP body allows another 1,000 bytes for its request envelope. Other chat endpoints retain their existing body limits.
-- No accounts, sessions, password hashes, account-global preferences, provider configuration/credentials, encryption keys, command-replay history, files, or instance configuration are exported. Project/conversation parameters and context-compaction metadata are included; summary boundaries and recorded context references are remapped on import. See [context controls](context.md). Unknown fields and versions are rejected, not silently discarded.
-- Current account limits remain 20 projects / 20 chats, with up to 41 stored messages per chat (new sends stop at 40, but a final answer can create the 41st after an earlier empty response). Imported text has a 32,000-character per-message limit. Imports cannot exceed destination capacity and never remove existing data to make room.
-- A valid account can exceed the 8 MB backup cap. Full-account export then fails explicitly rather than producing a partial backup. Use individual **Chat details** exports to retain transcripts, or an operator-managed volume copy. Single-chat exports are not directly accepted by this importer. Larger/streamed archives and full-volume restore verification remain release work.
+- Text/UTF-8-file JSON archive, **8,000,000 bytes maximum**. The import HTTP body allows another 1,000 bytes for its request envelope. Other chat endpoints retain their existing body limits.
+- No accounts, sessions, password hashes, account-global preferences, provider configuration/credentials, encryption keys, command-replay history, unsupported binary files, or instance configuration are exported. Project/conversation parameters and context-compaction metadata are included; summary boundaries and recorded context references are remapped on import. See [context controls](context.md). Unknown fields and versions are rejected, not silently discarded.
+- Current account limits remain 20 documents / 20 projects / 20 chats, with up to 41 stored messages per chat (new sends stop at 40, but a final answer can create the 41st after an earlier empty response). Imported text has a 32,000-character per-message limit. Imports cannot exceed destination capacity and never remove existing data to make room.
+- A valid account can exceed the 8 MB backup cap. Full-account export then fails explicitly rather than producing a partial backup. Use individual **Chat details** exports to retain transcripts, or an operator-managed volume copy. Single-chat exports are not directly accepted by this importer. Larger/streamed archives remain release work. See the verified stopped-instance restore workflow in [operations](operations.md).
 - A damaged record or invalid project reference blocks whole-account export rather than silently omitting data. Repair/restore is required. The exporter does not identify individual damaged record IDs yet.
-- This is not a disaster-recovery backup. Operator backups must include the database/WAL consistently, the encryption key, and file directories; stop the instance for a consistent full-volume copy. Automated full-volume backup/restore and file-inclusive portability are not claimed here.
+- This is not a disaster-recovery backup. Operator backups must include the database/WAL consistently, the encryption key, and file directories; stop the instance for a consistent full-volume copy. The separate [operator tool](operations.md) implements stopped-instance backup/restore; supported UTF-8 originals now round-trip in this user archive. PDF/Office/image and other binary portability remain pending.
 
 ## Retry safety and atomicity
 
@@ -29,11 +29,13 @@ Transfers have a five-minute client timeout rather than the ordinary ten-second 
 Both endpoints require the existing authenticated account session, including cookie CSRF on imports or bearer authorization. Temporary-password sessions remain blocked.
 
 - `GET /api/v1/chat/backup`: attachment response `betterchat-backup-v1.json`, with `Cache-Control: no-store`.
-- `POST /api/v1/chat/backup/import`: `{requestId, backup}`. Response: `{projectIds, conversationIds}` for the new records. The same receipt is returned on an identical replay.
+- `POST /api/v1/chat/backup/import`: `{requestId, backup}`. Response: `{projectIds, conversationIds, documentIds?}` for the new records. The same receipt is returned on an identical replay.
 
 Invalid formats/versions/references return 400, account/capacity/replay conflicts return 409, and oversized request bodies return 413. A storage failure rolls back all imported records and the receipt; no partial import is accepted.
 
 ## Verification
+
+Current document-inclusive coverage: **155 unit/integration and 26 Chromium tests** pass. Original UTF-8 bytes/checksums, document/project ID remapping, active/latest-run evidence, atomic invalid-file rejection, and import replay are covered. A manual mobile browser export preserved the original uploaded text and the live local-model response; see [documents](documents.md). Earlier text-only slice evidence follows.
 
 - `pnpm check`: **123 tests passed across 19 files**. Coverage includes owner isolation, credential exclusion using seeded private provider data, round-trip content/membership/ID remapping, SQLite reopen, FTS indexing, persisted receipt replay, changed-payload rejection, rollback on injected storage failure, capacity, malformed data, cookie CSRF, and unfinished-run normalization.
 - API tests accept a valid import above the ordinary 40 KB limit while still rejecting oversized requests to other chat endpoints.

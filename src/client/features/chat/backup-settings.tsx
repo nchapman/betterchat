@@ -125,11 +125,12 @@ export function BackupSettings({
           </button>
         </header>
         <p>
-          Text backup v1 includes your chats, projects, and recorded
-          instructions. It does not contain passwords, sessions, provider
-          credentials, or files. Keep it private. Stop all responses before
-          exporting. The text-backup limit is 8 MB; for larger accounts, use
-          individual Chat details exports or an operator-managed volume backup.
+          Text backup v1 includes your chats, projects, recorded instructions,
+          and original supported UTF-8 documents. It does not contain passwords,
+          sessions, provider credentials, or unsupported binary files. Keep it
+          private. Stop all responses before exporting. The text-backup limit is
+          8 MB; for larger accounts, use individual Chat details exports or an
+          operator-managed volume backup.
         </p>
         <button type="button" disabled={busy} onClick={() => void download()}>
           Download text backup
@@ -157,6 +158,10 @@ export function BackupSettings({
                 Ready to import {pending.backup.conversations.length} chats and{' '}
                 {pending.backup.projects.length} projects.
               </p>
+              <p>
+                {pending.backup.documents?.length ?? 0} original UTF-8 documents
+                are included.
+              </p>
               <label>
                 <input
                   type="checkbox"
@@ -179,7 +184,7 @@ export function BackupSettings({
           <p role="status">
             Imported {result.conversationIds.length} chats and{' '}
             {result.projectIds.length} projects. Existing chats were not
-            changed.
+            changed. {result.documentIds?.length ?? 0} documents imported.
           </p>
         )}
         {error && (

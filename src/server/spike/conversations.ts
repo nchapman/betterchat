@@ -18,7 +18,7 @@ import {
 
 export class ChatError extends Error {
   constructor(
-    public readonly status: 404 | 409 | 429,
+    public readonly status: 400 | 404 | 409 | 429,
     message: string,
   ) {
     super(message);
@@ -239,6 +239,35 @@ export class ConversationService {
       );
     const previous = entry.state;
     entry.state = { ...previous, webSources: structuredClone(webSources) };
+    try {
+      this.publish(entry);
+    } catch (cause) {
+      entry.state = previous;
+      throw cause;
+    }
+    return this.snapshot(id, ownerId);
+  }
+
+  updateDocumentSources(
+    id: string,
+    ownerId: string,
+    revision: number,
+    documentSources: Conversation['documentSources'],
+  ) {
+    const entry = this.entry(id, ownerId);
+    if (
+      entry.state.revision !== revision ||
+      entry.state.run?.status === 'running'
+    )
+      throw new ChatError(
+        409,
+        'Conversation changed or is running. Reload before changing document context.',
+      );
+    const previous = entry.state;
+    entry.state = {
+      ...previous,
+      documentSources: structuredClone(documentSources),
+    };
     try {
       this.publish(entry);
     } catch (cause) {

@@ -18,10 +18,13 @@ import { ProviderService } from './services/providers.js';
 import { ProjectService } from './services/projects.js';
 import { PortabilityService } from './services/portability.js';
 import { PreferenceService } from './services/preferences.js';
+import { DocumentService } from './services/documents.js';
 import { WebSearchService } from './services/web-search.js';
 import { SecretBox, loadSecretKey } from './services/secret-box.js';
 import { providers as providerTable } from './db/schema.js';
 
+// Keep newly created SQLite/WAL files and data directories private to the service user.
+process.umask(0o077);
 const config = readConfig(process.env);
 const database = openDatabase(config.dataDir);
 for (const directory of ['uploads', 'derived']) {
@@ -84,6 +87,7 @@ const app = createApp({
   portability: new PortabilityService(database.db),
   preferences: new PreferenceService(database.db),
   webSearch: new WebSearchService(config.webSearch),
+  documents: new DocumentService(database.db),
   ...(spikeConfig
     ? {
         models: new ModelCatalogService({

@@ -340,6 +340,8 @@ Additional requirements:
 
 ### Stage 4 — Attachments and grounded document answers
 
+**Progress:** Account-private UTF-8 text/Markdown/CSV/code uploads, optional project association, immutable original storage in SQLite, authenticated safe downloads, bounded multi-file keyword retrieval, explicit excerpt consent, line/hash inspection, context accounting, latest-run evidence, deletion semantics, and original-file-inclusive text backup/import are implemented. Behavior tests cover auth/CSRF/isolation, bytes/checksums, unsafe/binary/oversized inputs, line attribution, limits, context overflow, and atomic remapped imports. All 155 unit/integration and 26 Chromium tests pass. Manual 375px Chrome uploaded a 174-byte file, verified exact download bytes, and sent its evidence to the live local GGUF model, which returned the correct budget/code with filename and line attribution. The original and response survived reload/export. Bounded 640 KB retrieval measured 17.62ms mean / 18.44ms p95 across 50 local samples. See [documents](docs/documents.md). PDF/DOCX/XLSX extraction, OCR, image input, worker isolation, semantic/indexed retrieval, binary portability, and a general citation panel remain incomplete; Stage 4 is not complete.
+
 **Deliver:** reliable uploads, image input, and project knowledge.
 
 - Implement attachment lifecycle, previews, file references, and processing jobs.
@@ -364,6 +366,8 @@ Additional requirements:
 **Exit:** search and MCP work through the application API, not only the web UI; unauthorized actions are blocked; restarts/retries do not silently duplicate actions; failures preserve the conversation and explain recovery.
 
 ### Stage 6 — Release hardening and operational readiness
+
+**Progress:** Added a stopped-instance full-directory backup/restore command with manifest/hash checks, safe path/overwrite policy, private permissions, and real SQLite/encryption-key/binary-file roundtrip tests. Actual Docker verification built the production image, created an owner, authenticated, changed a profile, replaced the container, backed up/restored the stopped volume, and verified server/account/session persistence and fresh login. A follow-up verified newly created SQLite/WAL/key files at 0600, upload/derived directories at 0700, the actual periodic Docker healthy event, and clean graceful stop. All disposable Docker resources were removed. See [operations evidence](docs/operations.md). TLS/proxy, cross-browser, streaming-drain/crash recovery, remaining file/tool security, and the full release gates remain incomplete.
 
 **Deliver:** a release that is easy to install and pleasant to use.
 

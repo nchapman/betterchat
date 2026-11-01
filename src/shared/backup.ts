@@ -6,6 +6,7 @@ import {
 } from './chat.js';
 import { projectSchema } from './projects.js';
 import { assembleContext } from './context.js';
+import { documentRecordSchema } from './documents.js';
 
 export const MAX_BACKUP_BYTES = 8_000_000;
 const portableConversationSchema = conversationSchema
@@ -31,6 +32,7 @@ export const backupSchema = z
     exportedAt: z.iso.datetime(),
     projects: projectSchema.strict().array().max(20),
     conversations: portableConversationSchema.array().max(20),
+    documents: documentRecordSchema.array().max(20).optional(),
   })
   .strict()
   .superRefine((backup, context) => {
@@ -46,6 +48,17 @@ export const backupSchema = z
         code: 'custom',
         message: 'Duplicate project or conversation IDs.',
       });
+    if (
+      new Set(backup.documents?.map((document) => document.id)).size !==
+      (backup.documents?.length ?? 0)
+    )
+      context.addIssue({ code: 'custom', message: 'Duplicate document IDs.' });
+    for (const document of backup.documents ?? [])
+      if (document.projectId && !projects.has(document.projectId))
+        context.addIssue({
+          code: 'custom',
+          message: 'Invalid document project reference.',
+        });
     for (const conversation of backup.conversations) {
       const ids = new Set(conversation.messages.map((message) => message.id));
       if (
@@ -83,7 +96,7 @@ export const backupSchema = z
     )
       context.addIssue({
         code: 'custom',
-        message: 'Backup exceeds the 8 MB text-only limit.',
+        message: 'Backup exceeds the 8 MB limit.',
       });
   });
 export const importRequestSchema = z
@@ -93,6 +106,7 @@ export const importResultSchema = z
   .object({
     projectIds: z.uuid().array().max(20),
     conversationIds: z.uuid().array().max(20),
+    documentIds: z.uuid().array().max(20).optional(),
   })
   .strict();
 export type Backup = z.infer<typeof backupSchema>;

@@ -12,6 +12,7 @@ import { ProviderSettings } from './provider-settings';
 import { ProjectSettings } from './project-settings';
 import { BackupSettings } from './backup-settings';
 import { WebSearch } from './web-search';
+import { Documents } from './documents';
 import { GlobalDefaults, ContextControls } from './context-controls';
 import type { Preferences } from '../../../shared/context';
 import type { Project } from '../../../shared/projects';
@@ -458,6 +459,14 @@ export function AccountChat({
         {activeConversation && (
           <WebSearch
             key={`web-search-${activeConversation.id}`}
+            client={client}
+            conversation={activeConversation}
+            onChange={updateConversation}
+          />
+        )}
+        {activeConversation && (
+          <Documents
+            key={`documents-${activeConversation.id}`}
             client={client}
             conversation={activeConversation}
             onChange={updateConversation}

@@ -46,6 +46,13 @@ import {
   webSelectionSchema,
 } from '../../shared/web-search.js';
 
+import type { DocumentService } from '../services/documents.js';
+import {
+  documentQuerySchema,
+  documentSelectionSchema,
+  MAX_DOCUMENT_BYTES,
+} from '../../shared/documents.js';
+
 interface Variables {
   userId: string;
   sessionToken: string;
@@ -60,6 +67,7 @@ export function chatRoutes(
   portability?: PortabilityService,
   preferences?: PreferenceService,
   webSearch?: WebSearchService,
+  documents?: DocumentService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -109,7 +117,9 @@ export function chatRoutes(
       maxSize:
         context.req.path === `${API_PATH}/chat/backup/import`
           ? MAX_BACKUP_BYTES + 1000
-          : 40_000,
+          : context.req.path === `${API_PATH}/chat/documents`
+            ? MAX_DOCUMENT_BYTES + 6000
+            : 40_000,
       onError: (context) =>
         context.json(
           {
@@ -274,6 +284,86 @@ export function chatRoutes(
       ),
     );
   });
+  if (documents) {
+    app.get('/documents', (c) => c.json(documents.list(c.get('userId'))));
+    app.post('/documents', async (c) => {
+      const form = await c.req.formData().catch(() => null),
+        file = form?.get('file'),
+        projectId = form?.get('projectId') ?? null;
+      if (
+        !(file instanceof File) ||
+        form!.getAll('file').length !== 1 ||
+        [...form!.keys()].some((key) => !['file', 'projectId'].includes(key)) ||
+        (projectId !== null && typeof projectId !== 'string') ||
+        projectId === ''
+      )
+        throw new ChatError(400, 'Upload one file and an optional project ID.');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!accounts.authenticate(c.get('sessionToken')))
+        return c.json(
+          {
+            error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' },
+          },
+          401,
+        );
+      return c.json(
+        documents.upload(c.get('userId'), file.name, bytes, projectId),
+        201,
+      );
+    });
+    app.get('/documents/:id/content', (c) => {
+      const record = documents.get(c.get('userId'), c.req.param('id'));
+      c.header('Content-Type', 'text/plain; charset=utf-8');
+      c.header(
+        'Content-Disposition',
+        `attachment; filename="document.txt"; filename*=UTF-8''${encodeURIComponent(record.name)}`,
+      );
+      c.header('X-Content-Type-Options', 'nosniff');
+      return c.body(record.content);
+    });
+    app.delete('/documents/:id', (c) => {
+      documents.delete(c.get('userId'), c.req.param('id'));
+      return c.body(null, 204);
+    });
+    app.post('/documents/retrieve', async (c) => {
+      const input = documentQuerySchema.safeParse(
+        await c.req.json().catch(() => null),
+      );
+      if (!input.success)
+        throw new ChatError(
+          400,
+          'Choose one to five documents and a query of at most 200 characters.',
+        );
+      return c.json(documents.retrieve(c.get('userId'), input.data));
+    });
+    app.post('/conversations/:id/documents', async (c) => {
+      const input = documentSelectionSchema.safeParse(
+        await c.req.json().catch(() => null),
+      );
+      if (!input.success)
+        throw new ChatError(
+          400,
+          'Provide a revision and valid document selection.',
+        );
+      service.snapshot(c.req.param('id'), c.get('userId'));
+      const evidence = input.data.selection
+        ? documents.retrieve(c.get('userId'), input.data.selection)
+        : null;
+      if (evidence && !evidence.sources.length)
+        throw new ChatError(
+          400,
+          'No matching excerpts. Change the query or clear it to preview the beginning of the files.',
+        );
+      return c.json(
+        service.updateDocumentSources(
+          c.req.param('id'),
+          c.get('userId'),
+          input.data.revision,
+          evidence,
+        ),
+      );
+    });
+  }
   if (portability) {
     app.get('/backup', (context) => {
       const backup = portability.export(context.get('userId'));
