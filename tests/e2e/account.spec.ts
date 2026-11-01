@@ -1695,6 +1695,11 @@ test('recovers an uncertain submission after reload without repeating the model 
     .getByRole('button', { name: 'Retry submission', exact: true })
     .click();
   await expect(
+    account
+      .getByRole('status', { name: 'Generation status' })
+      .filter({ visible: true }),
+  ).toHaveText('Ready');
+  await expect(
     account.getByRole('button', { name: 'Retry submission', exact: true }),
   ).toHaveCount(0);
   await expect(
@@ -1714,6 +1719,119 @@ test('recovers an uncertain submission after reload without repeating the model 
   await expect(
     account.getByRole('button', { name: 'Retry submission', exact: true }),
   ).toHaveCount(0);
+});
+
+test('opens the command palette by keyboard, finds message text, and keeps drafts through navigation', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  const composer = account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true });
+  const send = account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true });
+  const title = `Palette destination ${crypto.randomUUID().slice(0, 8)}`;
+  await composer.fill(title);
+  await send.click();
+  await expect(
+    account.getByText(`Fixture: ${title} — done.`, { exact: true }),
+  ).toBeVisible();
+  const needle = `palettecontent${crypto.randomUUID().slice(0, 8)}`;
+  await composer.fill(needle);
+  await send.click();
+  await expect(
+    account.getByText(`Fixture: ${needle} — done.`, { exact: true }),
+  ).toBeVisible();
+  await composer.fill('Private palette navigation draft');
+  await composer.focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', {
+    name: 'Command palette',
+    exact: true,
+  });
+  const query = palette.getByRole('searchbox', {
+    name: 'Find chats or commands',
+    exact: true,
+  });
+  await expect(query).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(palette).not.toBeVisible();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue('Private palette navigation draft');
+  await page.keyboard.press('ControlOrMeta+k');
+  await query.fill('new chat');
+  await query.press('ArrowDown');
+  await expect(
+    palette.getByRole('button', { name: 'Create a new chat', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(palette).not.toBeVisible();
+  await expect(composer).toHaveValue('');
+  await page.keyboard.press('ControlOrMeta+k');
+  await query.fill(needle);
+  await palette
+    .getByRole('button', { name: 'Search all messages', exact: true })
+    .click();
+  await palette.getByRole('button').filter({ hasText: needle }).first().click();
+  await expect(palette).not.toBeVisible();
+  await expect(composer).toHaveValue('Private palette navigation draft');
+  await expect(
+    account.locator('.user-message').filter({ hasText: needle }),
+  ).toBeFocused();
+  // Remove the empty chat created by this palette flow; later account cases share history.
+  await account
+    .getByRole('button', { name: 'Delete New conversation', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Confirm delete', exact: true })
+    .click();
+  await expect(
+    account.getByRole('button', { name: 'Confirm delete', exact: true }),
+  ).toHaveCount(0);
+  await account
+    .getByRole('button', { name: 'Connections', exact: true })
+    .click();
+  const connections = page.getByRole('dialog', {
+    name: 'Provider connections',
+  });
+  await expect(connections).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette).not.toBeVisible();
+  await expect(connections).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await account
+    .getByRole('button', { name: 'Command palette', exact: true })
+    .click();
+  await query.fill(title);
+  await expect(
+    palette.getByRole('button', { name: `Open ${title}`, exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await page.keyboard.press('Escape');
 });
 
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({

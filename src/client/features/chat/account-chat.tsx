@@ -23,6 +23,7 @@ import {
   type HistorySearchResult,
 } from '../../../shared/history';
 import { ChatSession } from './spike-chat';
+import { CommandPalette } from './command-palette';
 import { createDraftPersistence } from '../../platform/drafts';
 import './chat.css';
 
@@ -515,6 +516,13 @@ export function AccountChat({
           <span>
             BetterChat <span className="model-label">OpenAI-compatible</span>
           </span>
+          <CommandPalette
+            client={client}
+            conversations={conversations}
+            disabled={busy || loading || historyFailed}
+            onNew={() => void createConversation()}
+            onOpen={(result) => void openSearchResult(result)}
+          />
           <ProviderSettings
             client={client}
             providers={providers}

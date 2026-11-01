@@ -1,0 +1,61 @@
+.command-palette {
+  box-sizing: border-box;
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  border-radius: 0.75rem;
+}
+.command-palette::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.command-palette header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.command-palette h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.command-palette form,
+.command-palette label {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.command-palette input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.command-palette ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.command-palette li button {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.command-palette li span {
+  display: block;
+  margin-top: 0.25rem;
+}
+.command-palette button {
+  min-height: 2.75rem;
+}
+.command-palette :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.command-palette p {
+  overflow-wrap: anywhere;
+}

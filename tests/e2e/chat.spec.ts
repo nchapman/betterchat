@@ -52,8 +52,22 @@ test('streams through assistant-ui and edits only the latest message without bra
 test('renders safe rich text and copies/downloads the original code without leaking image requests', async ({
   page,
   context,
+  browserName,
 }, testInfo) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  if (browserName === 'chromium')
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  async function expectClipboard(text: string) {
+    if (browserName === 'chromium')
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        text,
+      );
+    else {
+      const input = page.getByRole('textbox', { name: 'Message', exact: true });
+      await input.fill('');
+      await input.press('ControlOrMeta+v');
+      await expect(input).toHaveValue(text);
+    }
+  }
   await page.setViewportSize({ width: 375, height: 812 });
   let trackingRequests = 0;
   await page.route('https://tracker.invalid/**', (route) => {
@@ -82,9 +96,7 @@ test('renders safe rich text and copies/downloads the original code without leak
   const block = answer.getByRole('group', { name: 'Code block (javascript)' });
   await block.getByRole('button', { name: 'Copy code', exact: true }).click();
   await expect(block.getByRole('status')).toHaveText('Copied.');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `${code}\n`,
-  );
+  await expectClipboard(`${code}\n`);
   const downloading = page.waitForEvent('download');
   await block
     .getByRole('button', { name: 'Download code', exact: true })
@@ -103,9 +115,7 @@ test('renders safe rich text and copies/downloads the original code without leak
   await answer
     .getByRole('button', { name: 'Copy message', exact: true })
     .click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `Fixture: ${prompt} — done.`,
-  );
+  await expectClipboard(`Fixture: ${prompt} — done.`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     375,
   );

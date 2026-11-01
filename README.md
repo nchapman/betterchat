@@ -6,6 +6,8 @@ A lightweight, self-hosted workspace for AI conversations. React and assistant-u
 
 See [the streaming spike guide](docs/streaming-spike.md) to test with a real provider or the included deterministic HTTP fixture.
 
+The [command palette and three-engine browser matrix](docs/command-palette.md) are also implemented and verified. See the [per-criterion release audit](docs/release-status.md) for completed evidence versus outstanding requirements.
+
 See [PLAN.md](PLAN.md) for the complete release scope and staged acceptance criteria. Scaffolding does not complete Stage 0 or Stage 1.
 
 ## Development
@@ -37,7 +39,8 @@ Vite proxies `/api` and `/healthz` to the API, so development is same-origin fro
 | `pnpm check`                            | Formatting, lint, all TypeScript checks, unit/integration tests   |
 | `pnpm test`                             | Unit/integration tests, including real temporary SQLite databases |
 | `pnpm exec playwright install chromium` | Install the browser for end-to-end tests                          |
-| `pnpm test:e2e`                         | Build and test two production servers in Chromium                 |
+| `pnpm test:e2e`                         | Build and run the production-browser suite (Chromium by default)  |
+| `pnpm test:e2e:all`                     | Build once and run Chromium, Firefox, and WebKit sequentially     |
 | `pnpm build`                            | Type-check and build the client and server                        |
 | `NODE_ENV=production pnpm start`        | Serve the built application and API                               |
 | `pnpm format`                           | Format source, configuration, and documentation                   |

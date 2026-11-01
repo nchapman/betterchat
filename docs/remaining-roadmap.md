@@ -44,7 +44,7 @@ rendering, search, document, and Docker evidence remains in their feature guides
 - Recoverable attachment selections and richer draft portability. Text composer/edit
   drafts and uncertain submission IDs now survive reloads, scoped by backend URL,
   server identity, account, and conversation; see `drafts.md`.
-- Command palette, safe diagrams, explicit reasoning presentation, broader model
+- Safe diagrams, explicit reasoning presentation, broader model
   capability overrides/policies, and member endpoint-configuration policy.
 - Complete accessibility, keyboard/mobile-keyboard, theme/reduced-motion and
   long-transcript performance gates. Existing scrolling and mobile geometry are
@@ -55,8 +55,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
 
 ## Security and operations
 
-- Firefox/WebKit core-flow matrix, remote-origin auth/streams/tools, TLS/reverse-proxy
-  Secure-cookie and disconnect behavior, and streaming-drain/crash recovery.
+- TLS/reverse-proxy Secure-cookie and disconnect behavior, and streaming-drain/crash
+  recovery. The current core-flow suite now passes in Chromium/Firefox/WebKit,
+  including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
+  OAuth and future binary/multimodal flows still need their own browser coverage.
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks.
 - Existing-volume permission migration/inspection. New files use 0600 and new

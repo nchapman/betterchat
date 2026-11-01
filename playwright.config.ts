@@ -1,6 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 import { AUTH_E2E_DATA_DIR } from './tests/fixtures/auth-e2e-constants';
 
+const browser = process.env.E2E_BROWSER ?? 'chromium';
+const browserDevices = {
+  chromium: devices['Desktop Chrome'],
+  firefox: devices['Desktop Firefox'],
+  webkit: devices['Desktop Safari'],
+};
+if (!Object.hasOwn(browserDevices, browser))
+  throw new Error('E2E_BROWSER must be chromium, firefox, or webkit.');
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -11,7 +20,13 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4173',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Run engines sequentially: the account fixtures intentionally share one database.
+  projects: [
+    {
+      name: browser,
+      use: { ...browserDevices[browser as keyof typeof browserDevices] },
+    },
+  ],
   webServer: [
     {
       command: 'pnpm exec tsx tests/fixtures/mcp-server.ts',
