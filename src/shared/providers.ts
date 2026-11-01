@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { modelIdSchema } from './models.js';
+import { modelIdSchema, modelOverridesSchema } from './models.js';
 
 const safeHeader = z
   .string()
@@ -38,6 +38,7 @@ export const providerInputSchema = z
       );
     }, 'Use an HTTP(S) base URL without embedded credentials, query, or fragment.'),
     model: modelIdSchema,
+    modelOverrides: modelOverridesSchema.optional(),
     apiKey: z
       .string()
       .max(4000)
@@ -65,6 +66,7 @@ export const providerSummarySchema = z.object({
   // Only administrators/creators see connection addresses. Header values and
   // API keys are never returned, even to their creator.
   baseURL: z.string().optional(),
+  modelOverrides: modelOverridesSchema.optional(),
 });
 export type ProviderInput = z.infer<typeof providerInputSchema>;
 export type ProviderSummary = z.infer<typeof providerSummarySchema>;

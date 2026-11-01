@@ -55,8 +55,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
 - Recoverable attachment selections and richer draft portability. Text composer/edit
   drafts and uncertain submission IDs now survive reloads, scoped by backend URL,
   server identity, account, and conversation; see `drafts.md`.
-- Broader model capability overrides/policies and member endpoint-configuration
-  policy. Explicit provider reasoning now has separate collapsed display, durable
+- Runtime capability enforcement and member endpoint-configuration policy.
+  Advisory exact-model image/tool/reasoning declarations and owner overrides are
+  implemented; see `model-capabilities.md`. They do not enable vision or automatic
+  model tools. Explicit provider reasoning now has separate collapsed display, durable
   checkpoints, exports, and context omission; see `reasoning.md`. Safe explicit
   previews support a bounded flowchart/sequence subset; see `diagrams.md`.
 - Complete accessibility, keyboard/mobile-keyboard, and long-transcript performance
@@ -65,7 +67,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
   mobile geometry are not substitutes for the complete acceptance matrix.
 - Searchable full-catalog selection, scoped favorites/recents, and manual model IDs
   are implemented and manually validated with the live GGUF model; see `model-picker.md`.
-  Capability overrides remain separate outstanding work.
+  Exact-model metadata overrides are implemented; runtime policies remain separate
+  outstanding work.
 - Hosted-model verification and model-specific multimodal/tool compatibility.
   The live local GGUF model and optional models.dev matching/discovery are already
   validated; do not replace exact endpoint IDs with guessed catalog entries.
@@ -81,6 +84,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks,
   and archive import admission/rate controls with maximum-state RSS measurements.
+- Per-connection quarantine/repair for corrupted configuration records (including
+  model metadata declarations); validated writes do not provide corruption recovery.
 - Existing-volume permission migration/inspection. New files use 0600 and new
   application directories 0700; Docker's pre-created volume root remains 0755.
 - Cross-host/offsite disaster recovery, crash/power-loss consistency, full fresh

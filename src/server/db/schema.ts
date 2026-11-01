@@ -95,6 +95,7 @@ export const providers = sqliteTable(
     baseURL: text('base_url').notNull(),
     model: text('model').notNull(),
     credentials: text('credentials').notNull(),
+    modelOverrides: text('model_overrides').notNull().default('[]'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

@@ -1,5 +1,6 @@
 import { useRef, useState, type SubmitEvent } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
+import { ModelOverridesFields } from './model-overrides-fields';
 import {
   providerInputSchema,
   type ProviderSummary,
@@ -42,6 +43,9 @@ export function ProviderSettings({
         baseURL: fields.get('baseURL'),
         model: fields.get('model'),
         scope: fields.get('scope'),
+        modelOverrides: JSON.parse(
+          String(fields.get('modelOverrides') ?? '[]'),
+        ) as unknown,
         ...(fields.has('clearSecrets')
           ? { apiKey: '', headers: {} }
           : {
@@ -69,7 +73,7 @@ export function ProviderSettings({
           ? 'Custom headers must be a JSON object of header names and string values.'
           : cause instanceof Error && cause.name !== 'ZodError'
             ? cause.message
-            : 'Check the connection fields, URL, and custom headers.',
+            : 'Check the connection fields, URL, headers, and unique model override IDs.',
       );
     } finally {
       setBusy(false);
@@ -324,6 +328,7 @@ export function ProviderSettings({
                   headers. Values are secret; they are never displayed again.
                 </p>
               </details>
+              <ModelOverridesFields initial={editing?.modelOverrides} />
               {editing && (
                 <label>
                   <input type="checkbox" name="clearSecrets" /> Clear saved API

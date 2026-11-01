@@ -1,0 +1,1 @@
+ALTER TABLE `providers` ADD `model_overrides` text DEFAULT '[]' NOT NULL;

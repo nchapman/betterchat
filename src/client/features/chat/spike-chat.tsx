@@ -29,6 +29,7 @@ import type { ProviderSummary } from '../../../shared/providers';
 import './chat.css';
 import './workspace-dialogs.css';
 import { ModelPicker } from './model-picker';
+import { ModelInfo } from './model-info';
 import { modelPreferenceKey } from '../../platform/model-preferences';
 import { ProviderReasoning } from './provider-reasoning';
 import { AnswerSources } from './answer-sources';
@@ -564,11 +565,7 @@ export function ChatSession({
               catalog={modelCatalog}
               disabled={busy || running || Boolean(pending)}
             />
-            <p className="field-help">
-              {modelMetadata?.contextWindow
-                ? `${modelMetadata.contextWindow.toLocaleString()} context tokens · models.dev metadata, not a capability guarantee.`
-                : 'Capabilities and context limit unknown. Text-only chat.'}
-            </p>
+            <ModelInfo model={modelMetadata} />
             {(modelCatalog?.discoveryWarning || modelDiscoveryError) && (
               <p className="field-help">
                 {modelCatalog?.discoveryWarning || modelDiscoveryError}

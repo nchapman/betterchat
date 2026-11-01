@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   modelIdSchema,
   type ModelCatalog,
+  type ModelOverride,
   type ModelSummary,
 } from '../../shared/models.js';
 
@@ -10,6 +11,7 @@ type ProviderConfig = {
   model: string;
   apiKey?: string | undefined;
   metadataEnabled?: boolean;
+  modelOverrides?: ModelOverride[];
   headers?: Record<string, string>;
 };
 const discoverySchema = z.object({
@@ -18,7 +20,18 @@ const discoverySchema = z.object({
 const metadataModelSchema = z.object({
   id: z.string(),
   name: z.string().max(500),
-  limit: z.object({ context: z.number().int().positive() }).optional(),
+  limit: z
+    .object({
+      context: z.number().int().positive().optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+  tool_call: z.boolean().optional().catch(undefined),
+  reasoning: z.boolean().optional().catch(undefined),
+  modalities: z
+    .object({ input: z.array(z.string()).optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
 });
 const metadataSchema = z.record(
   z.string(),
@@ -106,7 +119,10 @@ export class ModelCatalogService {
             20_000_000,
           ).then((body) => metadataSchema.parse(body)),
     ]);
-    const ids = new Set([this.config.model]);
+    const overrides = new Map(
+      (this.config.modelOverrides ?? []).map((value) => [value.id, value]),
+    );
+    const ids = new Set([this.config.model, ...overrides.keys()]);
     if (discovered.status === 'fulfilled')
       for (const model of discovered.value.data) ids.add(model.id);
     const matches = new Map<string, z.infer<typeof metadataModelSchema>[]>();
@@ -126,11 +142,34 @@ export class ModelCatalogService {
       const candidates = matches.get(id) ?? [];
       // Cross-provider name collisions are not evidence of matching capability.
       const match = candidates.length === 1 ? candidates[0] : undefined;
+      const override = overrides.get(id);
+      const capabilities: NonNullable<ModelSummary['capabilities']> = {};
+      const imageInput = match?.modalities?.input;
+      if (imageInput !== undefined)
+        capabilities.imageInput = imageInput.includes('image');
+      if (match?.tool_call !== undefined)
+        capabilities.toolCalling = match.tool_call;
+      if (match?.reasoning !== undefined)
+        capabilities.reasoning = match.reasoning;
+      const overrideFields: NonNullable<ModelSummary['overrideFields']> = [];
+      for (const field of [
+        'contextWindow',
+        'imageInput',
+        'toolCalling',
+        'reasoning',
+      ] as const) {
+        if (override?.[field] === undefined) continue;
+        overrideFields.push(field);
+        if (field !== 'contextWindow') capabilities[field] = override[field];
+      }
+      const contextWindow = override?.contextWindow ?? match?.limit?.context;
       return {
         id,
         name: match?.name ?? id,
         ...(match ? { metadataSource: 'models.dev' as const } : {}),
-        ...(match?.limit ? { contextWindow: match.limit.context } : {}),
+        ...(contextWindow !== undefined ? { contextWindow } : {}),
+        ...(Object.keys(capabilities).length ? { capabilities } : {}),
+        ...(overrideFields.length ? { overrideFields } : {}),
       };
     });
     return {

@@ -469,6 +469,24 @@ test('manages saved connections and preserves provider selection through reload 
   await dialog
     .getByLabel('API key', { exact: true })
     .fill('fixture-provider-key');
+  await dialog
+    .getByText('Model metadata overrides (0)', { exact: true })
+    .click();
+  await dialog
+    .getByRole('button', { name: 'Add model override', exact: true })
+    .click();
+  const override = dialog.getByRole('group', {
+    name: 'Model override 1',
+    exact: true,
+  });
+  await override.getByLabel('Override model ID').fill('fixture-alternate');
+  await override.getByLabel('Declared context window').fill('131072');
+  await override
+    .getByRole('combobox', { name: 'Image input', exact: true })
+    .selectOption('false');
+  await override
+    .getByRole('combobox', { name: 'Tool calling', exact: true })
+    .selectOption('true');
   const savedResponse = page.waitForResponse(
     (response) =>
       response.url().endsWith('/chat/providers') &&
@@ -483,6 +501,15 @@ test('manages saved connections and preserves provider selection through reload 
     .getByRole('button', { name: 'Edit Fixture saved connection' })
     .click();
   await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
+  await dialog
+    .getByText('Model metadata overrides (1)', { exact: true })
+    .click();
+  await expect(
+    override.getByRole('combobox', { name: 'Image input', exact: true }),
+  ).toHaveValue('false');
+  await expect(override.getByLabel('Declared context window')).toHaveValue(
+    '131072',
+  );
   await dialog.getByLabel('Connection name').fill('Renamed fixture');
   await dialog.getByText('Advanced headers', { exact: true }).click();
   await dialog.getByLabel('Custom headers (JSON)').fill('{invalid');
@@ -509,6 +536,33 @@ test('manages saved connections and preserves provider selection through reload 
   await expect(
     account.getByRole('combobox', { name: 'Model', exact: true }),
   ).toHaveValue('fixture-alternate');
+  await account
+    .getByText(/^Model info/)
+    .filter({ visible: true })
+    .click();
+  const modelInfo = account.locator('.model-info').filter({ visible: true });
+  await expect(modelInfo).toContainText(
+    'Image input: Unsupported (owner override)',
+  );
+  await expect(modelInfo).toContainText(
+    'Tool calling: Supported (owner override)',
+  );
+  await expect(modelInfo).toContainText('Reasoning: Unknown (unknown)');
+  await expect(modelInfo).toContainText('131,072 (owner override)');
+  await account
+    .getByRole('combobox', { name: 'Model', exact: true })
+    .fill('unlisted-no-override');
+  await expect(modelInfo).toContainText('Image input: Unknown (unknown)');
+  await account
+    .getByRole('combobox', { name: 'Model', exact: true })
+    .fill('fixture-alternate');
+  await expect(modelInfo).toContainText(
+    'Image input: Unsupported (owner override)',
+  );
+  await account
+    .getByText(/^Model info/)
+    .filter({ visible: true })
+    .click();
   await account
     .getByRole('textbox', { name: 'Message' })
     .fill('saved connection UI validation');
@@ -538,6 +592,36 @@ test('manages saved connections and preserves provider selection through reload 
     account.getByRole('combobox', { name: 'Model', exact: true }),
   ).toHaveValue('fixture-alternate');
   await page.setViewportSize({ width: 390, height: 844 });
+  await account
+    .getByRole('button', { name: 'Connections', exact: true })
+    .click();
+  await dialog
+    .getByRole('button', { name: 'Edit Renamed fixture', exact: true })
+    .click();
+  await dialog
+    .getByText('Model metadata overrides (1)', { exact: true })
+    .click();
+  await expect(
+    override.getByRole('combobox', { name: 'Image input', exact: true }),
+  ).toHaveValue('false');
+  await dialog
+    .getByRole('button', { name: 'Remove model override 1', exact: true })
+    .click();
+  await dialog
+    .getByRole('button', { name: 'Save connection', exact: true })
+    .click();
+  await expect(dialog.getByRole('status')).toContainText('Connection saved');
+  await dialog.getByRole('button', { name: 'Close connections' }).click();
+  await account
+    .getByText(/^Model info/)
+    .filter({ visible: true })
+    .click();
+  await expect(modelInfo).toContainText('Image input: Unknown (unknown)');
+  await expect(modelInfo).toContainText('Context window: Unknown (unknown)');
+  await account
+    .getByText(/^Model info/)
+    .filter({ visible: true })
+    .click();
   await account
     .getByRole('button', { name: 'Connections', exact: true })
     .click();

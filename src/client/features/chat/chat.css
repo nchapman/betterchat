@@ -24,6 +24,15 @@
   margin: 0.25rem 0;
   line-height: 1.5;
 }
+.model-info {
+  grid-column: 1 / -1;
+  max-height: min(30dvh, 16rem);
+  overflow-y: auto;
+}
+.model-info > summary {
+  cursor: pointer;
+  padding-block: 0.25rem;
+}
 .chat-toolbar,
 .chat-actions {
   display: flex;

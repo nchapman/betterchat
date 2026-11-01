@@ -1,3 +1,4 @@
+import { modelOverridesSchema } from '../../shared/models.js';
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, or } from 'drizzle-orm';
 import {
@@ -68,7 +69,14 @@ export class ProviderService {
       model: row.model,
       canManage,
       hasCredentials: Boolean(row.credentials),
-      ...(canManage ? { baseURL: row.baseURL } : {}),
+      ...(canManage
+        ? {
+            baseURL: row.baseURL,
+            modelOverrides: modelOverridesSchema.parse(
+              JSON.parse(row.modelOverrides),
+            ),
+          }
+        : {}),
     };
   }
   list(userId: string) {
@@ -127,6 +135,10 @@ export class ProviderService {
       scope: value.scope,
       baseURL: value.baseURL.replace(/\/+$/, ''),
       model: value.model,
+      modelOverrides:
+        value.modelOverrides === undefined
+          ? (existing?.modelOverrides ?? '[]')
+          : JSON.stringify(value.modelOverrides),
       credentials:
         credentials.apiKey || Object.keys(credentials.headers).length
           ? this.secrets.seal(JSON.stringify(credentials), connectionId)
@@ -156,7 +168,14 @@ export class ProviderService {
   }
   resolve(userId: string, id: string) {
     const row = this.visible(userId, id);
-    return { baseURL: row.baseURL, model: row.model, ...this.credentials(row) };
+    return {
+      baseURL: row.baseURL,
+      model: row.model,
+      modelOverrides: modelOverridesSchema.parse(
+        JSON.parse(row.modelOverrides),
+      ),
+      ...this.credentials(row),
+    };
   }
   async models(userId: string, id: string) {
     const config = this.resolve(userId, id);

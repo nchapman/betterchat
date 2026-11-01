@@ -7,7 +7,7 @@ The authenticated chat API now supports multiple saved OpenAI-compatible connect
 All routes use the existing account cookie + CSRF token or bearer session. Paths are under `/api/v1/chat`:
 
 - `GET /providers`: list visible connections; never returns API keys or custom header values. Members do not receive connection addresses.
-- `POST /providers`: create `{name, scope, baseURL, model, apiKey?, headers?}`. Scope is `shared` or `personal`.
+- `POST /providers`: create `{name, scope, baseURL, model, apiKey?, headers?, modelOverrides?}`. Scope is `shared` or `personal`.
 - `POST /providers/:id`: update a visible, manageable connection. Omitted credentials retain existing values; `apiKey: ""` and `headers: {}` explicitly clear them.
 - `DELETE /providers/:id`: delete a manageable connection.
 - `GET /models?providerId=…`: authorized endpoint discovery and optional exact-ID models.dev enrichment, cached for one minute per connection.
@@ -34,4 +34,4 @@ Back up **both the database and encryption.key**. Encryption protects database-o
 
 ## Remaining
 
-Member endpoint policy, generation-based connection tests beyond discovery, capability overrides, model favorites/default preferences, and generation controls remain unfinished. The rest of `PLAN.md` is not complete.
+Exact-model capability declarations/overrides are implemented; see [model capabilities](model-capabilities.md) for current verification and limits. Favorites/recents and generation controls are also implemented (`model-picker.md`, `context.md`). Member endpoint policy, generation-based connection diagnostics beyond discovery, model vision, and automatic-tool policy remain unfinished. The rest of `PLAN.md` is not complete.

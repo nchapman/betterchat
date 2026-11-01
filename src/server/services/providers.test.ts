@@ -63,6 +63,66 @@ const input = {
 };
 
 describe('encrypted provider connections', () => {
+  it('persists overrides, retains omitted values, clears explicit arrays, and isolates connections', async () => {
+    const { service, owner, other, member, dir, key } = fixture();
+    const modelOverrides = [
+      { id: 'manual', imageInput: false, contextWindow: 1234 },
+    ];
+    const saved = service.save(owner, { ...input, modelOverrides });
+    expect(saved.modelOverrides).toEqual(modelOverrides);
+    expect(() => service.resolve(other, saved.id)).toThrow('not found');
+    const reopened = openDatabase(dir);
+    try {
+      const restored = new ProviderService(
+        reopened.db,
+        new SecretBox(key),
+        false,
+      );
+      expect(restored.resolve(owner, saved.id).modelOverrides).toEqual(
+        modelOverrides,
+      );
+    } finally {
+      reopened.close();
+    }
+    service.save(owner, input, saved.id);
+    expect(service.resolve(owner, saved.id).modelOverrides).toEqual(
+      modelOverrides,
+    );
+    const shared = service.save(owner, {
+      ...input,
+      scope: 'shared',
+      modelOverrides,
+    });
+    expect(service.list(member)[0]).not.toHaveProperty('modelOverrides');
+    expect(() =>
+      service.save(member, { ...input, modelOverrides: [] }, shared.id),
+    ).toThrow('Only the instance owner');
+    const unrelated = service.save(owner, input);
+    expect(service.resolve(owner, unrelated.id).modelOverrides).toEqual([]);
+    service.save(owner, { ...input, modelOverrides: [] }, saved.id);
+    expect(service.resolve(owner, saved.id).modelOverrides).toEqual([]);
+  });
+
+  it('rejects duplicate, oversized and invalid overrides without saving', () => {
+    const { service, owner } = fixture();
+    const invalid = [
+      [{ id: 'a' }, { id: 'a' }],
+      Array.from({ length: 33 }, (_, i) => ({ id: String(i) })),
+      [{ id: 'a', contextWindow: 0 }],
+      [{ id: 'a', contextWindow: 10_000_001 }],
+      [{ id: 'a', contextWindow: 1.5 }],
+      [{ id: 'a', imageInput: 'false' }],
+      [{ id: 'a', extra: true }],
+      [{ id: '' }],
+    ];
+    for (const modelOverrides of invalid) {
+      expect(() =>
+        service.save(owner, { ...input, modelOverrides } as never),
+      ).toThrow('Invalid provider');
+    }
+    expect(service.list(owner)).toEqual([]);
+  });
+
   it('redacts credentials and persists authenticated encryption across reopen', () => {
     const { service, owner, database, dir, key } = fixture();
     const saved = service.save(owner, input);
