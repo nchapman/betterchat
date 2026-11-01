@@ -55,7 +55,38 @@ export function exportConversation(
     conversation.messages
       .map(
         (message) =>
-          `## ${message.role === 'user' ? 'You' : 'Assistant'}${message.outdated ? ' (previous answer, excluded from context)' : ''}\n\n${message.reasoning !== undefined ? `### Provider reasoning\n\n${escape(message.reasoning)}\n\n### Answer\n\n` : ''}${escape(message.text)}\n`,
+          `## ${message.role === 'user' ? 'You' : 'Assistant'}${message.outdated ? ' (previous answer, excluded from context)' : ''}\n\n${message.reasoning !== undefined ? `### Provider reasoning\n\n${escape(message.reasoning)}\n\n### Answer\n\n` : ''}${escape(message.text)}\n${
+            message.evidence
+              ? '\n### Copied source evidence (for this answer only)\n\n' +
+                [
+                  ...(message.evidence.documentSources?.sources.map(
+                    (source, index) => ({
+                      anchor: `#source-document-${index + 1}`,
+                      source,
+                    }),
+                  ) ?? []),
+                  ...(message.evidence.webSources?.sources.map(
+                    (source, index) => ({
+                      anchor: `#source-web-${index + 1}`,
+                      source,
+                    }),
+                  ) ?? []),
+                  ...(message.evidence.mcpContext
+                    ? [
+                        {
+                          anchor: '#source-mcp-1',
+                          source: message.evidence.mcpContext,
+                        },
+                      ]
+                    : []),
+                ]
+                  .map(
+                    ({ anchor, source }) =>
+                      `${escape(anchor)}\n\n${escape(JSON.stringify(source, null, 2))}\n`,
+                  )
+                  .join('\n')
+              : ''
+          }`,
       )
       .join('\n') +
     (conversation.run?.reasoning !== undefined

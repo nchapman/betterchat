@@ -3,6 +3,7 @@ import {
   isValidElement,
   memo,
   useState,
+  useContext,
   type ReactNode,
 } from 'react';
 import Markdown, { type Components } from 'react-markdown';
@@ -14,6 +15,8 @@ import { copyText, downloadText } from '../../platform/text-actions';
 import 'katex/dist/katex.min.css';
 import './rich-text.css';
 import { DiagramPreview } from './diagram-preview';
+import { AnswerSourcesContext } from './answer-sources-context';
+import { resolveAnswerSource } from './answer-source-entries';
 
 export function CopyText({ text, label }: { text: string; label: string }) {
   const [feedback, setFeedback] = useState('');
@@ -149,21 +152,43 @@ function safeUrl(value: string): string {
     return '';
   }
 }
-const components: Components = {
-  pre: CodeBlock,
-  a: ({ href, children }) =>
-    href ? (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        referrerPolicy="no-referrer"
+function SourceLink({
+  href,
+  children,
+}: {
+  href?: string | undefined;
+  children?: ReactNode;
+}) {
+  const inspection = useContext(AnswerSourcesContext);
+  // Only targets deliberately resolved before URL normalization become citations.
+  const source = inspection?.sources.find((item) => item.target === href);
+  if (source && inspection)
+    return (
+      <button
+        type="button"
+        className="source-citation"
+        aria-label={`Inspect source: ${source.title}`}
+        onClick={(event) => inspection.open(source.target, event.currentTarget)}
       >
         {children}
-      </a>
-    ) : (
-      <span>{children}</span>
-    ),
+      </button>
+    );
+  return href ? (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+    >
+      {children}
+    </a>
+  ) : (
+    <span>{children}</span>
+  );
+}
+const components: Components = {
+  pre: CodeBlock,
+  a: SourceLink,
   img: ({ alt }) => (
     <span className="blocked-image">
       [Image: {alt || 'unnamed'} — remote loading disabled]
@@ -181,11 +206,16 @@ const components: Components = {
   ),
 };
 export const RichText = memo(function RichText({ text }: { text: string }) {
+  const inspection = useContext(AnswerSourcesContext);
   return (
     <div className="rich-text">
       <Markdown
         skipHtml
-        urlTransform={safeUrl}
+        urlTransform={(value) =>
+          (inspection &&
+            resolveAnswerSource(value, inspection.sources)?.target) ||
+          safeUrl(value)
+        }
         remarkPlugins={[
           remarkGfm,
           [remarkMath, { singleDollarTextMath: false }],

@@ -3,10 +3,55 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { RichText } from './rich-text';
 import { parseDiagram } from './diagrams';
+import { AnswerSourcesContext } from './answer-sources-context';
+import { answerSources } from './answer-source-entries';
 it('accepts 120 physical diagram lines with the terminating newline used by fenced code', () => {
   const source = ['flowchart TD', ...Array<string>(119).fill('A')].join('\n');
   expect(parseDiagram(`${source}\n`)).toEqual(parseDiagram(source));
   expect(() => parseDiagram(`${source}\nA\n`)).toThrow(/120/);
+});
+it('renders only approved exact source associations as inspection controls', () => {
+  const sources = answerSources({
+    webSources: {
+      id: 's',
+      provider: 'parallel',
+      query: 'orbit',
+      searchedAt: '2026-01-01T00:00:00.000Z',
+      limited: false,
+      sources: [
+        {
+          id: 'x',
+          title: 'Approved source',
+          url: 'https://example.com/orbit',
+          excerpt: '<script>not executed</script>',
+          truncated: false,
+        },
+      ],
+    },
+  });
+  const html = renderToStaticMarkup(
+    createElement(
+      AnswerSourcesContext.Provider,
+      {
+        value: {
+          sources,
+          open: () => {
+            throw new Error('render must not open sources');
+          },
+        },
+      },
+      createElement(RichText, {
+        text: '[Known](#source-web-1) [Exact](https://example.com/orbit) [Unknown](#source-web-2) [Different](https://EXAMPLE.com/orbit) [Hostile](javascript:alert%281%29)',
+      }),
+    ),
+  );
+  expect(
+    html.match(/aria-label="Inspect source: Approved source"/g),
+  ).toHaveLength(2);
+  expect(html).toContain('href="https://example.com/orbit"');
+  expect(html).not.toContain('href="#source');
+  expect(html).not.toContain('javascript:');
+  expect(html).toContain('<span>Unknown</span>');
 });
 const render = (text: string) =>
   renderToStaticMarkup(createElement(RichText, { text }));

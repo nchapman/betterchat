@@ -1541,6 +1541,23 @@ test('uploads private files, previews multi-document evidence, sends it explicit
       .filter({ visible: true }),
   ).toContainText(name);
   await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(`Cite document evidence [cite-documents] ${marker}`);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  const citation = account
+    .getByRole('button', { name: /^Inspect source:/ })
+    .filter({ visible: true })
+    .first();
+  await expect(citation).toBeVisible();
+  await expect(
+    account
+      .getByRole('status', { name: 'Generation status' })
+      .filter({ visible: true }),
+  ).toHaveText('Ready');
+  await expect(
+    account.getByRole('button', { name: 'Inspect source: unapproved' }),
+  ).toHaveCount(0);
+  await account
     .getByRole('button', { name: 'Documents and knowledge', exact: true })
     .click();
   await expect(
@@ -1571,6 +1588,57 @@ test('uploads private files, previews multi-document evidence, sends it explicit
     .getByRole('button', { name: 'Upload document', exact: true })
     .click();
   await expect(dialog.getByRole('alert')).toContainText('Choose a supported');
+  await dialog
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+  const later = `No evidence now ${marker}`;
+  const composer = account.getByRole('textbox', {
+    name: 'Message',
+    exact: true,
+  });
+  await composer.fill(later);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${later} — done.`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    account
+      .locator('.assistant-message')
+      .filter({ visible: true })
+      .last()
+      .getByRole('button', { name: /^Sources / }),
+  ).toHaveCount(0);
+  await composer.fill('Source inspection keeps this draft 🌱');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await citation.scrollIntoViewIfNeeded();
+  const viewport = account.locator('.chat-viewport').filter({ visible: true });
+  const position = await viewport.evaluate((element) => element.scrollTop);
+  const callsBefore = (
+    await (await request.get('http://127.0.0.1:4175/requests')).json()
+  ).length;
+  await citation.click();
+  const sources = page.getByRole('dialog', {
+    name: 'Answer sources',
+    exact: true,
+  });
+  await expect(sources).toContainText('Frozen evidence sent for this answer');
+  await sources.getByLabel('Source to inspect').selectOption('');
+  await expect(sources).toContainText(name);
+  await expect(sources).toContainText('ORCHID');
+  await expect(sources).toContainText('orbital,72');
+  await expect(sources).toContainText('may have been deleted');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await sources.getByRole('button', { name: 'Close answer sources' }).click();
+  await expect(citation).toBeFocused();
+  expect(await viewport.evaluate((element) => element.scrollTop)).toBe(
+    position,
+  );
+  await expect(composer).toHaveValue('Source inspection keeps this draft 🌱');
+  expect(
+    (await (await request.get('http://127.0.0.1:4175/requests')).json()).length,
+  ).toBe(callsBefore);
 });
 
 test('searches explicitly with both providers and attaches, inspects, and removes web evidence', async ({

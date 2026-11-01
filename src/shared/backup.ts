@@ -70,6 +70,16 @@ export const backupSchema = z
           code: 'custom',
           message: 'Provider reasoning is assistant-only.',
         });
+      if (
+        conversation.messages.some(
+          (message) =>
+            message.role !== 'assistant' && message.evidence !== undefined,
+        )
+      )
+        context.addIssue({
+          code: 'custom',
+          message: 'Source evidence is assistant-only.',
+        });
       const ids = new Set(conversation.messages.map((message) => message.id));
       if (
         conversation.run?.context?.messageIds.some((id) => !ids.has(id)) ||

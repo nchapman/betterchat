@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { messageEvidenceSchema } from './evidence.js';
 import { modelIdSchema } from './models.js';
 import { webContextSchema } from './web-search.js';
 import { documentContextSchema } from './documents.js';
@@ -17,6 +18,7 @@ export const chatMessageSchema = z.object({
   id: z.uuid(),
   role: z.enum(['user', 'assistant']),
   text: z.string(),
+  evidence: messageEvidenceSchema.optional(),
   reasoning: z.string().max(32_000).optional(),
   // A retained pre-replacement answer remains inspectable but is not model context.
   outdated: z.boolean().optional(),

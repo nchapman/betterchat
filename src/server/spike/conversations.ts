@@ -16,6 +16,8 @@ import {
   type Defaults,
 } from '../../shared/context.js';
 
+import { copyMessageEvidence } from '../../shared/evidence.js';
+
 export class ChatError extends Error {
   constructor(
     public readonly status: 400 | 404 | 409 | 429,
@@ -550,7 +552,9 @@ export class ConversationService {
             pendingText += event.text;
             if (pendingText.trim()) {
               if (run.replacesResponse) entry.state.messages.pop();
+              const evidence = copyMessageEvidence(run.context);
               output = {
+                ...(evidence ? { evidence } : {}),
                 id: randomUUID(),
                 role: 'assistant',
                 text: pendingText,

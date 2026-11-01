@@ -30,6 +30,8 @@ import './chat.css';
 import { ModelPicker } from './model-picker';
 import { modelPreferenceKey } from '../../platform/model-preferences';
 import { ProviderReasoning } from './provider-reasoning';
+import { AnswerSources } from './answer-sources';
+import type { MessageEvidence } from '../../../shared/evidence';
 import { useAppearance } from '../appearance/appearance-store';
 
 export function SpikeChat({
@@ -222,6 +224,9 @@ function UserMessage() {
 }
 function AssistantMessage() {
   const id = useAuiState((state) => state.message.id);
+  const evidence = useAuiState(
+    (state) => state.message.metadata.custom.evidence,
+  ) as MessageEvidence | undefined;
   return (
     <MessagePrimitive.Root
       id={`message-${id}`}
@@ -229,9 +234,11 @@ function AssistantMessage() {
       className="chat-message assistant-message"
     >
       <span className="message-label">Assistant</span>
-      <MessagePrimitive.Parts
-        components={{ Text: RichText, Reasoning: ProviderReasoning }}
-      />
+      <AnswerSources evidence={evidence}>
+        <MessagePrimitive.Parts
+          components={{ Text: RichText, Reasoning: ProviderReasoning }}
+        />
+      </AnswerSources>
       <MessageCopy />
     </MessagePrimitive.Root>
   );
@@ -364,6 +371,7 @@ export function ChatSession({
     convertMessage: (message): ThreadMessageLike => ({
       id: message.id,
       role: message.role,
+      metadata: { custom: { evidence: message.evidence } },
       content: [
         ...(message.role === 'assistant' && message.reasoning
           ? [{ type: 'reasoning' as const, text: message.reasoning }]

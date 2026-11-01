@@ -17,8 +17,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
   limits. Full power-loss and offsite drills remain release gates.
 - Larger/indexed retrieval and supported embedding policy; representative complex
   document/table fixtures and multi-document answer-quality checks.
-- General citation/source side panel and linked attribution, not only inspectable
-  copied filename/line/hash excerpts and model-written citations.
+- Per-answer frozen evidence, exact linked attribution, and source inspection are
+  implemented; see `citations.md`. Larger archive/event payloads remain a gate:
+  repeated evidence copies can reach the current 8 MB backup limit sooner.
 - Archive extensions for future image formats, larger/streamed backups,
   large-history limits/performance, and PDF conversation export. Supported text,
   PDF, DOCX, and XLSX originals now round-trip through bounded JSON backups.
@@ -42,7 +43,7 @@ rendering, search, document, and Docker evidence remains in their feature guides
   metadata/private-network blocking, bounded content, and source inspection.
 - Authenticated live Parallel/Brave provider validation. Protocol fixtures are
   verified; direct provider credentials were absent in the execution environment.
-- Inline citation association, broader execution integration, provider-retention
+- Broader execution integration, provider-retention
   agreements and deployment-specific configuration verification.
 
 ## Core experience and compatibility

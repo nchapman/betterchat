@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import type { ChatMessage, Conversation } from '../../shared/chat.js';
 import { assembleContext } from '../../shared/context.js';
+import { exportConversation } from '../../shared/history.js';
 import { openDatabase } from '../db/database.js';
 import { users } from '../db/schema.js';
 import { PortabilityService } from '../services/portability.js';
@@ -137,6 +138,104 @@ function fixture() {
     portability: new PortabilityService(database.db),
   };
 }
+
+it('freezes evidence at first answer, retains it on blank replacement and survives removal, restart and import', async () => {
+  const f = fixture();
+  const sources = {
+    query: '',
+    limited: false,
+    sources: [
+      {
+        documentId: randomUUID(),
+        name: 'deleted.txt',
+        sha256: 'a'.repeat(64),
+        startLine: 1,
+        endLine: 1,
+        text: 'copied fact',
+      },
+    ],
+  };
+  f.service.updateDocumentSources(
+    f.state.id,
+    f.owner,
+    f.snapshot().revision,
+    sources,
+  );
+  const old = await f.answer();
+  expect(old.evidence?.documentSources).toEqual(sources);
+  f.service.updateDocumentSources(
+    f.state.id,
+    f.owner,
+    f.snapshot().revision,
+    null,
+  );
+  f.command('edit');
+  await f.emit({ type: 'text', text: ' ' });
+  await f.emit({ type: 'reasoning', text: 'no answer' });
+  await f.emit({ type: 'finish', reason: 'stop' });
+  expect(f.durable().messages.at(-1)?.evidence).toEqual(old.evidence);
+  const restored = new ConversationService(
+    // Restoring a snapshot must never call the provider, even for a first token.
+    // eslint-disable-next-line require-yield
+    async function* () {
+      throw new Error('no replay');
+    },
+    60_000,
+    f.persistence,
+  );
+  cleanup.push(() => restored.close());
+  expect(
+    restored.snapshot(f.state.id, f.owner).messages.at(-1)?.evidence,
+  ).toEqual(old.evidence);
+  const markdown = exportConversation(f.snapshot(), 'markdown');
+  expect(markdown).toContain('Copied source evidence');
+  expect(markdown).toContain(String.raw`source\-document\-1`);
+  expect(markdown).toContain('copied fact');
+  const backup = f.portability.export(f.owner);
+  const imported = f.portability.import(f.other, {
+    requestId: randomUUID(),
+    backup,
+  });
+  expect(
+    f.persistence.load(f.other, imported.conversationIds[0]!)!.messages.at(-1)
+      ?.evidence,
+  ).toEqual(old.evidence);
+  f.command('retry');
+  await f.emit({ type: 'text', text: 'replacement without sources' });
+  expect(f.durable().messages.at(-1)).not.toHaveProperty('evidence');
+  await f.emit({ type: 'finish', reason: 'stop' });
+  f.service.updateDocumentSources(
+    f.state.id,
+    f.owner,
+    f.snapshot().revision,
+    sources,
+  );
+  f.command('send');
+  await f.emit({ type: 'text', text: '[fact](#source-document-1)' });
+  expect(f.durable().messages.at(-1)?.evidence?.documentSources).toEqual(
+    sources,
+  );
+  f.service.stop(f.state.id, f.snapshot().run!.id, f.owner);
+  await f.release();
+  f.service.updateDocumentSources(
+    f.state.id,
+    f.owner,
+    f.snapshot().revision,
+    null,
+  );
+  expect(f.durable().messages.at(-1)?.evidence?.documentSources).toEqual(
+    sources,
+  );
+  f.command('send');
+  expect(f.contexts.at(-1)?.every((message) => !message.evidence)).toBe(true);
+  expect(
+    f.contexts.at(-1)?.some((message) => message.text.includes('copied fact')),
+  ).toBe(false);
+  await f.emit(null);
+  expect(f.durable().messages.at(-2)?.evidence?.documentSources).toEqual(
+    sources,
+  );
+});
 
 it('checkpoints first reasoning after whitespace and the first answer after reasoning', async () => {
   const f = fixture();

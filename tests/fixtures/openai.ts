@@ -161,7 +161,13 @@ export function createOpenAIFixture() {
             await stream.writeSSE({
               data: exposedReasoning
                 ? chunk(FIXTURE_REASONING, null, true)
-                : chunk(prompt.includes('[empty]') ? '' : `Fixture: ${prompt}`),
+                : chunk(
+                    prompt.includes('[empty]')
+                      ? ''
+                      : prompt.includes('[cite-documents]')
+                        ? 'Document evidence: [Budget](#source-document-1). Unknown: [unapproved](#source-document-99).'
+                        : `Fixture: ${prompt}`,
+                  ),
             });
             await wait;
             if (stream.aborted) return;

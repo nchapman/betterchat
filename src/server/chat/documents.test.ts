@@ -430,6 +430,12 @@ it('round-trips original files and remaps project/document context references at
   expect(copied.run?.context?.documentSources?.sources[0]!.documentId).toBe(
     restored.id,
   );
+  expect(
+    copied.messages.at(-1)?.evidence?.documentSources?.sources[0]?.documentId,
+  ).toBe(restored.id);
+  expect(copied.messages.at(-1)?.text).toBe(
+    backup.conversations[0]!.messages.at(-1)?.text,
+  );
   const damaged = structuredClone(backup);
   damaged.documents![0]!.sha256 = '0'.repeat(64);
   expect(() =>

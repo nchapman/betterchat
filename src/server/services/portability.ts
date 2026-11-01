@@ -273,6 +273,16 @@ export class PortabilityService {
             messages: source.messages.map((message) => ({
               ...message,
               id: messageIds.get(message.id)!,
+              ...(message.evidence?.documentSources
+                ? {
+                    evidence: {
+                      ...message.evidence,
+                      documentSources: remapDocuments(
+                        message.evidence.documentSources,
+                      ),
+                    },
+                  }
+                : {}),
             })),
             ...(source.compaction
               ? { compaction: remapCompaction(source.compaction) }
