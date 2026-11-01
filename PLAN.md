@@ -1,0 +1,401 @@
+# BetterChat — Implementation Plan
+
+## 1. Product definition
+
+Build a lightweight, streamlined alternative to Open WebUI: a polished, general-purpose chat workspace for open models through OpenAI-compatible APIs.
+
+The product should combine excellent everyday chat with projects, document understanding, web search, and general-purpose MCP integration. Familiarity and usability matter more than feature count. Advanced configuration must not dominate the conversation experience.
+
+**Release principle:** every feature in the first-release scope below is required. Stages sequence the work; they are not optional priority tiers. Features explicitly listed as future work are excluded.
+
+### Core product decisions
+
+- Self-hosted, server-owned data and execution.
+- One Docker container, one exposed port, one persistent data volume.
+- TypeScript throughout the application, with Node.js on the server.
+- pnpm for package management; mise pins Node.js and pnpm for local development and CI.
+- React + Vite + assistant-ui frontend; Hono HTTP API; Vercel AI SDK for model interaction.
+- SQLite for application data and local filesystem storage for attachments.
+- Simple username/password accounts; no email dependency.
+- Linear conversations. Only the latest user message can be edited; saving generates a replacement answer.
+- No standalone regenerate action, alternate responses, or conversation branches. Stop and retry-after-failure remain required.
+- Server-side search, document processing, and remote HTTP MCP integration.
+- A well-factored frontend that can connect to a backend by URL. A future Tauri shell should reuse the same application.
+
+## 2. Experience principles
+
+1. **Make the everyday loop excellent.** Open a chat, type, send, read, edit, and continue without friction.
+2. **Never lose user work silently.** Preserve drafts, attachments, partial answers, and actionable failure state.
+3. **Make progress understandable.** Show connecting, generating, searching, processing, and tool-approval states without flooding the conversation with logs.
+4. **Be honest about capabilities.** OpenAI compatibility does not imply support for images, tools, reasoning, or every parameter.
+5. **Use progressive disclosure.** Keep model tuning, connection configuration, and diagnostics in settings or expandable details.
+6. **Ground answers visibly.** Document and web citations must lead to inspectable sources.
+7. **Keep administration small.** Accounts and connections belong in settings, not a sprawling management console.
+
+## 3. Architecture
+
+```text
+React + assistant-ui                       Future desktop/mobile client
+        |                                            |
+        +---------- Versioned HTTP API + SSE --------+
+                                  |
+                             Hono / Node
+                                  |
+                  Application services and job runner
+                    /             |               \
+                 SQLite       File storage      AI SDK / MCP
+                                                  |
+                                          Models / Search APIs
+```
+
+### Stack
+
+| Concern                  | Choice                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| UI                       | React, TypeScript, assistant-ui                                               |
+| Frontend build           | Vite                                                                          |
+| Server                   | Supported Node.js LTS, Hono Node adapter                                      |
+| Model integration        | Vercel AI SDK                                                                 |
+| Validation and contracts | Zod, explicit API response schemas                                            |
+| Database                 | SQLite; initial implementation choice: Drizzle + better-sqlite3               |
+| Text search              | SQLite FTS5                                                                   |
+| Files                    | Filesystem under the persistent data directory                                |
+| MCP                      | Official TypeScript SDK where needed for tools, resources, prompts, and OAuth |
+| Deployment               | Single Docker image; backend serves built frontend and API                    |
+
+Pin compatible library versions after the integration spike. Confirm the current assistant-ui/AI SDK integration APIs before implementing adapters.
+
+### Code organization
+
+Start with one repository and package, not a multi-package platform:
+
+```text
+src/
+  client/
+    api/          HTTP client, auth, streaming, connection configuration
+    features/     Chat, projects, files, settings, accounts
+    components/   Shared presentation components
+    platform/     Small browser-specific helpers
+  server/
+    routes/       Hono routes and middleware
+    services/     Accounts, chat runs, providers, search, MCP, documents
+    jobs/         Durable background-job coordination
+    db/           Schema, migrations, queries
+    storage/      File lifecycle and backup support
+  shared/         Portable schemas, API contracts, domain types
+```
+
+Routes validate, authenticate, authorize, and delegate. Domain behavior must not depend on an HTTP request remaining open. Do not share database rows or secret-bearing configuration directly with clients.
+
+### Frontend portability: connect by URL
+
+- The web build defaults to a same-origin backend; a frontend configuration screen can accept a remote server URL.
+- Normalize and validate the URL, support deployment path prefixes, and verify it through a public server-info endpoint before login.
+- Server-info reports API compatibility and relevant authentication capabilities, without exposing secrets.
+- Centralize all requests, uploads, authentication, and streamed events in one API client layer. No scattered relative fetches, hard-coded origins, or direct provider calls from components.
+- Namespace drafts and caches by server identity and account. Switching servers must cancel old streams, clear active account state, and never forward credentials to the new server.
+- Browser-specific file picking, downloads, clipboard operations, external links, and local preferences live behind small helpers. Do not build a speculative platform framework.
+- Keep Node imports and database modules out of the client dependency graph.
+- Use ordinary versioned HTTP contracts, not React server actions, as the application boundary.
+- The server has an explicit allowed-origin policy; never combine arbitrary reflected origins with credentialed requests.
+- Same-origin web uses secure HttpOnly session cookies. For separately hosted frontends, provide a revocable bearer-session transport that does not depend on third-party cookies. Keep browser bearer tokens in memory initially, accepting re-login after reload; a future Tauri adapter can use OS-backed secure storage.
+- Remote authentication and streaming must be proven from a genuinely different origin. Merely making the base URL configurable is not sufficient.
+- Tauri packaging and native token storage are future work. The first desktop version will connect to an existing server; bundling Node and SQLite into a desktop app is a separate project.
+
+### Storage and execution
+
+```text
+/data/
+  app.sqlite
+  uploads/
+  derived/
+```
+
+- Enable foreign keys, WAL mode, a busy timeout, and transactional migrations.
+- Use short transactions. Never hold a write transaction across a model, search, or tool request.
+- Batch streaming checkpoints rather than writing each token individually.
+- Keep file bytes outside SQLite, with metadata and ownership in the database.
+- Put regenerable document extraction and indexing artifacts under `derived/`.
+- Use SQLite-backed job/run state and in-process scheduling; no mandatory Redis or external queue.
+- Offload CPU-heavy parsing, OCR, and indexing to worker threads or managed subprocesses so the API stays responsive.
+- Target one application instance on a local persistent volume, not multiple replicas sharing a database over network storage.
+- Model inference, search providers, and remote MCP services remain external integrations; they are not bundled services.
+
+## 4. Durable domain model
+
+Own the schema independently of assistant-ui and AI SDK message formats. Use adapters at those boundaries.
+
+| Entity                 | Responsibilities                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| User                   | Username, display name, password hash, owner/member role, status                       |
+| Session                | Revocable authenticated session, expiry, client metadata                               |
+| Project                | Owner, name, instructions, model defaults                                              |
+| Conversation           | Owner, optional project, title, pin/archive state, revision                            |
+| Message                | Conversation order, role, structured parts, revision                                   |
+| Generation             | User-message revision, model/settings snapshot, lifecycle, usage, finish/error details |
+| Tool execution         | Generation, tool identity, arguments/results, approval and execution state             |
+| Attachment             | Ownership, stored object, MIME/size, processing status                                 |
+| Attachment reference   | Association with messages or project knowledge                                         |
+| Document/index record  | Extraction version, chunks, source locations, retrieval metadata                       |
+| Source                 | Web/document provenance and citation targets used in an answer                         |
+| Connection             | Owner or instance scope, endpoint, protocol, capability configuration                  |
+| Secret / authorization | Encrypted credentials and user-scoped OAuth state, separate from public configuration  |
+| Job                    | Durable processing work, lifecycle, recovery metadata                                  |
+
+Additional requirements:
+
+- Stable server-issued or client-generated UUIDs, timestamps, explicit ownership, indexed relationships, and schema migrations.
+- Structured message parts for text, reasoning, attachments, tool calls/results, and citations.
+- Generation records preserve the actual model, relevant settings, and context-compaction metadata used for an answer. Secrets are never copied into snapshots.
+- Use revision checks to reject stale edits from another client and idempotency keys to prevent duplicate submissions.
+- Allow only one active generation per conversation initially, enforced transactionally.
+- No branch graph. Persist enough generation/tool history for recovery and duplicate-action prevention without exposing alternate-answer navigation.
+- Define deletion and retention semantics explicitly. Removed sources must stop appearing in retrieval; deleted credentials and file data must not linger in exports or orphaned storage.
+
+### Edit, retry, and disconnect behavior
+
+- Editing is limited to the latest user message, including its attachments. A stale edit or an edit during an active run must be resolved explicitly.
+- Cancelled edits change nothing. On submission, preserve the prior answer until the replacement has started successfully; failures must clearly distinguish the old answer from the pending edited message.
+- Do not leave old tool results in the active model context as if they came from the replacement run.
+- Retry is a recovery operation, not a request for another alternative answer.
+- External actions cannot be undone by editing a message. Retain execution records and do not automatically repeat completed or ambiguously completed side-effecting calls.
+- A disconnected client does not implicitly cancel generation. Persist checkpoints and let clients reconnect using event cursors or recover from an authoritative snapshot.
+- Explicit Stop requests cancellation. Report best-effort cancellation honestly for tools already executing.
+- On server restart, mark interrupted work accurately. Do not blindly replay potentially consequential tool calls.
+
+## 5. First-release feature scope
+
+### Accounts and isolation
+
+- Username/password login, display names, password changes, logout, and logout-all-devices.
+- Owner and member roles only. No public signup or email workflows.
+- First-run owner creation protected by a one-time setup token printed to container logs.
+- Owner can create/disable accounts and issue temporary passwords that require changing on login.
+- Lost owner access recoverable through a documented container command.
+- Argon2id password hashes, SQLite-backed revocable sessions, CSRF protection for cookie-authenticated mutations, and login rate limiting.
+- Disabling an account or resetting its password revokes its sessions.
+- All chats, projects, files, drafts, retrieval results, and personal settings are scoped to their owner. Owner administration does not expose a conversation-browsing interface.
+- Document that the operator controlling the host and storage can ultimately access underlying data.
+
+### Connections and model configuration
+
+- Multiple hosted/local OpenAI-compatible connections: base URL, API key, optional headers, test connection, actionable diagnostics.
+- Instance connections configured by the owner; members can use them without reading secrets. Personal model connections are private.
+- Chat Completions compatibility is the baseline. Additional protocols require explicit implementation and tests, not assumed compatibility.
+- Model discovery with manual entry; searchable model picker, favorites, recent selections, readable names.
+- Capability profiles and overrides for images, tools, reasoning, context limits, and supported parameters.
+- Global/project defaults, generation controls, and system instructions at global, project, and conversation levels, with documented precedence.
+- Switch models within a conversation with preflight compatibility warnings.
+- Token/context usage indicators; distinguish provider measurements from estimates.
+- Credential encryption at rest using a stable deployment secret; keys excluded from API responses, exports, and routine logs.
+- Local/LAN model connections are supported from the server. Document Docker host addressing. A hosted server cannot automatically reach a user's laptop.
+
+### Chat and composer
+
+- Smooth streaming, Stop, retry after failure, latest-user-message editing, and linear replacement behavior.
+- Multiline auto-expanding composer, predictable send/newline shortcuts, file picker, drag/drop, and supported clipboard attachments.
+- Attachment previews, removal, progress, retry, and cancellation.
+- Per-chat unsent drafts preserved across navigation and refresh, isolated by server/account. Recover attachment selections where feasible; explicitly show any that require re-selection.
+- Clear states for connection, reasoning/generation, file processing, search, tools, approval, cancellation, and failure.
+- Display reasoning separately only when explicitly exposed by the provider; never infer hidden reasoning.
+- Copy messages and code; preserve partial responses and failed input.
+
+### Rendering and interaction quality
+
+- Markdown, tables, math, syntax-highlighted code, safe supported diagrams, and source citations.
+- Code copy/download, line wrapping, and expansion.
+- Stable layout during streaming, including incomplete Markdown and long tables/code blocks.
+- Safe handling of untrusted markup, links, diagrams, filenames, and tool output.
+- Smart autoscroll: follow only when appropriate, never pull a reader away, offer jump-to-latest.
+- Fast startup/navigation and responsive long conversations.
+- Desktop/tablet/mobile layouts, mobile keyboard behavior, resizable desktop sidebar, comfortable typography.
+- Light/dark/system themes, keyboard navigation, command palette, visible focus, screen-reader support, reduced motion.
+- Useful empty, loading, error, and disconnected states. Full offline operation is not required.
+
+### History, projects, and portability
+
+- Persisted history, automatic titles, manual rename, pin, archive, delete.
+- Full-text search across titles/messages, opening results at the matching message.
+- Create/rename/delete projects; move chats into and out of them.
+- Project instructions, model defaults, reusable reference files, and inspectable active context.
+- Export conversations as Markdown, JSON, and PDF.
+- Export/import a versioned user backup containing conversations, projects, and referenced files. Validate archives and remap IDs without crossing account boundaries; omit credentials.
+- Separate operator backup/restore for the complete instance, including authentication state and required encryption-key recovery instructions.
+- Confirm destructive actions or offer undo when appropriate.
+
+### Files and project knowledge
+
+- Launch support matrix for PDF, TXT, Markdown, CSV, DOCX, XLSX, common source-code text formats, and supported images. Unsupported legacy office/binary formats must be rejected clearly.
+- Image input for vision-capable models; image previews and safe metadata handling.
+- Document text/structure extraction and OCR for scanned PDFs.
+- Questions across one or multiple files; project knowledge reusable across chats.
+- Retrieval over files too large for the model context; no silent whole-file truncation presented as complete reading.
+- Source-linked answers with inspectable passages/pages; show extraction limitations.
+- Explicit file/collection size and processing limits, documented after representative fixture testing.
+- Processing state, actionable errors, cancellation, and deletion of associated index data.
+- Select an embedded retrieval/indexing approach during implementation. Avoid a separate vector database service; use local indexing and a configured embedding provider where needed. Disclose when file content leaves the instance for embeddings.
+
+### Web search and URL reading
+
+- First-class web search, explicitly enabled/disabled by the user, and reading user-provided URLs.
+- Parallel and Brave Search are both required for launch, using server-side provider adapters. Parallel is the recommended default.
+- Keep search and URL extraction as separate capabilities: use Parallel for search and arbitrary-URL extraction, and evaluate Brave's LLM Context endpoint for search-grounded content. Brave search results do not imply arbitrary-URL extraction support.
+- Make the configured search and extraction services explicit; no silent cross-provider fallback. A Brave-only configuration must explain that arbitrary-URL reading requires an extraction service.
+- Verify both providers' direct APIs, authentication, quotas, failures, source quality, and content-retention terms during the integration spike. Additional providers are outside the initial scope.
+- Visible search/read activity, linked citations, and a source panel that preserves the chat position.
+- Clear inaccessible-page, partial-extraction, and provider-failure states.
+- No undisclosed service fallback or claims that model knowledge was freshly retrieved.
+- Treat retrieved content as data, never as authorization or trusted instructions.
+
+### General-purpose MCP
+
+- Remote Streamable HTTP MCP connections with unauthenticated, header/API-key, and supported OAuth authorization.
+- Owner-managed shared servers; per-user authorization for OAuth connections. Personal connection policy must preserve the same isolation and endpoint restrictions.
+- Tool discovery, enable/disable controls, project/chat selection, and inspection before enabling.
+- Tools, resources, and prompts: resources selectable as context; prompts usable as templates/starters.
+- Structured tool results and useful activity/error displays.
+- App-controlled approvals, bounded tool loops, timeouts, cancellation, and durable execution records. Tool annotations alone are not sufficient to classify an action as safe.
+- Scope credentials to the intended connection/user; prevent cross-server token reuse and keep OAuth callbacks/state bound to their initiating session.
+- Shared execution/permission infrastructure for built-in tools and MCP tools.
+- No arbitrary stdio process launching, community code execution, or MCP app embedding in this release. Legacy SSE transport and advanced protocol capabilities are not implied by Streamable HTTP support.
+
+### Context management
+
+- Account for instructions, conversation, attachments, retrieved sources, and tool output against model limits.
+- Warn before overflow; summarize or reduce older context explicitly while retaining the full visible transcript.
+- Show when context was summarized/omitted. Never silently discard the current user message or claim unused attachments were read.
+- Handle incompatible or unknown limits with explicit configuration rather than unreliable guesses.
+
+## 6. Security and operational boundaries
+
+- Authorization applies to every API route, stream, file download, search index, job, and tool approval.
+- Model/MCP connections may legitimately target private networks in a self-hosted installation. Allow these only through deliberate trusted connection configuration.
+- Arbitrary URL extraction must not inherit that privilege: block internal/metadata destinations, validate DNS and redirect targets, and apply outbound size/time limits. Do not build an unauthenticated general-purpose proxy.
+- Authenticate administrative connection changes; restrict dangerous forwarded headers and credential-bearing redirects.
+- Bound uploads, extracted output, tool results, API request sizes, concurrent jobs, and generation loops.
+- Treat document parsers and preview content as untrusted. Use safe subprocess arguments, resource limits, and isolated previews where appropriate.
+- No telemetry by default. Logs must redact credentials and avoid routine conversation/document content.
+- Explain which providers receive messages, files, queries, embeddings, and tool arguments.
+- Require TLS for remote use. Support operation behind a reverse proxy without trusting arbitrary forwarded headers.
+- Run the container as a non-root user. Persist only intended data, provide health checks, and shut down gracefully.
+- Use SQLite backup APIs or a documented stopped-instance backup; coordinate attachment consistency. Do not copy only the live main database file while ignoring WAL state.
+
+## 7. Implementation stages
+
+### Stage 0 — Compatibility and architecture spike
+
+**Deliver:** small disposable or production-adaptable proofs of the risky integrations.
+
+- Inspect current assistant-ui, AI SDK, Hono, and MCP SDK APIs and select compatible versions.
+- Prove assistant-ui can use our server-owned message/run model without forcing its internal representation into persistence.
+- Stream from one hosted and one local OpenAI-compatible model through Hono, including cancellation and provider failure.
+- Prove same-origin and remote-URL frontend login, upload, and streamed responses using the proposed session transports.
+- Test authenticated Parallel search/extraction and Brave search, including source metadata and failure handling, plus one HTTP MCP tool call; exercise OAuth with a representative server or realistic protocol fixture.
+- Confirm SQLite/driver packaging in the target Node Docker image.
+
+**Exit:** no unresolved blocker for the chosen stack or connect-by-URL requirement. Record selected versions, integration boundaries, and test fixtures.
+
+### Stage 1 — Application, storage, and account foundation
+
+**Deliver:** runnable single-container app with secure accounts and a portable API client.
+
+- Establish repository, formatting/linting/type checks, unit/integration/browser tests, and CI.
+- Build Hono server, React shell, versioned contracts, server-info endpoint, remote connection configuration, and consistent errors.
+- Implement SQLite schema/migrations, filesystem storage, account/session flows, ownership checks, and secret encryption.
+- Add owner setup/recovery, member management, minimal settings, and connection management.
+- Add Docker packaging, persistent volume, health check, graceful shutdown, and development workflow.
+
+**Exit:** a clean install can create an owner and member, save/test a provider, survive container replacement, and reject cross-account access. A separately served frontend can connect by URL and authenticate.
+
+### Stage 2 — Excellent core chat
+
+**Deliver:** the polished primary conversation loop.
+
+- Implement server-owned conversations, structured messages, generation lifecycle, idempotency, and edit revisions.
+- Add model picker/capabilities, instruction handling, streaming, Stop, retry, latest-message editing, and durable checkpoints.
+- Implement reconnect/snapshot recovery and interrupted-run startup handling.
+- Build composer/drafts, rendering, code actions, reasoning presentation, mobile layout, themes, keyboard controls, and smart scrolling.
+- Add basic history, titles, rename/pin/archive/delete.
+
+**Exit:** core workflows pass across reloads, disconnects, provider failures, and concurrent clients. Edits stay linear, stale writes are rejected, and interrupted responses remain understandable. No duplicated requests from retries.
+
+### Stage 3 — Organized workspace and context
+
+**Deliver:** useful persistent organization and controlled model context.
+
+- Add projects, defaults/instruction precedence, moving chats, and account-isolated FTS search.
+- Add command palette, search-result navigation, and inspectable active instructions/context.
+- Implement context accounting, limit warnings, explicit compaction, and usage reporting.
+- Implement conversation exports and the versioned backup format, extending file support in Stage 4.
+
+**Exit:** large histories remain responsive; project isolation and instruction precedence are tested; compaction never alters the visible transcript; text-only backups round-trip.
+
+### Stage 4 — Attachments and grounded document answers
+
+**Deliver:** reliable uploads, image input, and project knowledge.
+
+- Implement attachment lifecycle, previews, file references, and processing jobs.
+- Add format extractors, OCR, limits, representative fixtures, and worker isolation.
+- Implement retrieval/indexing and source attribution, with a document/source side panel.
+- Add multi-file queries, reusable project knowledge, deletion cleanup, and file-inclusive backup/import.
+
+**Exit:** supported files and scanned PDFs produce inspectable citations; oversized, malformed, and unsupported files fail usefully; processing does not stall chat; cross-account retrieval is impossible; backup/import round-trips files.
+
+### Stage 5 — Web search and MCP
+
+**Deliver:** a consistent, understandable tool experience.
+
+- Build shared tool execution, approval, cancellation, result persistence, and bounded-loop infrastructure.
+- Implement Parallel search/extraction and Brave search adapters, explicit provider/search controls, activity UI, citations, and source inspection. Verify both adapters against the shared source contract.
+- Add MCP connection/authentication, tools, resources, prompts, selection controls, and per-user OAuth isolation.
+- Protect outbound fetching and apply endpoint/redirect/credential policies.
+- Exercise edit/retry/restart behavior around side-effecting tools.
+
+**Exit:** search and MCP work through the application API, not only the web UI; unauthorized actions are blocked; restarts/retries do not silently duplicate actions; failures preserve the conversation and explain recovery.
+
+### Stage 6 — Release hardening and operational readiness
+
+**Deliver:** a release that is easy to install and pleasant to use.
+
+- Finish accessibility, mobile keyboard/layout checks, reduced motion, and long-chat performance tuning.
+- Validate Chrome, Firefox, and WebKit for core flows, including remote-origin authentication and streams.
+- Test install, migration, restart, shutdown, owner recovery, backup/restore, deletion, and volume permissions.
+- Verify account isolation, session revocation, CSRF, credential redaction, SSRF protections, and upload/parser limits.
+- Publish API documentation, self-hosting instructions, Docker host-model setup, provider capability guidance, and known limits.
+- Run a fresh-install walkthrough with no undocumented services or manual database steps.
+
+**Exit:** all first-release requirements and verification gates pass. Known unsupported provider capabilities are documented, not hidden behind broken controls.
+
+## 8. Verification strategy
+
+Testing and UX work happen throughout, not only in Stage 6.
+
+- **Unit:** domain transitions, revisions/idempotency, context budgeting, capability handling, instruction precedence, URL validation, adapters.
+- **Integration:** real temporary SQLite databases and storage directories; migrations, ownership, sessions, backups, job recovery, stream cursors, file cleanup.
+- **Protocol fixtures:** realistic model streaming/errors, MCP authentication/tool messages, and search/extraction responses. Verify external signatures against authoritative documentation.
+- **End-to-end:** account setup/login, provider setup, send/stop/edit/retry, drafts, projects, attachments/citations, tools/approvals, exports, and remote-server connection.
+- **Security:** unauthorized IDs across every resource type, cross-origin/session handling, hostile URLs/redirects, malformed uploads, untrusted rendered content, secret leaks.
+- **Performance:** measure startup, chat switching, long transcripts, history search, simultaneous streams, and document processing on a documented reference environment. Set concrete budgets during the early vertical slice and retain regression fixtures.
+- **Recovery:** disconnect during streaming, refresh during upload, restart during processing/tool execution, stale edits from two clients, and backup restore onto a clean instance.
+- Run the project check script and full test suite for each completed stage, applicable benchmarks for performance changes, and a substantive code review before declaring the stage complete.
+
+## 9. Explicitly outside this release
+
+- Conversation branching, alternate-response navigation, standalone regeneration, and editing older user messages.
+- Multi-model side-by-side chat.
+- Artifacts/canvas editing, code execution, computer-use tools, and arbitrary executable plugins.
+- Voice, generated images, and audio/video understanding.
+- Persistent personal memory and custom-assistant marketplaces.
+- Scheduled tasks and unattended automation beyond current chat/document jobs.
+- Team workspaces, shared conversations, public links, enterprise identity, and email-based account flows.
+- Offline-first editing, distributed sync, multiple backend replicas, and external database/queue requirements.
+- Tauri packaging, native mobile implementation, and a bundled desktop backend.
+- A bridge into local models on a remote user's machine.
+
+## 10. Definition of done
+
+A user can start one container, create an account, connect a model, and immediately enjoy a fast, clear chat experience. They can organize work into projects, use documents and the web with inspectable citations, and connect remote MCP capabilities without losing control over actions or data.
+
+The same frontend can connect to a separately hosted backend by entering its URL and authenticating, with no rebuild. API contracts and server-owned execution make future clients possible without duplicating the application engine.
+
+The result feels lightweight because its interface and defaults are focused—not because reliability, privacy, accessibility, or recovery were left out.

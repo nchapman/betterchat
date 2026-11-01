@@ -1,0 +1,14 @@
+services:
+  betterchat:
+    build: .
+    ports:
+      # The scaffold has no authentication. Keep it local by default.
+      - '127.0.0.1:3000:3000'
+    volumes:
+      - betterchat-data:/data
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+
+volumes:
+  betterchat-data:

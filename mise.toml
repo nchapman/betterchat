@@ -1,0 +1,15 @@
+[tools]
+node = "24.21.0"
+pnpm = "12.4.2"
+
+[tasks.dev]
+description = "Start the API and Vite development servers"
+run = "pnpm dev"
+
+[tasks.check]
+description = "Check formatting, lint, types, and unit/integration tests"
+run = "pnpm check"
+
+[tasks.build]
+description = "Build the frontend and server"
+run = "pnpm build"

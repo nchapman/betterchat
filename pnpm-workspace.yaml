@@ -1,0 +1,4 @@
+# Explicitly allow only the native build steps we need.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

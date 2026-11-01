@@ -1,0 +1,12 @@
+.git
+node_modules
+dist
+.data
+.env
+.env.*
+!.env.example
+coverage
+playwright-report
+test-results
+.pi
+.playwright-mcp

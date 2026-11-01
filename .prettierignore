@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.data/
+coverage/
+playwright-report/
+test-results/
+pnpm-lock.yaml
+drizzle/meta/
+.pi/
+.playwright-mcp/
