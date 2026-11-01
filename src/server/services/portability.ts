@@ -1,0 +1,201 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { and, count, eq } from 'drizzle-orm';
+import {
+  backupSchema,
+  importRequestSchema,
+  importResultSchema,
+  type Backup,
+  type ImportResult,
+} from '../../shared/backup.js';
+import type { Conversation } from '../../shared/chat.js';
+import type { openDatabase } from '../db/database.js';
+import { backupImports, conversations, projects } from '../db/schema.js';
+
+export class PortabilityError extends Error {
+  constructor(
+    public readonly status: 400 | 409,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export class PortabilityService {
+  constructor(private readonly db: ReturnType<typeof openDatabase>['db']) {}
+
+  export(ownerId: string): Backup {
+    return this.db.transaction(() => {
+      const projectRows = this.db
+        .select()
+        .from(projects)
+        .where(eq(projects.ownerId, ownerId))
+        .all();
+      const rows = this.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.ownerId, ownerId))
+        .all();
+      let states: unknown[];
+      try {
+        states = rows.map((row) => JSON.parse(row.state) as unknown);
+      } catch {
+        throw new PortabilityError(
+          409,
+          'A conversation is damaged. Repair or restore it before exporting a backup.',
+        );
+      }
+      const parsed = backupSchema.safeParse({
+        format: 'betterchat.backup',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        projects: projectRows.map(
+          ({ id, name, instructions, model, revision }) => ({
+            id,
+            name,
+            instructions,
+            model,
+            revision,
+          }),
+        ),
+        conversations: states,
+      });
+      if (!parsed.success)
+        throw new PortabilityError(
+          409,
+          'The account exceeds backup limits or contains invalid records. No partial backup was exported.',
+        );
+      if (
+        parsed.data.conversations.some(
+          (conversation) => conversation.run?.status === 'running',
+        )
+      )
+        throw new PortabilityError(
+          409,
+          'Stop or finish all responses before exporting a backup.',
+        );
+      return parsed.data;
+    });
+  }
+
+  import(ownerId: string, input: unknown): ImportResult {
+    const parsed = importRequestSchema.safeParse(input);
+    if (!parsed.success)
+      throw new PortabilityError(
+        400,
+        'Invalid version-1 text backup: check size, IDs, project references, and field limits. No records were imported.',
+      );
+    const { requestId, backup } = parsed.data;
+    const hash = createHash('sha256')
+      .update(JSON.stringify(backup))
+      .digest('hex');
+    return this.db.transaction(() => {
+      const receipt = this.db
+        .select()
+        .from(backupImports)
+        .where(
+          and(
+            eq(backupImports.ownerId, ownerId),
+            eq(backupImports.requestId, requestId),
+          ),
+        )
+        .get();
+      if (receipt) {
+        if (receipt.hash !== hash)
+          throw new PortabilityError(
+            409,
+            'Import request ID was already used for a different backup.',
+          );
+        return importResultSchema.parse(JSON.parse(receipt.result));
+      }
+      const priorImports = this.db
+        .select({ value: count() })
+        .from(backupImports)
+        .where(eq(backupImports.ownerId, ownerId))
+        .get()!.value;
+      if (priorImports >= 100)
+        throw new PortabilityError(
+          409,
+          'This account has reached its 100-import limit.',
+        );
+      const projectCount = this.db
+        .select({ value: count() })
+        .from(projects)
+        .where(eq(projects.ownerId, ownerId))
+        .get()!.value;
+      const conversationCount = this.db
+        .select({ value: count() })
+        .from(conversations)
+        .where(eq(conversations.ownerId, ownerId))
+        .get()!.value;
+      if (
+        projectCount + backup.projects.length > 20 ||
+        conversationCount + backup.conversations.length > 20
+      )
+        throw new PortabilityError(
+          409,
+          'Import would exceed the account limit of 20 projects or 20 chats. Nothing was imported.',
+        );
+      const projectIds = new Map(
+        backup.projects.map((project) => [project.id, randomUUID()]),
+      );
+      for (const project of backup.projects)
+        this.db
+          .insert(projects)
+          .values({
+            ...project,
+            id: projectIds.get(project.id)!,
+            revision: 0,
+            ownerId,
+          })
+          .run();
+      const result: ImportResult = {
+        projectIds: [...projectIds.values()],
+        conversationIds: [],
+      };
+      for (const source of backup.conversations) {
+        const state: Conversation = {
+          ...source,
+          id: randomUUID(),
+          revision: 0,
+          ...(source.projectId
+            ? { projectId: projectIds.get(source.projectId)! }
+            : {}),
+          messages: source.messages.map((message) => ({
+            ...message,
+            id: randomUUID(),
+          })),
+          run: source.run
+            ? {
+                ...source.run,
+                id: randomUUID(),
+                ...(source.run.status === 'running'
+                  ? {
+                      status: 'failed' as const,
+                      error:
+                        'This imported response was unfinished. Review the transcript before retrying.',
+                    }
+                  : {}),
+              }
+            : null,
+        };
+        const now = Date.now();
+        this.db
+          .insert(conversations)
+          .values({
+            id: state.id,
+            ownerId,
+            state: JSON.stringify(state),
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        result.conversationIds.push(state.id);
+      }
+      // Receipt and imported records commit together, so ambiguous responses can be retried safely.
+      this.db
+        .insert(backupImports)
+        .values({ ownerId, requestId, hash, result: JSON.stringify(result) })
+        .run();
+      return result;
+    });
+  }
+}

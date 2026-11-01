@@ -1,0 +1,193 @@
+import { useRef, useState } from 'react';
+import type { createAccountChatClient } from '../../api/chat';
+import {
+  backupSchema,
+  MAX_BACKUP_BYTES,
+  type ImportRequest,
+  type ImportResult,
+} from '../../../shared/backup';
+
+export function BackupSettings({
+  client,
+  onImported,
+}: {
+  client: ReturnType<typeof createAccountChatClient>;
+  onImported: () => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<ImportRequest>();
+  const [result, setResult] = useState<ImportResult>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function download() {
+    setBusy(true);
+    setError('');
+    try {
+      const blob = await client.backup(new AbortController().signal);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'betterchat-backup-v1.json';
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Backup download failed.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function choose(file?: File) {
+    setPending(undefined);
+    setResult(undefined);
+    setConfirmed(false);
+    setError('');
+    if (!file) return;
+    if (file.size > MAX_BACKUP_BYTES) {
+      setError('Choose a text backup no larger than 8 MB.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const parsed = backupSchema.safeParse(JSON.parse(await file.text()));
+      if (!parsed.success)
+        throw new Error(
+          'This is not a valid BetterChat version-1 text backup. Check the version, limits, IDs, and project references.',
+        );
+      setPending({ requestId: crypto.randomUUID(), backup: parsed.data });
+    } catch (cause) {
+      setError(
+        cause instanceof SyntaxError
+          ? 'The selected file is not valid JSON.'
+          : cause instanceof Error
+            ? cause.message
+            : 'Could not read backup.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function restore() {
+    if (!pending || !confirmed) return;
+    setBusy(true);
+    setError('');
+    try {
+      const receipt = await client.importBackup(
+        pending,
+        new AbortController().signal,
+      );
+      setResult(receipt);
+      setPending(undefined);
+      setConfirmed(false);
+      if (fileInput.current) fileInput.current.value = '';
+      try {
+        await onImported();
+      } catch {
+        setError(
+          'Import succeeded, but the history list could not refresh. Reload the page; do not import the file again.',
+        );
+      }
+    } catch (cause) {
+      setError(
+        `${cause instanceof Error ? cause.message : 'Import failed.'} Retry with this same selection to recover safely; selecting the file again starts a new import.`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => dialog.current?.showModal()}
+      >
+        Backup / restore
+      </button>
+      <dialog
+        ref={dialog}
+        className="provider-dialog"
+        aria-label="Backup and restore"
+      >
+        <header>
+          <h2>Backup and restore</h2>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => dialog.current?.close()}
+          >
+            Close backup settings
+          </button>
+        </header>
+        <p>
+          Text backup v1 includes your chats, projects, and recorded
+          instructions. It does not contain passwords, sessions, provider
+          credentials, or files. Keep it private. Stop all responses before
+          exporting. The text-backup limit is 8 MB; for larger accounts, use
+          individual Chat details exports or an operator-managed volume backup.
+        </p>
+        <button type="button" disabled={busy} onClick={() => void download()}>
+          Download text backup
+        </button>
+        <fieldset disabled={busy}>
+          <legend>Import as new copies</legend>
+          <p>
+            Import is additive: existing chats are not overwritten. IDs are
+            remapped and unfinished responses are marked failed, never resumed.
+            Connection references are retained; choose an authorized connection
+            if one is unavailable on this instance.
+          </p>
+          <label>
+            Backup file
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".json,application/json"
+              onChange={(event) => void choose(event.target.files?.[0])}
+            />
+          </label>
+          {pending && (
+            <>
+              <p role="status">
+                Ready to import {pending.backup.conversations.length} chats and{' '}
+                {pending.backup.projects.length} projects.
+              </p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(event) => setConfirmed(event.target.checked)}
+                />
+                I understand this adds new copies to my account.
+              </label>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={!pending || !confirmed}
+            onClick={() => void restore()}
+          >
+            {busy ? 'Working…' : 'Import backup'}
+          </button>
+        </fieldset>
+        {result && (
+          <p role="status">
+            Imported {result.conversationIds.length} chats and{' '}
+            {result.projectIds.length} projects. Existing chats were not
+            changed.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="error-message">
+            {error}
+          </p>
+        )}
+      </dialog>
+    </>
+  );
+}

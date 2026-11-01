@@ -10,6 +10,7 @@ import type { Conversation } from '../../../shared/chat';
 import type { ProviderSummary } from '../../../shared/providers';
 import { ProviderSettings } from './provider-settings';
 import { ProjectSettings } from './project-settings';
+import { BackupSettings } from './backup-settings';
 import type { Project } from '../../../shared/projects';
 import { HistoryActions, HistorySearch } from './history-controls';
 import {
@@ -269,6 +270,31 @@ export function AccountChat({
             setProjectList((items) => items?.filter((item) => item.id !== id));
             setProjectFilter((value) => (value === id ? 'all' : value));
             setProjectsRevision((value) => value + 1);
+          }}
+        />
+        <BackupSettings
+          client={client}
+          onImported={async () => {
+            const items = await client.list(new AbortController().signal);
+            setHistoryFailed(false);
+            setError('');
+            // Keep mounted sessions and newer streaming snapshots so import never discards drafts.
+            setConversations((current) =>
+              items.map((item) => {
+                const previous = current.find(
+                  (candidate) => candidate.id === item.id,
+                );
+                return previous && previous.revision > item.revision
+                  ? previous
+                  : item;
+              }),
+            );
+            if (!activeId && items[0]) {
+              setActiveId(items[0].id);
+              setVisitedIds((ids) => new Set(ids).add(items[0]!.id));
+            }
+            setProjectsRevision((value) => value + 1);
+            setProjectFilter('all');
           }}
         />
         <label>

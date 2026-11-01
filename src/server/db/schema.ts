@@ -118,6 +118,24 @@ export const projects = sqliteTable(
   (table) => [index('projects_owner_id_idx').on(table.ownerId)],
 );
 
+export const backupImports = sqliteTable(
+  'backup_imports',
+  {
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    requestId: text('request_id').notNull(),
+    hash: text('hash').notNull(),
+    result: text('result').notNull(),
+  },
+  (table) => [
+    uniqueIndex('backup_imports_owner_request_unique').on(
+      table.ownerId,
+      table.requestId,
+    ),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type ConversationRow = typeof conversations.$inferSelect;

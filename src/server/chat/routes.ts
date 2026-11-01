@@ -21,6 +21,13 @@ import {
   createConversationSchema,
 } from '../../shared/projects.js';
 
+import {
+  PortabilityError,
+  type PortabilityService,
+} from '../services/portability.js';
+import { MAX_BACKUP_BYTES } from '../../shared/backup.js';
+import { API_PATH } from '../../shared/api.js';
+
 interface Variables {
   userId: string;
   sessionToken: string;
@@ -32,6 +39,7 @@ export function chatRoutes(
   models?: ModelCatalogService,
   providers?: ProviderService,
   projects?: ProjectService,
+  portability?: PortabilityService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -76,10 +84,12 @@ export function chatRoutes(
     context.header('Cache-Control', 'no-store');
     await next();
   });
-  app.use(
-    '*',
+  app.use('*', (context, next) =>
     bodyLimit({
-      maxSize: 40_000,
+      maxSize:
+        context.req.path === `${API_PATH}/chat/backup/import`
+          ? MAX_BACKUP_BYTES + 1000
+          : 40_000,
       onError: (context) =>
         context.json(
           {
@@ -87,10 +97,14 @@ export function chatRoutes(
           },
           413,
         ),
-    }),
+    })(context, next),
   );
   app.onError((error, context) => {
-    if (error instanceof ChatError || error instanceof ProviderError)
+    if (
+      error instanceof ChatError ||
+      error instanceof ProviderError ||
+      error instanceof PortabilityError
+    )
       return context.json(
         { error: { code: 'CHAT_ERROR', message: error.message } },
         error.status,
@@ -100,6 +114,21 @@ export function chatRoutes(
       500,
     );
   });
+  if (portability) {
+    app.get('/backup', (context) => {
+      const backup = portability.export(context.get('userId'));
+      context.header('Content-Type', 'application/json; charset=utf-8');
+      context.header(
+        'Content-Disposition',
+        'attachment; filename="betterchat-backup-v1.json"',
+      );
+      return context.body(JSON.stringify(backup));
+    });
+    app.post('/backup/import', async (context) => {
+      const input: unknown = await context.req.json().catch(() => null);
+      return context.json(portability.import(context.get('userId'), input));
+    });
+  }
   app.get('/providers', (context) =>
     context.json(providers?.list(context.get('userId')) ?? []),
   );

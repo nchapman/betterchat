@@ -17,6 +17,8 @@ import {
 
 import { projectSchema, type ProjectInput } from '../../shared/projects';
 
+import { importResultSchema, type ImportRequest } from '../../shared/backup';
+
 export class ChatApiError extends Error {
   constructor(
     public readonly status: number,
@@ -43,6 +45,7 @@ function createClient(
     signal: AbortSignal,
     streaming = false,
     resource = 'conversations',
+    timeoutMs = streaming ? 150_000 : 10_000,
   ) {
     const method = (init.method ?? 'GET').toUpperCase();
     const response = await fetcher(`${base}/${resource}${path}`, {
@@ -55,10 +58,7 @@ function createClient(
         Accept: streaming ? 'text/event-stream' : 'application/json',
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       },
-      signal: AbortSignal.any([
-        signal,
-        AbortSignal.timeout(streaming ? 150_000 : 10_000),
-      ]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     });
     if (!response.ok) {
       const parsed = apiErrorSchema.safeParse(
@@ -78,6 +78,26 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async backup(signal: AbortSignal) {
+      return (await request('', {}, signal, false, 'backup', 300_000)).blob();
+    },
+    async importBackup(input: ImportRequest, signal: AbortSignal) {
+      const response = await request(
+        '/import',
+        { method: 'POST', body: JSON.stringify(input) },
+        signal,
+        false,
+        'backup',
+        300_000,
+      );
+      const result = importResultSchema.safeParse(await response.json());
+      if (!result.success)
+        throw new ChatApiError(
+          0,
+          'Unexpected import response. Retry without changing the selected file to safely recover the receipt.',
+        );
+      return result.data;
+    },
     async projects(signal: AbortSignal) {
       return projectSchema
         .array()

@@ -35,4 +35,4 @@ The common cookie-CSRF / bearer-session checks apply, including forced-password-
 - Live models.dev/discovery evidence remains in [provider connections](provider-connections.md); exact GGUF metadata remains optional rather than guessed.
 - Review's blocking browser reload issue was fixed and all checks rerun. Nonblocking polish was deferred: friendly schema-error formatting, whitespace-only model normalization, and detaching through a selector during project-list failure (Reload projects is available). Corrupt conversation JSON currently makes project deletion fail closed; repair/restore is required rather than guessing missing membership. The aggregate provider request-size cap remains intentional and documented. These are not claims of completed release hardening.
 
-Project files/knowledge, richer instruction precedence, backup/import, and the remaining roadmap stages are still outstanding.
+[Versioned text backups](backups.md) now include project settings and remap memberships on additive import. Project files/knowledge, richer instruction precedence, larger/file-inclusive archives, and the remaining roadmap stages are still outstanding.

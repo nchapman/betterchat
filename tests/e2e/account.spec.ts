@@ -548,6 +548,230 @@ test('organizes project chats and sends inspectable project instructions and mod
   ).toBeVisible();
 });
 
+test('downloads a private text backup and safely retries an additive import without losing a draft', async ({
+  page,
+}) => {
+  const marker = `Imported nebula ${crypto.randomUUID().slice(0, 8)}`;
+  const projectId = crypto.randomUUID();
+  const backup = {
+    format: 'betterchat.backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    projects: [
+      {
+        id: projectId,
+        name: marker,
+        instructions: 'Imported project instructions.',
+        model: 'fixture-model',
+        revision: 2,
+      },
+    ],
+    conversations: [
+      {
+        id: crypto.randomUUID(),
+        projectId,
+        revision: 9,
+        title: marker,
+        messages: [
+          {
+            id: crypto.randomUUID(),
+            role: 'user',
+            text: 'Imported astronomy question',
+          },
+          {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            text: 'Imported astronomy answer',
+          },
+        ],
+        run: {
+          id: crypto.randomUUID(),
+          status: 'completed',
+          awaitingFirstToken: false,
+          replacesResponse: false,
+          model: 'fixture-model',
+          instructions: 'Original run instructions.',
+        },
+      },
+    ],
+  };
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account
+      .getByRole('button', { name: 'New conversation', exact: true })
+      .and(page.locator('[aria-current="page"]')),
+  ).toBeVisible();
+  await account
+    .getByRole('textbox', { name: 'Message' })
+    .fill(`Backup source ${marker}`);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: Backup source ${marker} — done.`, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await account
+    .getByRole('textbox', { name: 'Message' })
+    .fill('draft retained while importing');
+  await account
+    .getByRole('button', { name: 'Backup / restore', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Backup and restore' });
+  const downloading = page.waitForEvent('download');
+  await dialog
+    .getByRole('button', { name: 'Download text backup', exact: true })
+    .click();
+  const downloaded = await downloading;
+  const original = JSON.parse(
+    await readFile((await downloaded.path())!, 'utf8'),
+  );
+  expect(original).toMatchObject({ format: 'betterchat.backup', version: 1 });
+  expect(original.conversations.length).toBeGreaterThan(0);
+  expect(Object.keys(original).sort()).toEqual([
+    'conversations',
+    'exportedAt',
+    'format',
+    'projects',
+    'version',
+  ]);
+  await dialog.getByLabel('Backup file').setInputFiles({
+    name: 'invalid.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{broken'),
+  });
+  await expect(dialog.getByRole('alert')).toContainText('not valid JSON');
+  await expect(
+    dialog.getByRole('button', { name: 'Import backup', exact: true }),
+  ).toBeDisabled();
+  await dialog.getByLabel('Backup file').setInputFiles({
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await expect(dialog.getByRole('status')).toHaveText(
+    'Ready to import 1 chats and 1 projects.',
+  );
+  await dialog
+    .getByRole('checkbox', {
+      name: 'I understand this adds new copies to my account.',
+    })
+    .check();
+  let loseResponse = true;
+  await page.route('**/api/v1/chat/backup/import', async (route) => {
+    const response = await route.fetch();
+    if (loseResponse && response.ok()) {
+      loseResponse = false;
+      await route.abort('failed');
+    } else await route.fulfill({ response });
+  });
+  await dialog
+    .getByRole('button', { name: 'Import backup', exact: true })
+    .click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Retry with this same selection',
+  );
+  await dialog
+    .getByRole('button', { name: 'Import backup', exact: true })
+    .click();
+  await expect(dialog.getByRole('status')).toContainText(
+    'Imported 1 chats and 1 projects. Existing chats were not changed.',
+  );
+  await dialog
+    .getByRole('button', { name: 'Close backup settings', exact: true })
+    .click();
+  await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    'draft retained while importing',
+  );
+  const entry = account
+    .getByRole('navigation', { name: 'Conversation history' })
+    .getByRole('button', { name: marker, exact: true });
+  await expect(entry).toHaveCount(1);
+  await entry.click();
+  await expect(
+    account.getByText('Imported astronomy answer', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    account.getByText(`Project: ${marker}`, { exact: true }),
+  ).toBeVisible();
+  await account
+    .getByText('Instructions used for last response', { exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account.getByText('Original run instructions.', { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: marker, exact: true }),
+  ).toHaveCount(1);
+  let failHistory = true;
+  await page.route('**/api/v1/chat/conversations', async (route) => {
+    if (route.request().method() === 'GET' && failHistory) {
+      failHistory = false;
+      await route.abort('failed');
+    } else await route.continue();
+  });
+  await page.reload();
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'Retry history', exact: true }),
+  ).toBeVisible();
+  await account
+    .getByRole('button', { name: 'Backup / restore', exact: true })
+    .click();
+  await dialog.getByLabel('Backup file').setInputFiles({
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await dialog
+    .getByRole('checkbox', {
+      name: 'I understand this adds new copies to my account.',
+    })
+    .check();
+  await dialog
+    .getByRole('button', { name: 'Import backup', exact: true })
+    .click();
+  await expect(dialog.getByRole('status')).toContainText(
+    'Imported 1 chats and 1 projects.',
+  );
+  await dialog
+    .getByRole('button', { name: 'Close backup settings', exact: true })
+    .click();
+  await expect(
+    account.getByRole('button', { name: 'Retry history', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  // A deliberately new import adds another copy, unlike retrying the previous receipt.
+  await expect(
+    account.getByRole('button', { name: marker, exact: true }),
+  ).toHaveCount(2);
+});
+
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({
   page,
 }) => {

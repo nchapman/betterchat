@@ -16,6 +16,7 @@ import { SqliteConversationPersistence } from './chat/persistence.js';
 import { ModelCatalogService } from './services/model-catalog.js';
 import { ProviderService } from './services/providers.js';
 import { ProjectService } from './services/projects.js';
+import { PortabilityService } from './services/portability.js';
 import { SecretBox, loadSecretKey } from './services/secret-box.js';
 import { providers as providerTable } from './db/schema.js';
 
@@ -78,6 +79,7 @@ const app = createApp({
   chat,
   providers,
   projects: new ProjectService(database.db),
+  portability: new PortabilityService(database.db),
   ...(spikeConfig
     ? {
         models: new ModelCatalogService({
