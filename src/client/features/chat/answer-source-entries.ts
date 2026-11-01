@@ -90,6 +90,9 @@ export function answerSources(
       provenance: [
         `MCP ${mcp.kind}`,
         `Execution receipt: ${mcp.executionId}`,
+        ...(mcp.resourceUri
+          ? [`Requested resource URI: ${mcp.resourceUri}`]
+          : []),
         mcp.limited ? 'Result truncated.' : 'Saved result.',
         'Historical evidence only. The connection may no longer exist; this view cannot execute the operation.',
       ],

@@ -54,6 +54,16 @@ export const mcpCatalogSchema = z
     resources: z
       .object({ uri: z.string(), name: z.string(), description: z.string() })
       .array(),
+    resourceTemplates: z
+      .object({
+        uriTemplate: z.string().max(2048),
+        name: z.string(),
+        description: z.string(),
+        variables: z.string().min(1).max(128).array().max(20),
+      })
+      .array()
+      .max(40)
+      .default([]),
     prompts: z
       .object({
         name: z.string(),
@@ -74,7 +84,7 @@ export const mcpExecutionInputSchema = z
   .object({
     requestId: z.uuid(),
     connectionId: z.uuid(),
-    kind: z.enum(['tool', 'resource', 'prompt']),
+    kind: z.enum(['tool', 'resource', 'resource-template', 'prompt']),
     name: z.string().min(1).max(2048),
     arguments: z.record(z.string().max(128), z.json()),
     approved: z.literal(true),
@@ -91,7 +101,7 @@ export const mcpExecutionSchema = z
     id: z.uuid(),
     connectionId: z.uuid(),
     connectionName: z.string().max(100),
-    kind: z.enum(['tool', 'resource', 'prompt']),
+    kind: z.enum(['tool', 'resource', 'resource-template', 'prompt']),
     name: z.string().max(2048),
     status: z.enum([
       'running',
@@ -102,6 +112,7 @@ export const mcpExecutionSchema = z
       'archived',
     ]),
     createdAt: z.iso.datetime(),
+    resourceUri: z.string().max(2048).optional(),
     text: z.string().max(16000),
     limited: z.boolean(),
     isError: z.boolean(),
@@ -112,8 +123,9 @@ export const mcpContextSchema = z
   .object({
     executionId: z.uuid(),
     connectionName: z.string().max(100),
-    kind: z.enum(['tool', 'resource', 'prompt']),
+    kind: z.enum(['tool', 'resource', 'resource-template', 'prompt']),
     name: z.string().max(2048),
+    resourceUri: z.string().max(2048).optional(),
     text: z.string().max(16000),
     limited: z.boolean(),
   })

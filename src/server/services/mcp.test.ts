@@ -14,8 +14,11 @@ const cleanup: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
 });
-async function setup(secret = 'Bearer fixture-mcp-secret') {
-  const fixture = await startMcpFixture(0, secret);
+async function setup(
+  secret = 'Bearer fixture-mcp-secret',
+  options: Parameters<typeof startMcpFixture>[2] = {},
+) {
+  const fixture = await startMcpFixture(0, secret, options);
   cleanup.push(() => fixture.close());
   const dir = mkdtempSync(join(tmpdir(), 'mcp-test-'));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -526,4 +529,158 @@ it('fails closed on corrupt history while releasing the pre-session reservation'
   await expect(
     f.service.catalog(f.owner, f.connection.id, new AbortController().signal),
   ).resolves.toHaveProperty('tools');
+});
+it('discovers exact templates, expands scalar values server-side, and freezes URI provenance', async () => {
+  const f = await setup();
+  const name = 'notes://projects/{project}/budget';
+  expect(
+    (
+      await f.service.catalog(
+        f.member,
+        f.connection.id,
+        new AbortController().signal,
+      )
+    ).resourceTemplates,
+  ).toEqual([
+    {
+      uriTemplate: name,
+      name: 'Project budget',
+      description: '',
+      variables: ['project'],
+    },
+  ]);
+  for (const project of ['iris', 'a/b ?#é']) {
+    const command = f.request({
+      kind: 'resource-template',
+      name,
+      arguments: { project },
+    });
+    const result = await f.service.execute(f.member, command);
+    expect(result).toMatchObject({
+      status: 'completed',
+      resourceUri: `notes://projects/${encodeURIComponent(project)}/budget`,
+    });
+    expect(await f.service.execute(f.member, command)).toEqual(result);
+    expect(f.service.context(f.member, result.id).resourceUri).toBe(
+      result.resourceUri,
+    );
+  }
+  const calls = f.fixture.calls.length;
+  for (const args of [
+    {},
+    { project: 1 },
+    { project: 'iris', unknown: '' },
+    { project: '\n' },
+    { project: 'x'.repeat(2050) },
+  ]) {
+    expect(
+      await f.service.execute(
+        f.member,
+        f.request({ kind: 'resource-template', name, arguments: args }),
+      ),
+    ).toMatchObject({ status: 'failed' });
+  }
+  expect(
+    await f.service.execute(
+      f.member,
+      f.request({
+        kind: 'resource-template',
+        name: 'notes://projects/iris/budget',
+        arguments: {},
+      }),
+    ),
+  ).toMatchObject({ status: 'failed' });
+  expect(f.fixture.calls).toHaveLength(calls);
+});
+
+it.each(['http500', 'malformed', 'null'] as const)(
+  'isolates %s template listing failures from other MCP capabilities',
+  async (templateListFailure) => {
+    const f = await setup(undefined, { templateListFailure });
+    const catalog = await f.service.catalog(
+      f.member,
+      f.connection.id,
+      new AbortController().signal,
+    );
+    expect(catalog).toMatchObject({ limited: true, resourceTemplates: [] });
+    expect(catalog.tools.map((tool) => tool.name)).toContain('fixture_sum');
+    expect(
+      f.fixture.requests.filter(
+        (method) => method === 'resources/templates/list',
+      ),
+    ).toHaveLength(1);
+    f.fixture.requests.length = 0;
+    for (const command of [
+      f.request(),
+      f.request({ kind: 'resource', name: 'fixture://policy', arguments: {} }),
+      f.request({
+        kind: 'prompt',
+        name: 'fixture_brief',
+        arguments: { topic: 'travel' },
+      }),
+    ])
+      expect(await f.service.execute(f.member, command)).toMatchObject({
+        status: 'completed',
+      });
+    expect(f.fixture.requests).not.toContain('resources/templates/list');
+    f.fixture.requests.length = 0;
+    expect(
+      await f.service.execute(
+        f.member,
+        f.request({
+          kind: 'resource-template',
+          name: 'notes://projects/{project}/budget',
+          arguments: { project: 'iris' },
+        }),
+      ),
+    ).toMatchObject({ status: 'failed' });
+    expect(f.fixture.requests).toContain('resources/templates/list');
+    expect(f.fixture.requests).not.toContain('resources/read');
+    expect(f.fixture.calls.map((call) => call.name)).toEqual([
+      'fixture_sum',
+      'policy',
+      'fixture_brief',
+    ]);
+  },
+);
+
+it('rejects catalog discovery aborted while the template listing is in flight', async () => {
+  let signalStarted!: () => void;
+  let releaseHold!: () => void;
+  const started = new Promise<void>((resolve) => {
+    signalStarted = resolve;
+  });
+  const release = new Promise<void>((resolve) => {
+    releaseHold = resolve;
+  });
+  const f = await setup(undefined, {
+    templateListHold: {
+      started: signalStarted,
+      release,
+    },
+  });
+  const controller = new AbortController();
+  const result = f.service.catalog(f.owner, f.connection.id, controller.signal);
+  const rejected = expect(result).rejects.toThrow();
+  try {
+    await started;
+    controller.abort();
+    await rejected;
+  } finally {
+    releaseHold();
+  }
+});
+
+it('returns HTTP 400 for malformed fixture JSON rather than hanging', async () => {
+  const f = await setup();
+  const response = await fetch(f.fixture.url, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer fixture-mcp-secret',
+      'Content-Type': 'application/json',
+    },
+    body: '{',
+    signal: AbortSignal.timeout(1000),
+  });
+  expect(response.status).toBe(400);
 });

@@ -25,6 +25,7 @@ export function McpEvidence({ value }: { value: McpContext }) {
       <p>
         {value.connectionName} · {value.kind}: {value.name}
       </p>
+      {value.resourceUri && <p>Requested resource URI: {value.resourceUri}</p>}
       <pre>{value.text}</pre>
       {value.limited && (
         <p>Result was shortened or contains omitted content.</p>
@@ -50,14 +51,20 @@ export function McpPanel({
     [catalog, setCatalog] = useState<McpCatalog>(),
     [records, setRecords] = useState<McpExecution[]>([]),
     [state, setState] = useState<Conversation>();
-  const [kind, setKind] = useState<'tool' | 'resource' | 'prompt'>('tool'),
+  const [kind, setKind] = useState<
+      'tool' | 'resource' | 'resource-template' | 'prompt'
+    >('tool'),
     [name, setName] = useState(''),
     [args, setArgs] = useState('{}'),
+    [templateArgs, setTemplateArgs] = useState<Record<string, string>>({}),
     [approved, setApproved] = useState(false),
     [activeId, setActiveId] = useState<string | null>(null),
     [formRevision, setFormRevision] = useState(0),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const template = catalog?.resourceTemplates.find(
+    (item) => item.uriTemplate === name,
+  );
   const selected = connections.find((item) => item.id === selectedId);
   useEffect(() => () => request.current?.abort(), []);
   function record(value: McpExecution) {
@@ -137,10 +144,15 @@ export function McpPanel({
             name: item.uri,
             label: item.name,
           }))
-        : catalog?.prompts.map((item) => ({
-            name: item.name,
-            label: item.name,
-          }));
+        : kind === 'resource-template'
+          ? catalog?.resourceTemplates.map((item) => ({
+              name: item.uriTemplate,
+              label: item.name,
+            }))
+          : catalog?.prompts.map((item) => ({
+              name: item.name,
+              label: item.name,
+            }));
   return (
     <>
       <button
@@ -374,7 +386,15 @@ export function McpPanel({
                 connectionId: selected.id,
                 kind,
                 name,
-                arguments: JSON.parse(args),
+                arguments:
+                  kind === 'resource-template'
+                    ? Object.fromEntries(
+                        (template?.variables ?? []).map((variable) => [
+                          variable,
+                          templateArgs[variable] ?? '',
+                        ]),
+                      )
+                    : JSON.parse(args),
                 approved,
               });
             } catch {
@@ -383,7 +403,9 @@ export function McpPanel({
             }
             if (!parsed.success) {
               setError(
-                'Provide valid bounded JSON arguments and approve this operation.',
+                kind === 'resource-template'
+                  ? 'Provide template values within the 8,000-byte total argument limit and approve this operation.'
+                  : 'Provide valid bounded JSON arguments and approve this operation.',
               );
               return;
             }
@@ -409,11 +431,13 @@ export function McpPanel({
                   setKind(event.target.value as typeof kind);
                   setName('');
                   setArgs('{}');
+                  setTemplateArgs({});
                   setApproved(false);
                 }}
               >
                 <option value="tool">Tool</option>
                 <option value="resource">Resource</option>
+                <option value="resource-template">Resource template</option>
                 <option value="prompt">Prompt</option>
               </select>
             </label>
@@ -423,6 +447,7 @@ export function McpPanel({
                 value={name}
                 onChange={(event) => {
                   setName(event.target.value);
+                  setTemplateArgs({});
                   setApproved(false);
                 }}
               >
@@ -434,17 +459,44 @@ export function McpPanel({
                 ))}
               </select>
             </label>
-            <label>
-              Operation arguments (JSON)
-              <textarea
-                value={args}
-                maxLength={8000}
-                onChange={(event) => {
-                  setArgs(event.target.value);
-                  setApproved(false);
-                }}
-              />
-            </label>
+            {kind === 'resource-template' ? (
+              <>
+                {template && <p>Template URI: {template.uriTemplate}</p>}
+                <p>
+                  The server expands and validates the template using these
+                  values before reading the resource.
+                </p>
+                {template?.variables.map((variable) => (
+                  <label key={variable}>
+                    Template variable: {variable}
+                    <input
+                      type="text"
+                      maxLength={2048}
+                      value={templateArgs[variable] ?? ''}
+                      onChange={(event) => {
+                        setTemplateArgs((values) => ({
+                          ...values,
+                          [variable]: event.target.value,
+                        }));
+                        setApproved(false);
+                      }}
+                    />
+                  </label>
+                ))}
+              </>
+            ) : (
+              <label>
+                Operation arguments (JSON)
+                <textarea
+                  value={args}
+                  maxLength={8000}
+                  onChange={(event) => {
+                    setArgs(event.target.value);
+                    setApproved(false);
+                  }}
+                />
+              </label>
+            )}
             <p>
               Resources use an empty object. Prompt argument values must be
               strings. Tools must be explicitly enabled above.
@@ -496,6 +548,9 @@ export function McpPanel({
               <p>
                 Status: {item.status} · {item.createdAt}
               </p>
+              {item.resourceUri && (
+                <p>Requested resource URI: {item.resourceUri}</p>
+              )}
               {item.error && <p>{item.error}</p>}
               {item.isError && <p>The remote operation reported an error.</p>}
               {item.text && <pre>{item.text}</pre>}
@@ -617,11 +672,11 @@ function ConnectionForm({
         </legend>
         <p>
           Enabling a shared connection grants members access to all its
-          advertised resources and prompts; the per-tool allowlist restricts
-          tools only. Only trusted owner-configured endpoints may target private
-          networks. Use TLS for remote credentials; private HTTP requires
-          deliberate operator trust. API keys are encrypted on the server. OAuth
-          is not yet available.
+          advertised resources, templates and prompts; the per-tool allowlist
+          restricts tools only. Only trusted owner-configured endpoints may
+          target private networks. Use TLS for remote credentials; private HTTP
+          requires deliberate operator trust. API keys are encrypted on the
+          server. OAuth is not yet available.
         </p>
         <label>
           MCP server name

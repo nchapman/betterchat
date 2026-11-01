@@ -135,3 +135,24 @@ it('preserves frozen extraction type and checked URL provenance without changing
     answerSources(evidence).find((source) => source.kind === 'web')!.provenance,
   ).not.toContain('URL extraction excerpts (Parallel)');
 });
+
+it('retains the server-expanded resource URI as plain frozen provenance', () => {
+  const sources = answerSources({
+    mcpContext: {
+      executionId: 'template-receipt',
+      connectionName: 'Notes',
+      kind: 'resource-template',
+      name: 'notes://projects/{project}/budget',
+      resourceUri: 'notes://projects/iris/budget',
+      text: 'TEMPLATE_IRIS budget 137',
+      limited: false,
+    },
+  });
+  expect(sources[0]!.provenance).toContain(
+    'Requested resource URI: notes://projects/iris/budget',
+  );
+  expect(sources[0]!.url).toBeUndefined();
+  expect(
+    resolveAnswerSource('notes://projects/iris/budget', sources),
+  ).toBeUndefined();
+});

@@ -1,3 +1,7 @@
+import {
+  resourceTemplateVariables,
+  expandResourceTemplate,
+} from '../../shared/mcp-resource-template.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, or, desc, count } from 'drizzle-orm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -271,6 +275,7 @@ export class McpService {
   private async discover(
     client: Client,
     signal: AbortSignal,
+    includeTemplates = true,
   ): Promise<McpCatalog> {
     const options = { signal, timeout: 20000 };
     const caps = client.getServerCapabilities();
@@ -284,7 +289,37 @@ export class McpService {
     const prompts = caps?.prompts
       ? await client.listPrompts({}, options)
       : { prompts: [] };
+    let templates: Awaited<ReturnType<Client['listResourceTemplates']>> = {
+      resourceTemplates: [],
+    };
+    let templatesLimited = false;
+    if (includeTemplates && caps?.resources) {
+      try {
+        templates = await client.listResourceTemplates({}, options);
+      } catch {
+        signal.throwIfAborted();
+        // Optional templates must not make otherwise usable MCP capabilities fail.
+        // A failed listing is explicitly marked incomplete in the catalog.
+        templatesLimited = true;
+      }
+    }
+    templatesLimited ||=
+      !!templates.nextCursor || templates.resourceTemplates.length > 40;
+    const resourceTemplates: McpCatalog['resourceTemplates'] = [];
+    for (const t of templates.resourceTemplates.slice(0, 40)) {
+      try {
+        resourceTemplates.push({
+          uriTemplate: t.uriTemplate,
+          name: t.name,
+          description: t.description ?? '',
+          variables: resourceTemplateVariables(t.uriTemplate),
+        });
+      } catch {
+        templatesLimited = true;
+      }
+    }
     return {
+      resourceTemplates,
       tools: tools.tools.slice(0, 40).map((t) => ({
         name: t.name,
         description: t.description ?? '',
@@ -305,6 +340,7 @@ export class McpService {
         })),
       })),
       limited: !!(
+        templatesLimited ||
         tools.nextCursor ||
         resources.nextCursor ||
         prompts.nextCursor ||
@@ -478,7 +514,13 @@ export class McpService {
         .run();
       try {
         const result = await this.session(row, signal, async (client) => {
-          const catalog = await this.discover(client, signal);
+          // Template discovery is only required for template actions. Legacy or
+          // partial template endpoints must not block tools/resources/prompts.
+          const catalog = await this.discover(
+            client,
+            signal,
+            input.kind === 'resource-template',
+          );
           const options = { signal, timeout: 20000 };
           let texts: string[];
           let isError = false;
@@ -503,13 +545,35 @@ export class McpService {
                   JSON.stringify(result.structuredContent),
               );
             isError = !!result.isError;
-          } else if (input.kind === 'resource') {
-            if (!catalog.resources.some((r) => r.uri === input.name))
+          } else if (
+            input.kind === 'resource' ||
+            input.kind === 'resource-template'
+          ) {
+            let uri = input.name;
+            if (input.kind === 'resource-template') {
+              if (
+                !catalog.resourceTemplates.some(
+                  (t) => t.uriTemplate === input.name,
+                )
+              )
+                throw new McpError(400, 'Resource template not advertised.');
+              try {
+                uri = expandResourceTemplate(input.name, input.arguments);
+              } catch {
+                throw new McpError(
+                  400,
+                  'Invalid resource template arguments or URI.',
+                );
+              }
+              signal.throwIfAborted();
+              record = this.store(owner, { ...record, resourceUri: uri });
+            }
+            if (
+              input.kind === 'resource' &&
+              !catalog.resources.some((r) => r.uri === input.name)
+            )
               throw new McpError(400, 'Resource not advertised.');
-            const result = await client.readResource(
-              { uri: input.name },
-              options,
-            );
+            const result = await client.readResource({ uri }, options);
             texts = result.contents.map((item) => {
               if (
                 !('text' in item) ||
@@ -631,6 +695,9 @@ export class McpService {
       );
     return {
       executionId: id,
+      ...(record.resourceUri === undefined
+        ? {}
+        : { resourceUri: record.resourceUri }),
       connectionName: record.connectionName,
       kind: record.kind,
       name: record.name,

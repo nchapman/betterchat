@@ -1,13 +1,23 @@
 import { createServer } from 'node:http';
 import { setTimeout } from 'node:timers/promises';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  McpServer,
+  ResourceTemplate,
+} from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
+
+export interface McpFixtureOptions {
+  templateListHold?: { started: () => void; release: Promise<void> };
+  templateListFailure?: 'http500' | 'malformed' | 'null';
+}
 
 export async function startMcpFixture(
   port = 0,
   secret = 'Bearer fixture-mcp-secret',
+  options: McpFixtureOptions = {},
 ) {
+  const requests: string[] = [];
   const calls: { name: string; arguments: unknown }[] = [];
   let release!: () => void;
   let started!: () => void;
@@ -25,6 +35,43 @@ export async function startMcpFixture(
     }
     if (req.method !== 'POST') {
       res.writeHead(405).end();
+      return;
+    }
+    let body;
+    try {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      body = JSON.parse(Buffer.concat(chunks).toString());
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    requests.push(body.method);
+    if (
+      body.method === 'resources/templates/list' &&
+      options.templateListHold
+    ) {
+      options.templateListHold.started();
+      await options.templateListHold.release;
+    }
+    if (
+      body.method === 'resources/templates/list' &&
+      options.templateListFailure
+    ) {
+      if (options.templateListFailure === 'http500') {
+        res.writeHead(500).end('Template listing unavailable');
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result:
+              options.templateListFailure === 'null'
+                ? null
+                : { resourceTemplates: 'invalid' },
+          }),
+        );
+      }
       return;
     }
     const server = new McpServer({ name: 'fixture-mcp', version: '1.0.0' });
@@ -93,6 +140,36 @@ export async function startMcpFixture(
         },
       ],
     }));
+    server.registerResource(
+      'Project budget',
+      new ResourceTemplate('notes://projects/{project}/budget', {
+        list: undefined,
+      }),
+      {},
+      async (uri, variables) => {
+        const project =
+          typeof variables.project === 'string'
+            ? decodeURIComponent(variables.project)
+            : variables.project;
+        if (
+          typeof project !== 'string' ||
+          uri.href !== `notes://projects/${encodeURIComponent(project)}/budget`
+        )
+          throw new Error('Unexpected template read URI');
+        calls.push({
+          name: 'Project budget',
+          arguments: { uri: uri.href, project },
+        });
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              text: `Project ${project} budget 137 approval TEMPLATE_${project.toUpperCase()}`,
+            },
+          ],
+        };
+      },
+    );
     server.registerResource('policy', 'fixture://policy', {}, async (uri) => {
       calls.push({ name: 'policy', arguments: {} });
       return {
@@ -131,7 +208,7 @@ export async function startMcpFixture(
       await server.connect(
         transport as import('@modelcontextprotocol/sdk/shared/transport.js').Transport,
       );
-      await transport.handleRequest(req, res);
+      await transport.handleRequest(req, res, body);
     } catch {
       if (!res.headersSent) res.writeHead(500).end();
     }
@@ -146,6 +223,7 @@ export async function startMcpFixture(
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
     calls,
+    requests,
     controlledStarted,
     release,
     close: async () => {

@@ -2417,7 +2417,7 @@ test('searches explicitly with both providers and attaches, inspects, and remove
   ).not.toContain('User-selected web search excerpts');
 });
 
-test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicitly uses a durable result', async ({
+test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, and explicitly uses a durable result', async ({
   page,
   request,
 }) => {
@@ -2450,7 +2450,12 @@ test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicit
       .and(page.locator('[aria-current="page"]')),
   ).toBeVisible();
   await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true })
+    .fill(prompt);
+  await account
     .getByRole('button', { name: 'MCP servers and actions', exact: true })
+    .filter({ visible: true })
     .click();
   const dialog = page.getByRole('dialog', {
     name: 'MCP servers and actions',
@@ -2556,19 +2561,61 @@ test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicit
   await expect(
     dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
   ).toContainText('Summarize ORBITAL using supplied evidence.');
-  await sum
+  const templateUri = 'notes://projects/{project}/budget',
+    resourceUri = 'notes://projects/iris/budget';
+  await dialog
+    .getByRole('combobox', { name: 'Operation type', exact: true })
+    .selectOption('resource-template');
+  await dialog
+    .getByRole('combobox', { name: 'Operation name', exact: true })
+    .selectOption({ label: 'Project budget' });
+  await expect(
+    dialog.getByText(`Template URI: ${templateUri}`, { exact: true }),
+  ).toBeVisible();
+  const variable = dialog.getByLabel('Template variable: project', {
+      exact: true,
+    }),
+    approval = dialog.getByLabel(
+      'Approve this one operation on the selected server',
+      { exact: true },
+    ),
+    run = dialog.getByRole('button', {
+      name: 'Run approved operation',
+      exact: true,
+    });
+  await variable.fill('other');
+  await approval.check();
+  await variable.fill('iris');
+  await expect(approval).not.toBeChecked();
+  await expect(run).toBeDisabled();
+  await approval.check();
+  await run.click();
+  const templateResult = dialog.getByRole('region', {
+    name: `resource-template: ${templateUri}`,
+    exact: true,
+  });
+  await expect(templateResult).toContainText('TEMPLATE_IRIS');
+  await expect(templateResult).toContainText(
+    `Requested resource URI: ${resourceUri}`,
+  );
+  await expect(dialog).toContainText(
+    'No MCP result is included in future requests.',
+  );
+  await templateResult
     .getByRole('button', {
-      name: 'Use result fixture_sum in chat',
+      name: `Use result ${templateUri} in chat`,
       exact: true,
     })
     .click();
   await expect(
     dialog.getByRole('region', { name: 'Active MCP context' }),
-  ).toContainText('Fixture sum: 42');
+  ).toContainText('TEMPLATE_IRIS');
   await dialog.getByRole('button', { name: 'Close MCP', exact: true }).click();
-  await account
-    .getByRole('textbox', { name: 'Message', exact: true })
-    .fill(prompt);
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue(prompt);
   await account.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(
     account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
@@ -2583,8 +2630,13 @@ test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicit
     requests.find((item) => item.prompt === prompt)!.messages[0],
   ).toMatchObject({
     role: 'user',
-    content: expect.stringContaining('Fixture sum: 42'),
+    content: expect.stringContaining('TEMPLATE_IRIS'),
   });
+  await page.reload();
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await account.getByRole('button', { name: prompt, exact: true }).click();
   await account
     .getByText('Response details', { exact: true })
     .filter({ visible: true })
@@ -2597,9 +2649,15 @@ test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicit
     account
       .getByRole('region', { name: 'MCP evidence' })
       .filter({ visible: true }),
-  ).toContainText('Fixture sum: 42');
+  ).toContainText('TEMPLATE_IRIS');
+  await expect(
+    account
+      .getByRole('region', { name: 'MCP evidence' })
+      .filter({ visible: true }),
+  ).toContainText(`Requested resource URI: ${resourceUri}`);
   await account
     .getByRole('button', { name: 'MCP servers and actions', exact: true })
+    .filter({ visible: true })
     .click();
   await expect(
     dialog.getByRole('region', { name: 'MCP execution history' }),

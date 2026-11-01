@@ -43,8 +43,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
   tool loops. Current MCP is one explicitly approved human-selected invocation.
 - Broader project/chat capability selection and policy beyond explicit result
   selection and connection-level tool allowlists.
-- Resource templates, non-text capabilities where supported, more representative
-  third-party server interoperability. No stdio/apps/legacy SSE are implied.
+- Non-text capabilities where supported and more representative third-party server
+  interoperability. Approved scalar resource templates and frozen expanded-URI
+  evidence are implemented (`mcp-resource-templates.md`); broader RFC6570
+  operators are explicitly unsupported. No stdio/apps/legacy SSE are implied.
 - Full edit/retry/disconnect/restart semantics around automatic side-effecting
   model tools; current explicit MCP ledger prevents same-ID replay.
 

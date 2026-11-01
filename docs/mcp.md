@@ -2,9 +2,10 @@
 
 This is an integrated, bounded MCP slice using `@modelcontextprotocol/sdk` 1.32.1,
 not completion of Stage 5. It supports Streamable HTTP, unauthenticated or encrypted
-header credentials, tools, fixed advertised resources, and text prompts. It does
-**not** support OAuth, stdio, automatic model-driven tool calls/loops, resource
-templates, legacy SSE endpoints, or embedded MCP apps.
+header credentials, tools, advertised resources/resource templates, and text
+prompts. It does **not** support OAuth, stdio, automatic model-driven tool
+calls/loops, legacy SSE endpoints, or embedded MCP apps. Resource-template
+behavior and current verification are recorded in [resource templates](mcp-resource-templates.md).
 
 ## Configuration and permissions
 
@@ -22,9 +23,10 @@ requests are blocked. OAuth authentication failures are explained, not silently
 retried through a different service. Keys share the existing encrypted secret
 store and missing-key startup protection; they are not in user backups.
 
-**Enabling a shared connection exposes all its advertised resources and prompts to
-members.** Tools additionally require the owner to enable each tool by name after
-inspection. The tool allowlist does not restrict resources/prompts. Every user
+**Enabling a shared connection exposes all its advertised resources, resource
+templates and prompts to members.** Tools additionally require the owner to enable
+each tool by name after inspection. The tool allowlist does not restrict
+resources/templates/prompts. Every user
 invocation still requires a separate approval. Tool annotations/descriptions are
 untrusted and never grant execution permission.
 
@@ -37,7 +39,9 @@ that policy separately and reloads the saved connection form. There are at most
 1. Discover tools, resources, prompts, and their argument descriptions/schemas.
 2. Choose one advertised operation, enter bounded JSON arguments, inspect them,
    and approve that one operation. Prompt values must be strings; resources use
-   an empty argument object. No conversation is automatically sent to the server.
+   an empty argument object. Resource templates expose named scalar-string inputs;
+   the server expands only a freshly advertised template. No conversation is
+   automatically sent to the server.
 3. Inspect the private execution status and result. Tools support text and bounded
    structured JSON results. Binary/images/non-text resources/prompts fail explicitly.
 4. Copy a prompt result as a starter, or explicitly **Use result … in chat**.
@@ -90,7 +94,7 @@ its durable result without granting disabled API access. Failed database writes
 release concurrency reservations. Conversation evidence changes reject stale
 revisions and running generations.
 
-## Verification
+## Original explicit-MCP milestone verification
 
 - `pnpm check`: **176 unit/integration tests across 27 files**, formatting/lint,
   three TypeScript projects. `pnpm test:e2e`: **27 Chromium tests**.
