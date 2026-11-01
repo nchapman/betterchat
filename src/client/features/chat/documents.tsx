@@ -48,6 +48,17 @@ export function Documents({
     request = useRef<AbortController>(null),
     picker = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const [imagePreview, setImagePreview] = useState<{
+    id: string;
+    name: string;
+    url: string;
+  }>();
+  useEffect(
+    () => () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview.url);
+    },
+    [imagePreview],
+  );
   const [files, setFiles] = useState<DocumentInfo[]>([]),
     [state, setState] = useState<Conversation>();
   const [selected, setSelected] = useState<string[]>([]),
@@ -112,6 +123,11 @@ export function Documents({
     ]);
     if (signal.aborted) return;
     setFiles(library);
+    setImagePreview((current) =>
+      current && library.some((file) => file.id === current.id)
+        ? current
+        : undefined,
+    );
     setState(latest);
     onChange(latest);
     setSelected((ids) =>
@@ -164,6 +180,7 @@ export function Documents({
         aria-label="Documents and knowledge"
         onClose={() => {
           setOpen(false);
+          setImagePreview(undefined);
           request.current?.abort();
         }}
       >
@@ -178,11 +195,13 @@ export function Documents({
           </button>
         </header>
         <p>
-          Private reusable UTF-8 text, Markdown, CSV, code, PDF, DOCX, and XLSX
-          files. Up to 20 files: 128,000 bytes for text, 2,000,000 bytes for PDF
-          and Office. Parsing runs locally in a separate process, one file at a
-          time. No embeddings service is contacted. Scanned PDFs, OCR, images,
-          and legacy Office formats are not supported yet.
+          Private reusable text, PDF, DOCX, XLSX, PNG, and JPEG files. Up to 20
+          files: 128,000 bytes for text and 2,000,000 bytes for other formats.
+          English OCR runs locally for images and PDF pages without a text
+          layer. OCR can make mistakes; verify important facts against the
+          original. Only approved text excerpts go to the model, not image
+          pixels. No OCR, embeddings, or document content is sent to an external
+          extraction service.
         </p>
         <p>
           Only approved excerpts go to the model on future sends. They remain
@@ -193,14 +212,19 @@ export function Documents({
         <details>
           <summary>Extraction limits and recovery</summary>
           <p>
-            PDF text only (up to 50 pages); DOCX main-document paragraphs and
-            tables; XLSX stored cell values with sheet/row labels. Layout,
-            charts, embedded objects, headers, and images are not reproduced.
-            Formulas are never executed; cached values can be stale. Extracted
-            line numbers refer to the preview, not the original layout.
+            PDFs: up to 50 pages, with at most 10 image-only pages using OCR.
+            Images: at most 4 million pixels and 4096 pixels per edge. PDF OCR
+            rasterization is bounded to the same size. DOCX main-document
+            paragraphs and tables; XLSX stored cell values with sheet/row
+            labels. Layout, charts, embedded Office images, and headers are not
+            reproduced. Mixed PDF pages use their text layer; image content on
+            those pages, handwriting, and languages other than English may be
+            missed. Formulas are never executed; cached values can be stale.
+            Extracted line numbers refer to the preview, not the original
+            layout.
           </p>
           <p>
-            Jobs have a 15-second deadline and a 128,000-byte extracted-text
+            Jobs have a 30-second deadline and a 128,000-byte extracted-text
             limit. Files exceeding limits fail rather than silently truncate.
             Closing this panel does not cancel processing. Cancel queued or
             processing files below; retry failed, cancelled, or interrupted jobs
@@ -348,6 +372,31 @@ export function Documents({
               >
                 Download {document.name}
               </button>
+              {document.status === 'ready' &&
+                /\.(png|jpe?g)$/i.test(document.name) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void run(async (signal) => {
+                        const blob = await client.downloadDocument(
+                          document.id,
+                          signal,
+                        );
+                        if (signal.aborted) return;
+                        const type = /\.png$/i.test(document.name)
+                          ? 'image/png'
+                          : 'image/jpeg';
+                        setImagePreview({
+                          id: document.id,
+                          name: document.name,
+                          url: URL.createObjectURL(new Blob([blob], { type })),
+                        });
+                      })
+                    }
+                  >
+                    Preview image {document.name}
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => {
@@ -366,6 +415,26 @@ export function Documents({
               </button>
             </section>
           ))}
+          {imagePreview && (
+            <figure>
+              <img
+                src={imagePreview.url}
+                alt={`Original image: ${imagePreview.name}`}
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '24rem',
+                  objectFit: 'contain',
+                }}
+              />
+              <figcaption>
+                Original {imagePreview.name}. OCR text may differ from the
+                image.
+              </figcaption>
+              <button type="button" onClick={() => setImagePreview(undefined)}>
+                Close image preview
+              </button>
+            </figure>
+          )}
           <label>
             Find document excerpts
             <input

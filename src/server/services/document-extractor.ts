@@ -8,7 +8,10 @@ export async function extractDocument(
   signal: AbortSignal,
 ): Promise<{ content: string }> {
   const format = name.split('.').at(-1)?.toLowerCase();
-  if (!format || !['pdf', 'docx', 'xlsx'].includes(format))
+  if (
+    !format ||
+    !['pdf', 'docx', 'xlsx', 'png', 'jpg', 'jpeg'].includes(format)
+  )
     throw new Error('Unsupported document format.');
   if (!bytes.length || bytes.length > 2_000_000)
     throw new Error('Document must be between 1 and 2,000,000 bytes.');
@@ -40,8 +43,8 @@ export async function extractDocument(
     };
     const cancel = () => finish('Document extraction cancelled.');
     const timer = setTimeout(
-      () => finish('Document extraction timed out (15 seconds).'),
-      15_000,
+      () => finish('Document extraction timed out (30 seconds).'),
+      30_000,
     );
     signal.addEventListener('abort', cancel, { once: true });
     child.on('error', () => finish('Document parser could not start.'));
@@ -58,7 +61,7 @@ export async function extractDocument(
       if (done) return;
       if (code === 2)
         return finish(
-          'No supported document text; OCR, images, and chart-only workbooks are not supported.',
+          'No supported document text; English OCR found no meaningful text, or the document contains unsupported content.',
         );
       if (code !== 0)
         return finish(
@@ -77,7 +80,7 @@ export async function extractDocument(
           Buffer.byteLength(result.content) > 128_000
         )
           return finish(
-            'Document has no supported text (OCR is not supported), or exceeds the text limit.',
+            'Document has no supported text, or exceeds the text limit.',
           );
         finish(undefined, result.content);
       } catch {

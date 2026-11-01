@@ -16,7 +16,7 @@ const main = {
   text: '<document><t>hello</t></document>',
 };
 const noText =
-  'No supported document text; OCR, images, and chart-only workbooks are not supported.';
+  'No supported document text; English OCR found no meaningful text, or the document contains unsupported content.';
 const extract = (name: string, bytes: Uint8Array) =>
   extractDocument(name, bytes, new AbortController().signal);
 for (const fixture of richDocumentFixtures()) {
@@ -71,11 +71,34 @@ it('rejects malformed inputs and recovers after child failure', async () => {
     'LANTERN',
   );
 });
-it('rejects image-only/empty PDF (no OCR)', async () => {
+it('fails instead of silently omitting an oversized image beside recognizable PDF content', async () => {
+  const jpeg = ocrDocumentFixtures().find((file) =>
+    file.name.endsWith('.jpg'),
+  )!.bytes;
+  for (const position of ['before', 'after'] as const) {
+    await expect(
+      extract('oversized.pdf', scannedPdf(jpeg, 2, position)),
+    ).rejects.toThrow('Document could not be parsed');
+  }
+}, 60_000);
+
+it('preserves readable PDF pages and explicitly labels pages without recognizable English text', async () => {
+  const jpeg = ocrDocumentFixtures()[1]!.bytes;
+  const { content } = await extract(
+    'with-blank.pdf',
+    scannedPdf(jpeg, 2, false, true),
+  );
+  expect(content).toContain('Mission Polaris budget 125 code MAPLE');
+  expect(content).toContain(
+    'Page 2\n[OCR: no meaningful English text found; inspect the original page]',
+  );
+}, 60_000);
+
+it('rejects blank PDF after OCR', async () => {
   await expect(extract('empty.pdf', documentFixturePdf(''))).rejects.toThrow(
     noText,
   );
-});
+}, 60_000);
 it('enforces input bounds', async () => {
   await expect(extract('large.pdf', new Uint8Array(2_000_001))).rejects.toThrow(
     '2,000,000',
@@ -261,3 +284,51 @@ it('still rejects DTDs in unused relationship XML beside valid text', async () =
     ),
   ).rejects.toThrow('Document could not be parsed');
 });
+
+import { ocrDocumentFixtures } from '../../../tests/fixtures/ocr-documents.js';
+for (const fixture of ocrDocumentFixtures()) {
+  it(`offline English OCR: ${fixture.name}`, async () => {
+    const { content } = await extract(fixture.name, fixture.bytes);
+    expect(content).toContain('English machine extraction; may be inaccurate');
+    expect(content.replace(/\s+/g, ' ')).toContain(fixture.text);
+  }, 60_000);
+}
+it('cancels OCR and successfully extracts a subsequent image', async () => {
+  const fixture = ocrDocumentFixtures()[0]!;
+  const controller = new AbortController();
+  const pending = extractDocument(
+    fixture.name,
+    fixture.bytes,
+    controller.signal,
+  );
+  setTimeout(() => controller.abort(), 50);
+  await expect(pending).rejects.toThrow('cancelled');
+  expect((await extract(fixture.name, fixture.bytes)).content).toContain(
+    'Polaris',
+  );
+}, 60_000);
+it('rejects malformed and mismatched image signatures and oversized headers before decode', async () => {
+  await expect(extract('bad.png', Buffer.from('broken'))).rejects.toThrow();
+  const fixture = ocrDocumentFixtures().find((f) => f.name.endsWith('.png'))!;
+  await expect(extract('wrong.jpg', fixture.bytes)).rejects.toThrow();
+  const huge = Buffer.from(fixture.bytes);
+  huge.writeUInt32BE(100_000, 16);
+  await expect(extract('huge.png', huge)).rejects.toThrow();
+});
+
+it('accepts the .jpeg extension for the same JPEG original', async () => {
+  const fixture = ocrDocumentFixtures()[1]!;
+  expect((await extract('polaris.jpeg', fixture.bytes)).content).toContain(
+    fixture.text,
+  );
+}, 60_000);
+
+import { scannedPdf } from '../../../tests/fixtures/ocr-documents.js';
+it('fails the entire PDF rather than silently omitting scanned pages beyond ten', async () => {
+  const jpeg = ocrDocumentFixtures().find((f) =>
+    f.name.endsWith('.jpg'),
+  )!.bytes;
+  await expect(extract('eleven.pdf', scannedPdf(jpeg, 11))).rejects.toThrow(
+    'Document could not be parsed',
+  );
+}, 60_000);

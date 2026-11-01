@@ -32,9 +32,12 @@ export const SUPPORTED_DOCUMENT_EXTENSIONS = [
   'pdf',
   'docx',
   'xlsx',
+  'png',
+  'jpg',
+  'jpeg',
 ];
 export function isRichDocument(name: string) {
-  return ['pdf', 'docx', 'xlsx'].includes(
+  return ['pdf', 'docx', 'xlsx', 'png', 'jpg', 'jpeg'].includes(
     name.split('.').at(-1)?.toLowerCase() ?? '',
   );
 }

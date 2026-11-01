@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { richDocumentFixtures } from '../fixtures/rich-documents';
+import { ocrDocumentFixtures } from '../fixtures/ocr-documents';
 
 // These browser flows share the single-owner bootstrap database.
 test.describe.configure({ mode: 'default' });
@@ -2597,6 +2598,258 @@ test('sets up the owner and resumes remote authentication through bearer session
   );
   expect(recovered.status).toBe(200);
   expect(recovered.conversation.messages).toHaveLength(2);
+});
+
+test('extracts local OCR, previews images, cites approved text, and restores image originals', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const marker = `ocr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const fixtures = ocrDocumentFixtures().map((file) => ({
+    ...file,
+    name: `${marker}-${file.name}`,
+  }));
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' }),
+    setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Documents and knowledge',
+    exact: true,
+  });
+  for (const fixture of fixtures) {
+    await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
+      name: fixture.name,
+      mimeType: fixture.name.endsWith('.pdf')
+        ? 'application/pdf'
+        : fixture.name.endsWith('.png')
+          ? 'image/png'
+          : 'image/jpeg',
+      buffer: fixture.bytes,
+    });
+    await dialog
+      .getByRole('button', { name: 'Upload document', exact: true })
+      .click();
+    await expect(
+      dialog
+        .getByRole('region', { name: fixture.name, exact: true })
+        .getByRole('status'),
+    ).toHaveText('Processing: ready', { timeout: 45000 });
+    await dialog
+      .getByRole('checkbox', { name: `Select ${fixture.name}`, exact: true })
+      .check();
+  }
+  await dialog
+    .getByRole('button', {
+      name: `Preview image ${fixtures[0]!.name}`,
+      exact: true,
+    })
+    .click();
+  const image = dialog.getByRole('img', {
+    name: `Original image: ${fixtures[0]!.name}`,
+    exact: true,
+  });
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+    .toBe(1600);
+  await dialog
+    .getByRole('button', { name: 'Close image preview', exact: true })
+    .click();
+  await expect(image).toHaveCount(0);
+  await dialog
+    .getByRole('textbox', { name: 'Find document excerpts', exact: true })
+    .fill('');
+  await dialog
+    .getByRole('button', { name: 'Preview excerpts', exact: true })
+    .click();
+  const preview = dialog.getByRole('region', { name: 'Document preview' });
+  await expect(preview).toContainText('English machine extraction');
+  await expect(preview).toContainText('Mission Polaris budget 125 code MAPLE');
+  await expect(dialog).toContainText(
+    'No document excerpts are included in future requests.',
+  );
+  await preview
+    .getByRole('checkbox', {
+      name: 'Store these excerpts and send them to this chat’s model',
+      exact: true,
+    })
+    .check();
+  await preview
+    .getByRole('button', { name: 'Use document excerpts', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'Active document context' }),
+  ).toContainText('polaris-scan.pdf');
+  await dialog
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await account
+    .getByRole('button', { name: 'Open history', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  await dialog
+    .getByRole('button', {
+      name: `Preview image ${fixtures[0]!.name}`,
+      exact: true,
+    })
+    .click();
+  await expect(image).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await dialog
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Close history', exact: true })
+    .click();
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true })
+    .fill('Explain Polaris [cite-documents]');
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  const citation = account
+    .getByRole('button', { name: /^Inspect source:/ })
+    .filter({ visible: true })
+    .first();
+  await expect(citation).toBeVisible();
+  await expect(
+    account
+      .getByRole('status', { name: 'Generation status' })
+      .filter({ visible: true }),
+  ).toHaveText('Ready');
+  await citation.click();
+  const sources = page.getByRole('dialog', {
+    name: 'Answer sources',
+    exact: true,
+  });
+  await expect(sources).toContainText('English machine extraction');
+  await expect(sources).toContainText('125');
+  await sources
+    .getByRole('button', { name: 'Close answer sources', exact: true })
+    .click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await account
+    .getByRole('button', { name: 'Backup / restore', exact: true })
+    .click();
+  const backup = page.getByRole('dialog', {
+    name: 'Backup and restore',
+    exact: true,
+  });
+  const exporting = page.waitForEvent('download');
+  await backup
+    .getByRole('button', { name: 'Download JSON backup', exact: true })
+    .click();
+  const exported = JSON.parse(
+    await readFile((await (await exporting).path())!, 'utf8'),
+  );
+  const originals = exported.documents.filter((file: { name: string }) =>
+    fixtures.some((f) => f.name === file.name),
+  );
+  expect(originals).toHaveLength(3);
+  for (const fixture of fixtures)
+    expect(
+      Buffer.from(
+        originals.find((file: { name: string }) => file.name === fixture.name)
+          .originalBase64,
+        'base64',
+      ),
+    ).toEqual(fixture.bytes);
+  await backup.getByRole('button', { name: 'Close backup settings' }).click();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  for (const fixture of fixtures) {
+    page.once('dialog', (d) => d.accept());
+    await dialog
+      .getByRole('button', { name: `Delete ${fixture.name}`, exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('region', { name: fixture.name, exact: true }),
+    ).toHaveCount(0);
+  }
+  await dialog
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+  await account
+    .getByRole('button', { name: 'Backup / restore', exact: true })
+    .click();
+  await backup.getByLabel('Backup file').setInputFiles({
+    name: 'ocr-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        ...exported,
+        projects: [],
+        conversations: [],
+        evidence: [],
+        documents: originals,
+      }),
+    ),
+  });
+  await backup
+    .getByRole('checkbox', {
+      name: 'I understand this adds new copies to my account.',
+    })
+    .check();
+  await backup
+    .getByRole('button', { name: 'Import backup', exact: true })
+    .click();
+  await expect(backup.getByRole('status')).toContainText(
+    '3 documents imported.',
+  );
+  await backup.getByRole('button', { name: 'Close backup settings' }).click();
+  await account
+    .getByRole('button', { name: 'Documents and knowledge', exact: true })
+    .click();
+  for (const fixture of fixtures) {
+    await expect(
+      dialog
+        .getByRole('region', { name: fixture.name, exact: true })
+        .getByRole('status'),
+    ).toHaveText('Processing: ready', { timeout: 45000 });
+    const downloading = page.waitForEvent('download');
+    await dialog
+      .getByRole('button', { name: `Download ${fixture.name}`, exact: true })
+      .click();
+    expect(await readFile((await (await downloading).path())!)).toEqual(
+      fixture.bytes,
+    );
+    page.once('dialog', (d) => d.accept());
+    await dialog
+      .getByRole('button', { name: `Delete ${fixture.name}`, exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('region', { name: fixture.name, exact: true }),
+    ).toHaveCount(0);
+  }
 });
 
 test('processes PDF and Office files, consents to evidence, and restores exact binary originals', async ({

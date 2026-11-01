@@ -1,3 +1,11 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+const ocrModule = new URL(
+  import.meta.url.endsWith('.ts') ? './document-ocr.ts' : './document-ocr.js',
+  import.meta.url,
+);
+const { createOcr, validateImage, validateDimensions, NoSupportedText } =
+  (await import(ocrModule.href)) as typeof import('./document-ocr.js');
 import { fromBuffer } from 'yauzl';
 import { SaxesParser } from 'saxes';
 import { posix } from 'node:path';
@@ -5,7 +13,11 @@ import { posix } from 'node:path';
 function fail(): never {
   throw new Error('Unsupported or oversized document');
 }
-class NoSupportedText extends Error {}
+let ocr: Awaited<ReturnType<typeof createOcr>> | undefined;
+async function recognize(bytes: Buffer) {
+  ocr ??= await createOcr();
+  return ocr.recognize(bytes);
+}
 let output = '';
 function append(text: string) {
   if (Buffer.byteLength(output) + Buffer.byteLength(text) > 128_000) fail();
@@ -256,31 +268,117 @@ async function office(bytes: Buffer, format: string) {
   }
 }
 async function pdf(bytes: Buffer) {
+  const { createCanvas, DOMMatrix, ImageData, Path2D } =
+    await import('@napi-rs/canvas');
+  Object.assign(globalThis, { DOMMatrix, ImageData, Path2D });
+  class CanvasFactory {
+    create(width: number, height: number) {
+      validateDimensions(width, height);
+      const canvas = createCanvas(width, height);
+      return { canvas, context: canvas.getContext('2d') };
+    }
+    reset(
+      target: ReturnType<CanvasFactory['create']>,
+      width: number,
+      height: number,
+    ) {
+      validateDimensions(width, height);
+      // Shrink first: valid final dimensions can otherwise create an oversized
+      // intermediate surface when changing from portrait to landscape.
+      target.canvas.height = 1;
+      target.canvas.width = width;
+      target.canvas.height = height;
+    }
+    destroy(target: ReturnType<CanvasFactory['create']>) {
+      target.canvas.width = target.canvas.height = 1;
+    }
+  }
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument({
     data: new Uint8Array(bytes),
+    CanvasFactory,
     isEvalSupported: false,
     useWorkerFetch: false,
     useSystemFonts: false,
     disableFontFace: true,
     verbosity: 0,
+    standardFontDataUrl:
+      join(
+        dirname(
+          createRequire(import.meta.url).resolve('pdfjs-dist/package.json'),
+        ),
+        'standard_fonts',
+      ) + '/',
+    maxImageSize: 4_000_000,
+    // Do not silently discard oversized or corrupt embedded images.
+    stopAtErrors: true,
   });
   try {
     const document = await task.promise;
     if (document.numPages > 50) fail();
     let hasText = false;
+    let scannedPages = 0;
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
       const page = await document.getPage(pageNumber);
       append(`Page ${pageNumber}\n`);
+      let pageHasText = false;
       const reader = page.streamTextContent().getReader();
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
         for (const item of value.items)
           if ('str' in item) {
-            if (item.str.trim()) hasText = true;
+            if (item.str.trim()) hasText = pageHasText = true;
             append(item.str + (item.hasEOL ? '\n' : ' '));
           }
+      }
+      if (!pageHasText) {
+        if (++scannedPages > 10) fail();
+        const base = page.getViewport({ scale: 1 });
+        if (
+          !Number.isFinite(base.width) ||
+          !Number.isFinite(base.height) ||
+          base.width <= 0 ||
+          base.height <= 0
+        )
+          fail();
+        const scale = Math.min(
+          2,
+          4096 / base.width,
+          4096 / base.height,
+          Math.sqrt(4_000_000 / (base.width * base.height)),
+        );
+        const viewport = page.getViewport({ scale });
+        const width = Math.floor(viewport.width),
+          height = Math.floor(viewport.height);
+        validateDimensions(width, height);
+        // PDF.js 5.6.205 needs our pinned strict-error patch: rendering alone
+        // can resolve after a failed operator stream and expose a partial page.
+        await page.getOperatorList();
+        const canvas = createCanvas(width, height);
+        try {
+          await page.render({
+            canvas: canvas as unknown as Parameters<
+              typeof page.render
+            >[0]['canvas'],
+            canvasContext: canvas.getContext('2d') as unknown as Parameters<
+              typeof page.render
+            >[0]['canvasContext'],
+            viewport,
+          }).promise;
+          try {
+            append(await recognize(canvas.toBuffer('image/png')));
+            hasText = true;
+          } catch (error) {
+            if (!(error instanceof NoSupportedText)) throw error;
+            append(
+              '[OCR: no meaningful English text found; inspect the original page]\n',
+            );
+          }
+        } finally {
+          // Native pixel storage is outside the V8 heap limit.
+          canvas.width = canvas.height = 1;
+        }
       }
       append('\n');
       page.cleanup();
@@ -306,7 +404,10 @@ try {
   const format = process.argv[2];
   if (format === 'pdf') await pdf(bytes);
   else if (format === 'docx' || format === 'xlsx') await office(bytes, format);
-  else fail();
+  else if (['png', 'jpg', 'jpeg'].includes(format ?? '')) {
+    validateImage(bytes, format!);
+    append(await recognize(bytes));
+  } else fail();
   if (!output.trim()) throw new NoSupportedText();
   const response = JSON.stringify({ content: output });
   if (Buffer.byteLength(response) > 260_000) fail();
@@ -314,4 +415,6 @@ try {
 } catch (error) {
   // Only static exit codes cross the boundary; never expose parser diagnostics.
   process.exitCode = error instanceof NoSupportedText ? 2 : 1;
+} finally {
+  await ocr?.terminate();
 }

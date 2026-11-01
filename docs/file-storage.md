@@ -12,8 +12,10 @@ DATA_DIR/
 
 The original filename is display metadata, never a filesystem path. Access still
 requires the owning account; knowing a UUID is not download authorization.
-Document/source selection, processing controls, and version-1 JSON backup formats
-are unchanged. See [document formats and consent](documents.md).
+Document/source selection and processing controls retain their ownership boundaries.
+Compact v2 backups and legacy v1 imports support exact binary originals, including
+PNG/JPG/JPEG; imports queue fresh extraction/OCR. See [document formats and consent](documents.md)
+and [offline OCR](ocr.md).
 
 ## Commit and recovery protocol
 
@@ -78,7 +80,7 @@ User JSON backups still embed original text or base64 binary bytes, not server
 paths. Imports allocate fresh IDs, stage files, and atomically commit metadata and
 replay receipts. Binary derived text from an archive is never trusted; fresh local
 extraction is queued. A rejected import does not retain staged payloads. Existing
-8 MB limits and explicit evidence consent continue to apply.
+8 MB wire / 64 MB expanded v2 limits and explicit evidence consent apply.
 
 ## Verification scope
 
@@ -93,7 +95,7 @@ downloads, binary JSON import, and failed-job recovery against filesystem storag
 Manual upgrade evidence and final command results are recorded alongside the
 current slice in [document verification](documents.md).
 
-Final verification: `pnpm check` passed all 240 tests across 33 files, and
+Historical filesystem milestone verification: `pnpm check` passed all 240 tests across 33 files, and
 `pnpm test:e2e:all` passed 31 cases in each of Chromium, Firefox, and WebKit.
 The production image built successfully; a network-disabled container as UID 1000
 verified PDF extraction, exact original bytes, empty inline payloads, 0600 modes,
@@ -125,6 +127,10 @@ live writer remains unsupported, as with the existing offline operator workflow.
 Automatic status-poll retry and parser sandboxing retain the decisions documented
 in `documents.md`; repeated findings do not establish new regressions.
 
-Stronger parser sandbox/RSS isolation, OCR/images, indexing, larger streamed
+OCR and safe image previews are now implemented; current 343-test, 117-browser-case
+and read-only/network-disabled container evidence is in [OCR](ocr.md). These checks
+do not measure RSS or complete follow-up review.
+
+Stronger parser sandbox/RSS isolation, model vision inputs, indexing, larger streamed
 archives, and full power-loss/offsite deployment drills remain separate roadmap
 work. File fsync and startup recovery tests do not substitute for those gates.

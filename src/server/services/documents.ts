@@ -1,3 +1,4 @@
+import { validateImageSignature } from './document-ocr.js';
 import { fileStore, StorageUnavailableError } from '../storage/file-store.js';
 import { collectGarbage } from '../storage/lifecycle.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -26,7 +27,7 @@ export function validateDocument(name: string, bytes: Uint8Array) {
   )
     throw new ChatError(
       400,
-      'Choose a supported UTF-8 text, Markdown, CSV, or source-code file. Use PDF, DOCX or XLSX for rich documents.',
+      'Choose a supported UTF-8 text, Markdown, CSV, or source-code file. Use PDF, DOCX, XLSX, PNG or JPEG for rich documents.',
     );
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_TEXT_DOCUMENT_BYTES)
     throw new ChatError(400, 'Files must contain 1–128,000 bytes.');
@@ -69,11 +70,23 @@ function validateBinary(name: string, bytes: Uint8Array) {
       400,
       'Choose a supported file of at most 2,000,000 bytes.',
     );
+  const format = name.split('.').at(-1)!.toLowerCase();
+  if (['png', 'jpg', 'jpeg'].includes(format)) {
+    try {
+      validateImageSignature(bytes, format);
+    } catch (error) {
+      throw new ChatError(
+        400,
+        error instanceof Error ? error.message : 'Invalid image.',
+      );
+    }
+  }
   const head = Buffer.from(bytes.subarray(0, 5));
   if (
-    name.toLowerCase().endsWith('.pdf')
+    !['png', 'jpg', 'jpeg'].includes(format) &&
+    (name.toLowerCase().endsWith('.pdf')
       ? head.toString() !== '%PDF-'
-      : !head.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))
+      : !head.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])))
   )
     throw new ChatError(400, 'File signature does not match its extension.');
   return {

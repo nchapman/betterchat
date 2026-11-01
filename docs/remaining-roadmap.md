@@ -1,14 +1,16 @@
 # Remaining first-release work
 
-Audit against PLAN.md after filesystem document lifecycle and the integrated text/PDF/Office document-processing,
+Audit against PLAN.md after bounded offline English OCR, filesystem document lifecycle, and integrated text/PDF/Office document-processing,
 explicit HTTP MCP, draft-recovery, and command-palette slices. This is a remaining-work list, not release
 sign-off. Earlier account, provider/models.dev, durable chat, history, context,
 rendering, search, document, and Docker evidence remains in their feature guides.
 
 ## Files and knowledge
 
-- Scanned-PDF/image OCR and image inputs for capable models. Bounded text-bearing
-  PDF/DOCX/XLSX extraction and binary-original backup/import are implemented.
+- Model vision inputs remain outstanding. Bounded PNG/JPG/JPEG and textless-PDF
+  English OCR, image previews, PDF/DOCX/XLSX extraction, and exact-original
+  backup/import with fresh OCR are implemented; see [OCR](ocr.md). Mixed PDF-page
+  images and Office embedded images are not OCRed.
 - Stronger OS sandbox/RSS controls and broader complex-format fixtures. Originals
   and derived text now use private UUID-keyed filesystem artifacts, versioned
   metadata, resumable legacy migration, and durable deletion/orphan recovery;
@@ -22,9 +24,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
   v2 archives now deduplicate repeated per-answer evidence (8 MB wire / 64 MB
   expanded limits), but durable event payloads and large unique/binary data remain
   bounded; see `backups.md`.
-- Archive extensions for future image formats, larger/streamed backups,
-  large-history limits/performance, and PDF conversation export. Supported text,
-  PDF, DOCX, and XLSX originals now round-trip through bounded JSON backups.
+- Larger/streamed backups, large-history limits/performance, and PDF conversation
+  export. Supported text, PDF, DOCX, XLSX, PNG/JPG/JPEG originals already round-trip
+  through bounded v2 JSON backups; binary portability is not a missing feature.
 
 ## MCP and built-in execution
 
@@ -74,7 +76,8 @@ rendering, search, document, and Docker evidence remains in their feature guides
   recovery. The current core-flow suite now passes in Chromium/Firefox/WebKit,
   including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
-  all three engines; OAuth and future multimodal flows still need coverage.
+  all three engines. Current OCR coverage brings the matrix to 39 cases per engine
+  (117 total); OAuth and model-vision flows still need coverage.
 - Cross-resource authorization sweep, parser/tool/OAuth/URL hardening, redacted
   diagnostics/log audit, deletion/retention review, simultaneous-stream benchmarks,
   and archive import admission/rate controls with maximum-state RSS measurements.

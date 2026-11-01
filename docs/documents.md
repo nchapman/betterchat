@@ -1,10 +1,12 @@
 # Private documents and reusable knowledge
 
-Supported formats are UTF-8 text, Markdown, CSV, JSON/common source code, text-bearing
-PDF, DOCX, and XLSX. CSV/code are reference text, never executed. This remains a
-bounded Stage 4 implementation, **not release completion**: OCR, image input,
-indexed retrieval, larger archives, and a general linked citation panel remain
-outstanding. Originals and derived text now use crash-recoverable filesystem storage.
+Supported formats are UTF-8 text, Markdown, CSV, JSON/common source code, PDF,
+DOCX, XLSX, and PNG/JPG/JPEG. CSV/code are reference text, never executed.
+[Offline English OCR](ocr.md) supports images and textless PDF pages; per-answer
+frozen citations and source inspection are implemented. This remains a bounded
+Stage 4 implementation, **not release completion**: model vision inputs, indexed
+retrieval, larger archives, and stronger sandbox/RSS limits remain outstanding.
+Originals and derived text use crash-recoverable filesystem storage.
 
 ## Use and consent
 
@@ -14,7 +16,7 @@ The account-private library is reusable across its chats/projects; association i
 organization, not sharing. Other accounts cannot download, retrieve, cancel, retry,
 or delete its files.
 
-Text files become ready immediately. PDF/Office uploads persist their originals
+Text files become ready immediately. PDF/Office/image uploads persist their originals
 and enter the processing queue. The panel refreshes status while open. Closing the
 panel or disconnecting does not cancel jobs. **Cancel processing** stops queued or
 running extraction; **Retry processing** reuses the stored original after failure,
@@ -37,19 +39,22 @@ retained evidence. Imported historical source IDs grant no file permissions.
 
 The model receives filenames and extracted-line ranges. PDF text has page labels;
 spreadsheets have sheet/row/cell labels. These are inspectable excerpts, not an
-automatic guarantee that model-written citations are correct or a general source
-viewer. Extracted line numbers do not refer to the original visual layout.
+automatic guarantee that model-written citations are correct. The per-answer
+Sources panel inspects frozen evidence; see [citations](citations.md). Extracted line numbers do not refer to the original visual layout.
 
 ## Format and resource limits
 
-- Twenty originals per account. Text: 1–128,000 UTF-8 bytes. PDF/DOCX/XLSX:
+- Twenty originals per account. Text: 1–128,000 UTF-8 bytes. PDF/DOCX/XLSX/PNG/JPG/JPEG:
   1–2,000,000 bytes. Extensions and signatures are checked; filenames are at most
   160 characters, without path separators or control characters.
-- PDF: text only, maximum 50 pages. No rendering, scripts, or actions are executed;
-  PDF.js evaluation is disabled. Scanned/image-only PDFs need OCR and are rejected.
-  Text order/layout can differ from the rendered page; images are not read.
+- PDF: maximum 50 pages, at most 10 textless OCR pages. Text-bearing pages use
+  their text layer; mixed-page images are not OCRed. PDF.js evaluation is disabled.
+  Bounded rendering supports OCR, not scripts/actions. Images are limited to
+  4 million pixels and a 4,096-pixel edge; PDF render scale is at most 2 within
+  pixel bounds. See [OCR safety invariants and limitations](ocr.md).
 - DOCX: main-document paragraphs, tabs, breaks, and table paragraph text. Headers,
-  footers, embedded objects, and layout are not reproduced.
+  footers, embedded objects, and layout are not reproduced. Office embedded images
+  are not OCRed.
 - XLSX: inline/shared strings and stored cell values, at most 10,000 cells.
   Formula values are explicitly labelled cached and may be stale; formulas are
   never calculated. Dates retain their underlying stored values. Non-worksheet
@@ -59,8 +64,8 @@ viewer. Extracted line numbers do not refer to the original visual layout.
   unsafe parts are rejected. ZIP limits: 1,000 members, 8 MB total expansion,
   2 MB per XML part, and XML nesting depth 128.
 - One extraction child at a time, FIFO by enqueue time; retry joins the queue's
-  back. Each child has a 15-second deadline, a 128 MB V8 heap limit, a bounded
-  protocol response, and at most 128,000 UTF-8 bytes of extracted text. Exceeding
+  back. Each child has a 30-second whole-child deadline, a 128 MB V8 heap limit,
+  a 260,000-byte stdout bound, and at most 128,000 UTF-8 bytes of extracted text. Exceeding
   these bounds fails rather than silently truncating a claimed complete reading.
 - The child receives no server environment variables. It is **not an OS sandbox**:
   it retains the server UID/filesystem/network privileges, and the V8 heap bound
@@ -95,16 +100,18 @@ unhandled rejection or a busy retry loop. Repair storage and restart/wake the
 service; processing rows are recovered on startup.
 
 Downloads are authenticated `application/octet-stream` attachments with `nosniff`.
-Previews use escaped React text, not raw HTML. Downloads are available even before
+Text previews use escaped React text, not raw HTML. Ready validated images use
+an authenticated-download object URL, revoked on close/replacement/unmount. Downloads are available even before
 successful extraction. Deleting a file removes its original and derived text
 from the library; historical chat copies follow the retention policy above.
 
-Version-1 JSON backups include exact binary originals as base64. Imports validate
+Version-2 compact JSON backups include exact binary originals as base64 and
+deduplicate repeated evidence; version-1 imports remain supported. Imports validate
 canonical encoding, signatures, byte counts, checksums, and ownership references,
 remap IDs atomically, and **discard binary derived text in favor of fresh queued
 extraction**. Saved chat excerpts remain historical imported data. Exports require
 ready documents and finished responses; retry/delete unsuccessful documents first.
-The existing 8 MB archive limit includes base64 expansion. Old UTF-8-only backups
+The 8 MB wire / 64 MB expanded archive limits include binary encoding overhead. Old UTF-8-only backups
 remain supported. Larger/streamed archives remain work; see [backups](backups.md)
 and [stopped-instance operator backup/restore](operations.md).
 
@@ -130,7 +137,13 @@ the smaller per-file limit. Ordinary chat routes retain their smaller body limit
 
 ## Verification and review
 
-`pnpm check` passes formatting, lint, three TypeScript projects, and 240 tests
+Current OCR proof: 343 tests across 45 files, production build, and 39 browser
+cases per engine (117 total) pass. Container, manual live-model evidence, and
+pending follow-up review are recorded in [OCR](ocr.md).
+
+### Historical rich-document and filesystem validation
+
+At the filesystem milestone, `pnpm check` passed formatting, lint, three TypeScript projects, and 240 tests
 across 33 files. The production browser suite runs 31 cases per engine in Chromium, Firefox, and
 WebKit. The rich-document flow uploads all three real formats over remote bearer
 transport, waits for processing, approves excerpts, checks the model request,

@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { documents as documentTable } from '../db/schema.js';
 import { PortabilityService } from './portability.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -324,3 +324,65 @@ it('pauses on derived storage failure and retries the original after repair', as
     cleanup();
   }
 });
+
+import { ocrDocumentFixtures } from '../../../tests/fixtures/ocr-documents.js';
+it('preserves image originals through backup/import and discards imported OCR text', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ocr-backup-'));
+  const database = openDatabase(dir);
+  const owner = randomUUID();
+  database.db
+    .insert(users)
+    .values({
+      id: owner,
+      username: owner,
+      displayName: owner,
+      role: 'member',
+      passwordHash: '',
+      createdAt: 0,
+    })
+    .run();
+  const service = new DocumentService(database.db);
+  try {
+    service.start();
+    const fixture = ocrDocumentFixtures()[0]!;
+    const doc = service.upload(owner, fixture.name, fixture.bytes, null);
+    await service.drain();
+    expect(service.get(owner, doc.id).status).toBe('ready');
+    expect(service.original(owner, doc.id)).toEqual(fixture.bytes);
+    const portability = new PortabilityService(database.db);
+    const backup = portability.export(owner);
+    expect(backup.documents![0]!.originalBase64).toBe(
+      fixture.bytes.toString('base64'),
+    );
+    backup.documents![0]!.content = 'forged OCR';
+    const imported = portability.import(owner, {
+      requestId: randomUUID(),
+      backup,
+    });
+    const id = imported.documentIds![0]!;
+    expect(service.get(owner, id)).toMatchObject({
+      status: 'queued',
+      content: '',
+    });
+    expect(service.original(owner, id)).toEqual(fixture.bytes);
+    service.wake();
+    await service.drain();
+    expect(service.get(owner, id).content).toContain('Mission Polaris');
+    expect(service.get(owner, id).content).not.toContain('forged');
+    const forged = Buffer.from('broken');
+    Object.assign(backup.documents![0]!, {
+      originalBase64: forged.toString('base64'),
+      bytes: forged.length,
+      sha256: createHash('sha256').update(forged).digest('hex'),
+    });
+    expect(() =>
+      portability.import(owner, { requestId: randomUUID(), backup }),
+    ).toThrow(
+      'Invalid document content, format, byte count, or checksum. Nothing was imported.',
+    );
+  } finally {
+    service.close();
+    database.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 90_000);
