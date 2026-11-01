@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 // One bounded spike backend is shared by these scenarios.
 test.describe.configure({ mode: 'default' });
@@ -46,6 +47,96 @@ test('streams through assistant-ui and edits only the latest message without bra
   await expect(
     page.getByRole('button', { name: /regenerate|branch/i }),
   ).toHaveCount(0);
+});
+
+test('renders safe rich text and copies/downloads the original code without leaking image requests', async ({
+  page,
+  context,
+}, testInfo) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 375, height: 812 });
+  let trackingRequests = 0;
+  await page.route('https://tracker.invalid/**', (route) => {
+    trackingRequests++;
+    return route.abort();
+  });
+  await openChat(page);
+  const code = `const message = "${'long '.repeat(35)}";\nconsole.log(message);`;
+  const prompt = `Render this:\n\n# Rich response\n\n| Name | Value |\n| --- | --- |\n| stars | 42 |\n\nMath: $$x^2 + y^2$$\n\n\`\`\`javascript\n${code}\n\`\`\`\n\n[Reference](https://example.com) [Unsafe](javascript:alert%281%29)\n\n![Tracker](https://tracker.invalid/pixel)\n\n<script>window.renderedAttack = true</script>`;
+  await send(page, prompt);
+  const answer = page.locator('.assistant-message');
+  await expect(status(page)).toHaveText('Ready');
+  await expect(
+    answer.getByRole('heading', { name: 'Rich response' }),
+  ).toBeVisible();
+  await expect(answer.getByRole('table')).toContainText('stars');
+  await expect(answer.locator('.katex')).toHaveCount(1);
+  await expect(answer.locator('img, script, iframe')).toHaveCount(0);
+  await expect(answer.getByRole('link', { name: 'Unsafe' })).toHaveCount(0);
+  await expect(answer.getByRole('link', { name: 'Reference' })).toHaveAttribute(
+    'rel',
+    'noopener noreferrer',
+  );
+  expect(await page.evaluate(() => 'renderedAttack' in window)).toBe(false);
+  expect(trackingRequests).toBe(0);
+  const block = answer.getByRole('group', { name: 'Code block (javascript)' });
+  await block.getByRole('button', { name: 'Copy code', exact: true }).click();
+  await expect(block.getByRole('status')).toHaveText('Copied.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${code}\n`,
+  );
+  const downloading = page.waitForEvent('download');
+  await block
+    .getByRole('button', { name: 'Download code', exact: true })
+    .click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('code.js');
+  const path = testInfo.outputPath('code.js');
+  await download.saveAs(path);
+  expect(await readFile(path, 'utf8')).toBe(`${code}\n`);
+  await block.getByRole('button', { name: 'Wrap code', exact: true }).click();
+  await expect(
+    block.getByRole('button', { name: 'Wrap code', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await block.getByRole('button', { name: 'Expand code', exact: true }).click();
+  await expect(block.locator('pre')).toHaveCSS('max-height', 'none');
+  await answer
+    .getByRole('button', { name: 'Copy message', exact: true })
+    .click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `Fixture: ${prompt} — done.`,
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error('Denied')) },
+    }),
+  );
+  await block.getByRole('button', { name: 'Copy code', exact: true }).click();
+  await expect(block.getByRole('status')).toHaveText(
+    'Clipboard unavailable. Select and copy the text manually.',
+  );
+});
+
+test('keeps an incomplete streamed code fence readable and copyable after Stop', async ({
+  page,
+}) => {
+  await openChat(page);
+  await send(page, '[hold]\n\n```javascript\nconst partial = 42;');
+  const block = page
+    .locator('.assistant-message')
+    .getByRole('group', { name: 'Code block (javascript)' });
+  await expect(block.locator('code')).toHaveText('const partial = 42;');
+  await expect(status(page)).toHaveText('Generating');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(status(page)).toHaveText('Stopped');
+  await expect(
+    block.getByRole('button', { name: 'Copy code', exact: true }),
+  ).toBeEnabled();
+  await expect(block.locator('code')).toHaveText('const partial = 42;');
 });
 
 test('stops generation while preserving partial text', async ({ page }) => {

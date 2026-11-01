@@ -191,6 +191,16 @@ export function SpikeChat({
   );
 }
 
+function MessageCopy() {
+  const text = useAuiState((state) =>
+    state.message.content
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text)
+      .join('\n'),
+  );
+  return <CopyText text={text} label="Copy message" />;
+}
+
 function UserMessage() {
   const id = useAuiState((state) => state.message.id);
   return (
@@ -201,6 +211,7 @@ function UserMessage() {
     >
       <span className="message-label">You</span>
       <MessagePrimitive.Parts />
+      <MessageCopy />
     </MessagePrimitive.Root>
   );
 }
@@ -213,13 +224,15 @@ function AssistantMessage() {
       className="chat-message assistant-message"
     >
       <span className="message-label">Assistant</span>
-      <MessagePrimitive.Parts />
+      <MessagePrimitive.Parts components={{ Text: RichText }} />
+      <MessageCopy />
     </MessagePrimitive.Root>
   );
 }
 
 import type { Project } from '../../../shared/projects';
 import type { Preferences } from '../../../shared/context';
+import { RichText, CopyText } from './rich-text';
 
 export function ChatSession({
   client,
