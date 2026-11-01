@@ -24,10 +24,12 @@ export function AccountPanel({
   serverUrl,
   chatEnabled,
   onAuthenticatedChange,
+  onOpenSettings,
 }: {
   serverUrl: string;
   chatEnabled: boolean;
   onAuthenticatedChange: (authenticated: boolean) => void;
+  onOpenSettings: () => void;
 }) {
   const [state, setState] = useState<AccountState>({ status: 'loading' });
   const [setupToken, setSetupToken] = useState('');
@@ -121,6 +123,66 @@ export function AccountPanel({
     } finally {
       setBusy(false);
     }
+  }
+
+  const accountControls = state.status === 'authenticated' && (
+    <div className="account-controls">
+      <p className="account-name">{state.user.displayName}</p>
+      <p className="field-help">
+        @{state.user.username} · {state.user.role}
+      </p>
+      <div className="chat-actions">
+        {chatEnabled && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={onOpenSettings}
+          >
+            Settings
+          </button>
+        )}
+        <button
+          type="button"
+          className="text-button"
+          disabled={busy}
+          onClick={() => void logout()}
+        >
+          Sign out
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="error-message">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+  if (state.status === 'authenticated' && chatEnabled) {
+    return (
+      <section className="workspace-account" aria-label="Account">
+        <FeatureBoundary recoveryControls={accountControls}>
+          <Suspense
+            fallback={
+              <div>
+                <p className="field-help">Loading chat…</p>
+                {accountControls}
+              </div>
+            }
+          >
+            <AccountChat
+              serverUrl={serverUrl}
+              auth={{
+                csrfToken: state.csrfToken,
+                ...(state.sessionToken
+                  ? { sessionToken: state.sessionToken }
+                  : {}),
+              }}
+              accountControls={accountControls}
+            />
+          </Suspense>
+        </FeatureBoundary>
+      </section>
+    );
   }
 
   return (
@@ -219,40 +281,8 @@ export function AccountPanel({
           </form>
         </>
       )}
-      {state.status === 'authenticated' && (
-        <div className="account-session">
-          <p className="account-name">{state.user.displayName}</p>
-          <p className="field-help">
-            @{state.user.username} · {state.user.role}
-          </p>
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            onClick={() => {
-              void logout();
-            }}
-          >
-            Sign out
-          </button>
-          {chatEnabled && (
-            <FeatureBoundary>
-              <Suspense fallback={<p className="field-help">Loading chat…</p>}>
-                <AccountChat
-                  serverUrl={serverUrl}
-                  auth={{
-                    csrfToken: state.csrfToken,
-                    ...(state.sessionToken
-                      ? { sessionToken: state.sessionToken }
-                      : {}),
-                  }}
-                />
-              </Suspense>
-            </FeatureBoundary>
-          )}
-        </div>
-      )}
-      {error && (
+      {accountControls}
+      {error && state.status !== 'authenticated' && (
         <p role="alert" className="error-message">
           {error}
         </p>

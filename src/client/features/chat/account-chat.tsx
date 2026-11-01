@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
 import { ChatSession } from './spike-chat';
@@ -16,9 +22,11 @@ function title(conversation: Conversation) {
 export function AccountChat({
   serverUrl,
   auth,
+  accountControls,
 }: {
   serverUrl: string;
   auth: Auth;
+  accountControls: ReactNode;
 }) {
   const { csrfToken, sessionToken } = auth;
   const client = useMemo(
@@ -38,6 +46,7 @@ export function AccountChat({
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,6 +82,7 @@ export function AccountChat({
       setConversations((items) => [created, ...items]);
       setVisitedIds((ids) => new Set(ids).add(created.id));
       setActiveId(created.id);
+      setHistoryOpen(false);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Could not start a chat.',
@@ -108,43 +118,56 @@ export function AccountChat({
   }
 
   const updateConversation = useCallback((conversation: Conversation) => {
-    setConversations((items) => [
-      conversation,
-      ...items.filter((item) => item.id !== conversation.id),
-    ]);
+    setConversations((items) =>
+      items.map((item) => (item.id === conversation.id ? conversation : item)),
+    );
   }, []);
   return (
-    <section className="account-chat" aria-label="Your chats">
-      <div className="account-chat-heading">
-        <h3>Your chats</h3>
-        <button
-          type="button"
-          onClick={() => void createConversation()}
-          disabled={busy || loading || historyFailed}
-        >
-          New chat
-        </button>
-      </div>
-      {loading ? (
-        <p className="field-help">Loading conversation history…</p>
-      ) : historyFailed ? (
-        <div role="alert" className="error-message">
-          <p>{error}</p>
+    <section
+      className={`account-chat ${historyOpen ? 'history-open' : ''}`}
+      aria-label="Your chats"
+    >
+      <aside
+        className="workspace-sidebar"
+        id="chat-sidebar"
+        aria-label="Chat sidebar"
+      >
+        <a className="wordmark sidebar-brand" href="./">
+          {' '}
+          <span className="brand-mark" aria-hidden="true">
+            b
+          </span>
+          BetterChat
+        </a>
+        <div className="account-chat-heading">
           <button
             type="button"
-            className="text-button"
-            onClick={() => {
-              setError('');
-              setHistoryFailed(false);
-              setLoading(true);
-              setHistoryAttempt((attempt) => attempt + 1);
-            }}
+            onClick={() => void createConversation()}
+            disabled={busy || loading || historyFailed}
           >
-            Retry history
+            New chat
           </button>
         </div>
-      ) : conversations.length > 0 ? (
-        <div className="account-chat-layout">
+        <h2 className="history-heading">Your chats</h2>
+        {loading ? (
+          <p className="field-help">Loading conversation history…</p>
+        ) : historyFailed ? (
+          <div role="alert" className="error-message">
+            <p>{error}</p>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                setError('');
+                setHistoryFailed(false);
+                setLoading(true);
+                setHistoryAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Retry history
+            </button>
+          </div>
+        ) : conversations.length > 0 ? (
           <nav
             className="account-chat-history"
             aria-label="Conversation history"
@@ -161,6 +184,7 @@ export function AccountChat({
                     setConfirmDelete(null);
                     setVisitedIds((ids) => new Set(ids).add(conversation.id));
                     setActiveId(conversation.id);
+                    setHistoryOpen(false);
                   }}
                 >
                   {title(conversation)}
@@ -198,31 +222,62 @@ export function AccountChat({
               </div>
             ))}
           </nav>
-          <div className="account-chat-sessions">
-            {conversations
-              .filter((conversation) => visitedIds.has(conversation.id))
-              .map((conversation) => (
-                <div
-                  key={conversation.id}
-                  hidden={activeId !== conversation.id}
-                >
-                  <ChatSession
-                    client={client}
-                    initial={conversation}
-                    onConversationChange={updateConversation}
-                  />
-                </div>
-              ))}
-          </div>
+        ) : (
+          <p className="field-help">No conversations yet.</p>
+        )}
+        <div className="sidebar-account">{accountControls}</div>
+      </aside>
+      <div className="workspace-main">
+        <header className="workspace-header">
+          <button
+            className="text-button history-toggle"
+            type="button"
+            aria-controls="chat-sidebar"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((open) => !open)}
+          >
+            {historyOpen ? 'Close history' : 'Open history'}
+          </button>
+          <span>
+            BetterChat <span className="model-label">Configured model</span>
+          </span>
+          <span className="workspace-preview">Preview</span>
+        </header>
+        <div className="account-chat-sessions">
+          {conversations
+            .filter((conversation) => visitedIds.has(conversation.id))
+            .map((conversation) => (
+              <div key={conversation.id} hidden={activeId !== conversation.id}>
+                <ChatSession
+                  client={client}
+                  initial={conversation}
+                  onConversationChange={updateConversation}
+                />
+              </div>
+            ))}
+          {!activeId && (
+            <div className="chat-welcome">
+              <h1>What can I help with?</h1>
+              <p>Start a conversation with your model.</p>
+              <button
+                type="button"
+                disabled={busy || loading || historyFailed}
+                onClick={() => void createConversation()}
+              >
+                Start a conversation
+              </button>
+            </div>
+          )}
         </div>
-      ) : (
-        <p className="field-help">No conversations yet. Start a new chat.</p>
-      )}
-      {error && !historyFailed && (
-        <p role="alert" className="error-message">
-          {error}
+        {error && !historyFailed && (
+          <p role="alert" className="error-message">
+            {error}
+          </p>
+        )}
+        <p className="chat-disclaimer">
+          AI can make mistakes. Check important information.
         </p>
-      )}
+      </div>
     </section>
   );
 }

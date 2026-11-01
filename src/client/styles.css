@@ -13,6 +13,7 @@
   -webkit-font-smoothing: antialiased;
   color-scheme: light dark;
   --surface: #fffefa;
+  --sidebar: #f0efea;
   --border: #ddded5;
   --muted: #656a61;
   --accent: #345740;
@@ -46,6 +47,43 @@ a:focus-visible {
   min-height: 100svh;
   display: flex;
   flex-direction: column;
+}
+.app-shell:has(.workspace-connection) {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell:has(.workspace-connection) > .app-header,
+.app-shell:has(.workspace-connection) > footer,
+.app-shell:has(.workspace-connection) .intro,
+.app-shell:has(.workspace-connection) .preview-note {
+  display: none;
+}
+.app-shell:has(.workspace-connection) > main {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+.settings-dialog {
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  color: inherit;
+  background: var(--surface);
+}
+.settings-dialog::backdrop {
+  background: #0006;
+}
+.close-settings {
+  display: block;
+  margin: 0 0 1rem auto;
+}
+[hidden] {
+  display: none !important;
 }
 .app-header {
   display: flex;
@@ -275,6 +313,7 @@ footer {
     color: #e3e7df;
     background: #181d19;
     --surface: #202621;
+    --sidebar: #181d19;
     --border: #3d463d;
     --muted: #acb5a9;
     --accent: #a2c9a8;

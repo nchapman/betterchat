@@ -313,7 +313,7 @@ Additional requirements:
 
 ### Stage 2 — Excellent core chat
 
-**Progress:** Added authenticated, SQLite-backed account conversations with idempotent commands, bounded checkpoints, interrupted-run recovery, owner isolation, history/list/delete endpoints, and an account-owned browser UI reusing the server-owned chat runtime. Playwright now exercises remote login, durable chat send, history, inactive chat deletion, and restoration after reload/re-login; the configured local `lleme` model has been manually exercised through both the operator spike and account chat UI. Provider/model management, project/history affordances (rename/pin/archive), richer content, and the rest of Stage 2 remain incomplete.
+**Progress:** Added authenticated, SQLite-backed account conversations with idempotent commands, bounded checkpoints, interrupted-run recovery, owner isolation, history/list/delete endpoints, and an account-owned browser UI reusing the server-owned chat runtime. Playwright now exercises remote login, durable chat send, history, inactive chat deletion, and restoration after reload/re-login; the configured local `lleme` model has been manually exercised through both the operator spike and account chat UI. The signed-in experience now uses a full-height, ChatGPT-style workspace: history/New chat/account controls in a left sidebar, a wide conversation pane, a bottom composer, and server settings in a dialog. Mobile history collapses behind a toggle. Desktop/mobile geometry and settings behavior are covered in Playwright and manually visually inspected. Provider/model management, project/history affordances (rename/pin/archive), richer content, and the rest of Stage 2 remain incomplete.
 
 **Deliver:** the polished primary conversation loop.
 

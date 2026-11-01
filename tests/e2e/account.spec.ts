@@ -122,6 +122,56 @@ test('sets up the owner and resumes remote authentication through bearer session
     ),
   ).toBeVisible();
 
+  // The signed-in experience is a viewport-sized chat workspace, not a setup card.
+  await expect(
+    page.getByRole('heading', { name: /Room for better/ }),
+  ).toBeHidden();
+  await expect(page.getByLabel('Server URL')).toBeHidden();
+  const sidebar = page.getByRole('complementary', { name: 'Chat sidebar' });
+  const sidebarBox = await sidebar.boundingBox();
+  const composerBox = await historyAccount
+    .getByRole('textbox', { name: 'Message' })
+    .boundingBox();
+  expect(sidebarBox!.x + sidebarBox!.width).toBeLessThan(composerBox!.x);
+  expect(composerBox!.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+  await historyAccount
+    .getByRole('button', { name: 'Settings', exact: true })
+    .click();
+  await expect(
+    page.getByRole('dialog', { name: 'Server settings' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Server URL')).toBeVisible();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Server settings' }),
+  ).toBeHidden();
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(sidebar).toBeHidden();
+  await expect(
+    historyAccount.getByRole('textbox', { name: 'Message' }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight <= innerHeight,
+    ),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'Open history' }).click();
+  await expect(sidebar).toBeVisible();
+  await historyAccount
+    .getByRole('button', {
+      name: 'account UI durable chat smoke test',
+      exact: true,
+    })
+    .click();
+  await expect(sidebar).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   const durable = await page.evaluate(
     async ({ username, password }) => {
       const base = 'http://127.0.0.1:4176/api/v1';

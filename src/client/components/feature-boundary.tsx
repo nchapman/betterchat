@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from 'react';
 
 export class FeatureBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; recoveryControls?: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -14,6 +14,7 @@ export class FeatureBoundary extends Component<
         <div role="alert" className="error-message">
           Chat could not load. The connection settings are still available.{' '}
           <a href="./">Reload app</a> to try again.
+          {this.props.recoveryControls}
         </div>
       );
     return this.props.children;

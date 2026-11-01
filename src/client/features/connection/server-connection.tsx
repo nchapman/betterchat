@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useRef,
   useState,
   type SubmitEvent,
 } from 'react';
@@ -40,6 +41,7 @@ export function ServerConnection() {
   const [attempt, setAttempt] = useState(0);
   const [validationError, setValidationError] = useState('');
   const [accountAuthenticated, setAccountAuthenticated] = useState(false);
+  const settingsDialog = useRef<HTMLDialogElement>(null);
   const onAuthenticatedChange = useCallback(
     (authenticated: boolean) => setAccountAuthenticated(authenticated),
     [],
@@ -98,8 +100,12 @@ export function ServerConnection() {
     setAttempt((value) => value + 1);
   }
 
-  return (
-    <section className="connection-card" aria-labelledby="connection-heading">
+  const workspace =
+    accountAuthenticated &&
+    connection.status === 'connected' &&
+    connection.info.capabilities.chat;
+  const settings = (
+    <>
       <div className="card-heading">
         <h2 id="connection-heading">Your server</h2>
         <span className={`status-pill ${connection.status}`} role="status">
@@ -155,6 +161,35 @@ export function ServerConnection() {
               : 'Accounts and chat are coming next.'}
         </p>
       )}
+      <button type="button" className="text-button" onClick={useThisServer}>
+        Use this server
+      </button>
+    </>
+  );
+
+  return (
+    <section
+      className={workspace ? 'workspace-connection' : 'connection-card'}
+      aria-label={workspace ? 'Chat workspace' : 'Your server'}
+    >
+      {workspace ? (
+        <dialog
+          className="settings-dialog"
+          ref={settingsDialog}
+          aria-label="Server settings"
+        >
+          <button
+            type="button"
+            className="text-button close-settings"
+            onClick={() => settingsDialog.current?.close()}
+          >
+            Close settings
+          </button>
+          {settings}
+        </dialog>
+      ) : (
+        settings
+      )}
       {connection.status === 'connected' &&
         connection.info.capabilities.authentication && (
           <AccountPanel
@@ -162,11 +197,9 @@ export function ServerConnection() {
             serverUrl={serverUrl}
             chatEnabled={connection.info.capabilities.chat}
             onAuthenticatedChange={onAuthenticatedChange}
+            onOpenSettings={() => settingsDialog.current?.showModal()}
           />
         )}
-      <button type="button" className="text-button" onClick={useThisServer}>
-        Use this server
-      </button>
       {connection.status === 'connected' &&
         connection.info.capabilities.chat &&
         !accountAuthenticated && (
