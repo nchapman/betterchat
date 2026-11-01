@@ -162,6 +162,23 @@ export class AccountService {
     this.db.delete(sessions).where(eq(sessions.tokenHash, hash)).run();
   }
 
+  verifyCsrf(token: string, suppliedCsrfToken: string | undefined) {
+    if (!suppliedCsrfToken) return false;
+    const session = this.db
+      .select()
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.tokenHash, tokenHash(token)),
+          gt(sessions.expiresAt, this.now()),
+        ),
+      )
+      .get();
+    return Boolean(
+      session && constantTimeEqual(session.csrfToken, suppliedCsrfToken),
+    );
+  }
+
   revokeToken(token: string) {
     this.db
       .delete(sessions)

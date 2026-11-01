@@ -47,4 +47,74 @@ test('sets up the owner and resumes remote authentication through bearer session
   await reloadedAccount.getByLabel('Password').fill(password);
   await reloadedAccount.getByRole('button', { name: 'Sign in' }).click();
   await expect(reloadedAccount.getByText('Browser Owner')).toBeVisible();
+
+  const durable = await page.evaluate(
+    async ({ username, password }) => {
+      const base = 'http://127.0.0.1:4176/api/v1';
+      const loginResponse = await fetch(`${base}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const login = await loginResponse.json();
+      const authorization = { Authorization: `Bearer ${login.sessionToken}` };
+      const createResponse = await fetch(`${base}/chat/conversations`, {
+        method: 'POST',
+        headers: authorization,
+      });
+      const created = await createResponse.json();
+      const commandResponse = await fetch(
+        `${base}/chat/conversations/${created.id}/commands`,
+        {
+          method: 'POST',
+          headers: { ...authorization, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'send',
+            text: 'durable browser message',
+            revision: created.revision,
+            requestId: crypto.randomUUID(),
+          }),
+        },
+      );
+      let conversation = await commandResponse.json();
+      const deadline = Date.now() + 5_000;
+      while (conversation.run?.status === 'running' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        const snapshot = await fetch(
+          `${base}/chat/conversations/${created.id}`,
+          { headers: authorization },
+        );
+        conversation = await snapshot.json();
+      }
+      return {
+        token: login.sessionToken as string,
+        id: created.id as string,
+        status: conversation.run?.status as string,
+        messages: conversation.messages as { text: string }[],
+      };
+    },
+    { username: 'browser_owner', password },
+  );
+  expect(durable.status).toBe('completed');
+  expect(durable.messages.map((message) => message.text)).toEqual([
+    'durable browser message',
+    'Fixture: durable browser message — done.',
+  ]);
+
+  await page.reload();
+  const recovered = await page.evaluate(
+    async ({ token, id }) => {
+      // Port 4177 is a separate process sharing only the SQLite data directory.
+      const response = await fetch(
+        `http://127.0.0.1:4177/api/v1/chat/conversations/${id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      return { status: response.status, conversation: await response.json() };
+    },
+    { token: durable.token, id: durable.id },
+  );
+  expect(recovered.status).toBe(200);
+  expect(recovered.conversation.messages).toHaveLength(2);
 });

@@ -218,7 +218,7 @@ export function AccountPanel({ serverUrl }: { serverUrl: string }) {
             Sign out
           </button>
           <p className="field-help">
-            Account sessions are active. Account-owned chat is coming next.
+            Durable chat API is available; account chat UI is in progress.
           </p>
         </div>
       )}

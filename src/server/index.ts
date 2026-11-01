@@ -11,20 +11,30 @@ import { AccountService } from './services/accounts.js';
 import { readSpikeConfig } from './spike/config.js';
 import { createGenerator } from './spike/provider.js';
 import { ConversationService } from './spike/conversations.js';
+import { SqliteConversationPersistence } from './chat/persistence.js';
 
 const config = readConfig(process.env);
-const spikeConfig = readSpikeConfig(process.env);
-const spike = spikeConfig
-  ? {
-      token: spikeConfig.token,
-      service: new ConversationService(createGenerator(spikeConfig)),
-    }
-  : undefined;
 const database = openDatabase(config.dataDir);
 for (const directory of ['uploads', 'derived']) {
   mkdirSync(join(config.dataDir, directory), { recursive: true });
 }
 const accounts = new AccountService(database.db);
+const spikeConfig = readSpikeConfig(process.env);
+const generator = spikeConfig ? createGenerator(spikeConfig) : undefined;
+const spike =
+  spikeConfig && generator
+    ? {
+        token: spikeConfig.token,
+        service: new ConversationService(generator),
+      }
+    : undefined;
+const chat = generator
+  ? new ConversationService(
+      generator,
+      120_000,
+      new SqliteConversationPersistence(database.db),
+    )
+  : undefined;
 const setupToken = config.setupToken ?? randomBytes(32).toString('hex');
 if (!accounts.hasUsers()) {
   if (config.setupToken)
@@ -40,6 +50,7 @@ const app = createApp({
   },
   allowedOrigins: config.allowedOrigins,
   ...(spike ? { spike } : {}),
+  ...(chat ? { chat } : {}),
 });
 if (config.production) {
   mountFrontend(app, fileURLToPath(new URL('../client/', import.meta.url)));
@@ -56,6 +67,7 @@ function shutdown() {
   if (closing) return;
   closing = true;
   spike?.service.close();
+  chat?.close();
   // Bound shutdown if a client holds a connection open indefinitely.
   const timeout = setTimeout(() => {
     if ('closeAllConnections' in server) server.closeAllConnections();

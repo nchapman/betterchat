@@ -2,7 +2,7 @@
 
 A lightweight, self-hosted workspace for AI conversations. React and assistant-ui on the frontend; Hono, the Vercel AI SDK, and SQLite on Node.js. One container, one persistent volume.
 
-**Status: account foundation + gated streaming chat.** The app now provides first-run owner setup and login UI, Argon2id password hashes, revocable SQLite sessions, CSRF-protected cookie logout, allow-listed remote bearer sessions, and bounded in-process login throttling. Member administration, ownership-scoped domain data, password management, and broader operational abuse controls are not implemented yet. The separately gated development chat remains ephemeral and does not yet use account ownership. Saved provider connections, durable chat storage, files, search, and MCP are **not implemented yet**. Do not expose this as a production service.
+**Status: account foundation + first durable chat API.** The app provides first-run owner setup and login UI, Argon2id password hashes, revocable SQLite sessions, CSRF-protected cookie logout, allow-listed remote bearer sessions, and bounded in-process login throttling. When provider configuration is enabled, `/api/v1/chat` exposes authenticated, account-owned conversations persisted in SQLite, with command idempotency and interrupted-generation recovery. The current browser chat is still a separate operator-token development spike and is not yet connected to this API. Member administration, provider management, history UI, password management, files, search, MCP, and broader operational abuse controls remain incomplete. Do not expose this as a production service.
 
 See [the streaming spike guide](docs/streaming-spike.md) to test with a real provider or the included deterministic HTTP fixture.
 
@@ -43,7 +43,7 @@ Vite proxies `/api` and `/healthz` to the API, so development is same-origin fro
 | `pnpm format`                           | Format source, configuration, and documentation                   |
 | `pnpm db:generate --name <change>`      | Generate a SQL migration after editing the schema                 |
 
-Migrations are committed under `drizzle/` and applied when the server starts. Do not use schema push against a deployed database. The schema currently persists instance identity, users, and revocable sessions; conversation and feature data will be added with their implementations.
+Migrations are committed under `drizzle/` and applied when the server starts. Do not use schema push against a deployed database. The schema currently persists instance identity, users, revocable sessions, account-owned chat snapshots, and chat command IDs; other feature data will be added with their implementations.
 
 TypeScript is pinned to 6.0 because the selected TypeScript ESLint release does not yet support TypeScript 7. assistant-ui's current AI SDK adapter is `@assistant-ui/ai-sdk`. Its dependencies and the AI SDK are installed with compatible peers. The streaming spike uses assistant-ui's external-store runtime to retain server ownership of messages, and the AI SDK on the server.
 

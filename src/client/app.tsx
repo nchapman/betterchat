@@ -27,10 +27,11 @@ export function App() {
         </div>
         <ServerConnection />
         <p className="preview-note">
-          Development preview. Chat requires the explicitly enabled streaming
-          spike.
+          Development preview. The browser chat is still the explicitly enabled
+          streaming spike.
           <br />
-          Accounts and durable conversation storage are not implemented yet.
+          Account sessions and the durable chat API are available; chat history
+          and UI integration are in progress.
         </p>
       </main>
       <footer>Self-hosted. Built to stay simple.</footer>

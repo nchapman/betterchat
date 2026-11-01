@@ -9,7 +9,7 @@ import {
 import { AccountError, AccountService } from '../services/accounts.js';
 import { LoginLimiter } from '../services/login-limiter.js';
 
-const cookieName = 'betterchat_session';
+export const SESSION_COOKIE_NAME = 'betterchat_session';
 
 function clientAddress(context: Context) {
   const env = context.env as
@@ -24,7 +24,7 @@ function responseSession(
   secureCookies: boolean,
 ) {
   const secure = secureCookies;
-  setCookie(context, cookieName, session.token, {
+  setCookie(context, SESSION_COOKIE_NAME, session.token, {
     httpOnly: true,
     secure,
     sameSite: 'Lax',
@@ -192,7 +192,7 @@ export function authRoutes(
       .header('Authorization')
       ?.match(/^Bearer (.+)$/i)?.[1];
     const session = accounts.authenticate(
-      bearer ?? getCookie(context, cookieName),
+      bearer ?? getCookie(context, SESSION_COOKIE_NAME),
     );
     if (!session)
       return context.json(
@@ -205,7 +205,7 @@ export function authRoutes(
     const bearer = context.req
       .header('Authorization')
       ?.match(/^Bearer (.+)$/i)?.[1];
-    const token = bearer ?? getCookie(context, cookieName);
+    const token = bearer ?? getCookie(context, SESSION_COOKIE_NAME);
     if (!token)
       return context.json(
         { error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } },
@@ -224,7 +224,7 @@ export function authRoutes(
         throw error;
       }
     }
-    deleteCookie(context, cookieName, {
+    deleteCookie(context, SESSION_COOKIE_NAME, {
       path: '/',
       secure: secureCookies,
       sameSite: 'Lax',

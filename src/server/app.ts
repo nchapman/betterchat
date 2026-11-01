@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { API_PATH } from '../shared/api.js';
 import { infoRoutes } from './routes/info.js';
+import { chatRoutes } from './chat/routes.js';
 import { authRoutes } from './routes/auth.js';
 import type { AccountService } from './services/accounts.js';
 import { spikeRoutes } from './spike/routes.js';
@@ -12,6 +13,7 @@ export interface AppOptions {
   serverId: string;
   allowedOrigins?: string[];
   spike?: { token: string; service: ConversationService };
+  chat?: ConversationService;
   accounts?: {
     service: AccountService;
     setupToken: string;
@@ -23,6 +25,7 @@ export function createApp({
   serverId,
   allowedOrigins = [],
   spike,
+  chat,
   accounts,
 }: AppOptions) {
   const app = new Hono();
@@ -32,13 +35,16 @@ export function createApp({
     cors({
       origin: (origin) =>
         allowedOrigins.includes(origin) ? origin : undefined,
-      allowMethods: ['GET', 'POST', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization'],
+      allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
       maxAge: 600,
     }),
   );
   app.get('/healthz', (context) => context.json({ status: 'ok' }));
-  app.route(API_PATH, infoRoutes(serverId, Boolean(spike), Boolean(accounts)));
+  app.route(
+    API_PATH,
+    infoRoutes(serverId, Boolean(spike || chat), Boolean(accounts)),
+  );
   if (accounts)
     app.route(
       `${API_PATH}/auth`,
@@ -51,6 +57,8 @@ export function createApp({
     );
   if (spike)
     app.route(`${API_PATH}/spike`, spikeRoutes(spike.service, spike.token));
+  if (chat && accounts)
+    app.route(`${API_PATH}/chat`, chatRoutes(chat, accounts.service));
   // API misses must never fall through to the frontend's HTML fallback.
   app.all('/api', (context) =>
     context.json(

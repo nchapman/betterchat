@@ -14,24 +14,58 @@ export class ChatError extends Error {
     super(message);
   }
 }
+class ConversationPersistenceError extends Error {
+  constructor(options: { cause: unknown }) {
+    super('Conversation checkpoint could not be saved.', options);
+  }
+}
+
+export interface ConversationPersistence {
+  count(ownerId: string): number;
+  list(ownerId: string): Conversation[];
+  delete(ownerId: string, id: string): boolean;
+  load(ownerId: string, id: string): Conversation | undefined;
+  save(ownerId: string, state: Conversation): void;
+  create(ownerId: string, state: Conversation): void;
+  commandHash(
+    ownerId: string,
+    id: string,
+    requestId: string,
+  ): string | undefined;
+  saveCommand(
+    ownerId: string,
+    id: string,
+    requestId: string,
+    hash: string,
+    state: Conversation,
+  ): void;
+  commandCount(ownerId: string, id: string): number;
+  recoverInterrupted(): void;
+}
+
 type Entry = {
   state: Conversation;
+  ownerId?: string;
   commands: Map<string, string>;
   listeners: Set<() => void>;
   lastAccess: number;
 };
 
-// Bounded, explicitly ephemeral spike storage. Production chat will use SQLite.
+// Bounded in-memory spike storage unless account persistence is supplied.
 export class ConversationService {
   private entries = new Map<string, Entry>();
   private active = new Map<string, AbortController>();
+  private activeOwners = new Map<string, string | undefined>();
 
   constructor(
     private readonly generate: Generate,
     private readonly timeoutMs = 120_000,
-  ) {}
+    private readonly persistence?: ConversationPersistence,
+  ) {
+    persistence?.recoverInterrupted();
+  }
 
-  create(): Conversation {
+  create(ownerId?: string): Conversation {
     for (const [id, entry] of this.entries) {
       if (
         Date.now() - entry.lastAccess > 3_600_000 &&
@@ -40,10 +74,15 @@ export class ConversationService {
       )
         this.entries.delete(id);
     }
-    if (this.entries.size >= 20)
+    if (!ownerId && this.entries.size >= 20)
       throw new ChatError(
         429,
-        'Spike conversation limit reached. Restart the spike server to clear it.',
+        'The in-memory conversation limit has been reached.',
+      );
+    if (ownerId && (this.persistence?.count(ownerId) ?? 0) >= 20)
+      throw new ChatError(
+        409,
+        'This account has reached its 20-conversation limit.',
       );
     const state: Conversation = {
       id: randomUUID(),
@@ -51,32 +90,68 @@ export class ConversationService {
       messages: [],
       run: null,
     };
-    this.entries.set(state.id, {
+    const entry: Entry = {
       state,
+      ...(ownerId ? { ownerId } : {}),
       commands: new Map(),
       listeners: new Set(),
       lastAccess: Date.now(),
-    });
+    };
+    if (ownerId) this.persistence?.create(ownerId, state);
+    this.entries.set(state.id, entry);
     return structuredClone(state);
   }
 
-  private entry(id: string) {
-    const entry = this.entries.get(id);
+  private entry(id: string, ownerId?: string) {
+    let entry = this.entries.get(id);
+    if (entry && ownerId !== entry.ownerId) entry = undefined;
+    if (!entry && ownerId && this.persistence) {
+      const state = this.persistence.load(ownerId, id);
+      if (state) {
+        entry = {
+          state,
+          ownerId,
+          commands: new Map(),
+          listeners: new Set(),
+          lastAccess: Date.now(),
+        };
+        this.entries.set(id, entry);
+      }
+    }
     if (!entry)
       throw new ChatError(
         404,
-        'Conversation not found. Spike conversations are lost when the server restarts.',
+        ownerId
+          ? 'Conversation not found.'
+          : 'Conversation not found. Spike conversations are lost when the server restarts.',
       );
     entry.lastAccess = Date.now();
     return entry;
   }
 
-  snapshot(id: string): Conversation {
-    return structuredClone(this.entry(id).state);
+  snapshot(id: string, ownerId?: string): Conversation {
+    return structuredClone(this.entry(id, ownerId).state);
   }
 
-  subscribe(id: string, listener: () => void) {
-    const entry = this.entry(id);
+  list(ownerId: string) {
+    return (this.persistence?.list(ownerId) ?? []).map((state) =>
+      structuredClone(state),
+    );
+  }
+
+  delete(id: string, ownerId: string) {
+    const cached = this.entries.get(id);
+    if (cached && cached.ownerId !== ownerId)
+      throw new ChatError(404, 'Conversation not found.');
+    if (cached?.state.run?.status === 'running')
+      throw new ChatError(409, 'Stop the active response before deleting.');
+    if (!this.persistence?.delete(ownerId, id))
+      throw new ChatError(404, 'Conversation not found.');
+    this.entries.delete(id);
+  }
+
+  subscribe(id: string, listener: () => void, ownerId?: string) {
+    const entry = this.entry(id, ownerId);
     if (entry.listeners.size >= 10)
       throw new ChatError(429, 'Too many open streams for this conversation.');
     entry.listeners.add(listener);
@@ -85,27 +160,59 @@ export class ConversationService {
     };
   }
 
-  private publish(entry: Entry) {
+  private publish(
+    entry: Entry,
+    command?: { requestId: string; hash: string },
+    persist = true,
+  ) {
+    const previousRevision = entry.state.revision;
+    const previousAccess = entry.lastAccess;
     entry.state.revision++;
     entry.lastAccess = Date.now();
+    try {
+      if (persist && entry.ownerId) {
+        if (command)
+          this.persistence?.saveCommand(
+            entry.ownerId,
+            entry.state.id,
+            command.requestId,
+            command.hash,
+            entry.state,
+          );
+        else this.persistence?.save(entry.ownerId, entry.state);
+      }
+    } catch (cause) {
+      entry.state.revision = previousRevision;
+      entry.lastAccess = previousAccess;
+      throw new ConversationPersistenceError({ cause });
+    }
+    this.notify(entry);
+  }
+
+  private notify(entry: Entry) {
     for (const listener of entry.listeners) listener();
   }
 
-  command(id: string, command: ChatCommand): Conversation {
-    const entry = this.entry(id);
+  command(id: string, command: ChatCommand, ownerId?: string): Conversation {
+    const entry = this.entry(id, ownerId);
     const hash = createHash('sha256')
       .update(JSON.stringify(command))
       .digest('hex');
-    const previous = entry.commands.get(command.requestId);
+    const previous =
+      entry.commands.get(command.requestId) ??
+      (entry.ownerId
+        ? this.persistence?.commandHash(entry.ownerId, id, command.requestId)
+        : undefined);
     if (previous) {
       if (previous !== hash)
         throw new ChatError(
           409,
           'Request ID was already used for another command.',
         );
-      return this.snapshot(id);
+      return this.snapshot(id, ownerId);
     }
     const state = entry.state;
+    const originalState = structuredClone(state);
     if (state.revision !== command.revision)
       throw new ChatError(
         409,
@@ -113,21 +220,30 @@ export class ConversationService {
       );
     if (state.run?.status === 'running')
       throw new ChatError(409, 'A response is already running.');
-    if (this.active.size >= 2)
+    const activeForOwner = ownerId
+      ? [...this.activeOwners.values()].filter(
+          (activeOwner) => activeOwner === ownerId,
+        ).length
+      : this.active.size;
+    if (this.active.size >= (ownerId ? 4 : 2) || activeForOwner >= 2)
       throw new ChatError(
         429,
-        'Spike generation limit reached. Try again after another response finishes.',
+        'Generation limit reached. Try again after another response finishes.',
       );
-    if (entry.commands.size >= 100)
+    if (
+      entry.commands.size >= 100 ||
+      (entry.ownerId &&
+        (this.persistence?.commandCount(entry.ownerId, id) ?? 0) >= 100)
+    )
       throw new ChatError(
         429,
-        'Spike command limit reached. Start a new conversation.',
+        'Conversation command limit reached. Start a new conversation.',
       );
     if (command.action === 'send') {
       if (state.messages.length >= 40)
         throw new ChatError(
           429,
-          'Spike conversation length limit reached. Start a new conversation.',
+          'Conversation length limit reached. Start a new conversation.',
         );
       state.messages.push({
         id: randomUUID(),
@@ -157,16 +273,23 @@ export class ConversationService {
     };
     state.run = run;
     entry.commands.set(command.requestId, hash);
+    try {
+      this.publish(entry, { requestId: command.requestId, hash });
+    } catch (error) {
+      entry.state = originalState;
+      entry.commands.delete(command.requestId);
+      throw error;
+    }
     const controller = new AbortController();
     this.active.set(run.id, controller);
-    this.publish(entry);
+    this.activeOwners.set(run.id, entry.ownerId);
     // Generation lifetime belongs to the service, not the requesting HTTP client.
-    void this.run(entry, run, modelMessages, controller);
-    return this.snapshot(id);
+    void this.run(entry, run, modelMessages, controller).catch(() => {});
+    return this.snapshot(id, ownerId);
   }
 
-  stop(id: string, runId: string): Conversation {
-    const entry = this.entry(id);
+  stop(id: string, runId: string, ownerId?: string): Conversation {
+    const entry = this.entry(id, ownerId);
     if (entry.state.run?.id !== runId)
       throw new ChatError(409, 'That generation is no longer current.');
     if (entry.state.run.status === 'running') {
@@ -174,7 +297,7 @@ export class ConversationService {
       this.active.get(runId)?.abort();
       this.publish(entry);
     }
-    return this.snapshot(id);
+    return this.snapshot(id, ownerId);
   }
 
   close() {
@@ -194,6 +317,8 @@ export class ConversationService {
     }, this.timeoutMs);
     timer.unref();
     let output: ChatMessage | undefined;
+    let checkpointLength = 0;
+    let checkpointAt = 0;
     let finishReason: string | undefined;
     try {
       for await (const event of this.generate(messages, controller.signal)) {
@@ -212,7 +337,19 @@ export class ConversationService {
         if (output.text.length + event.text.length > 32_000)
           throw new Error('Output limit');
         output.text += event.text;
-        this.publish(entry);
+        if (
+          checkpointLength === 0 ||
+          output.text.length - checkpointLength >= 256 ||
+          Date.now() - checkpointAt >= 400
+        ) {
+          this.publish(entry);
+          checkpointLength = output.text.length;
+          checkpointAt = Date.now();
+        } else {
+          // Keep the in-memory spike's token-level stream responsiveness while
+          // bounding SQLite checkpoint frequency for durable conversations.
+          this.publish(entry, undefined, false);
+        }
       }
       if (controller.signal.aborted) {
         if (timedOut) throw new Error('Timeout');
@@ -227,18 +364,31 @@ export class ConversationService {
         run.status = 'completed';
         run.finishReason = finishReason;
       }
-    } catch {
+    } catch (cause) {
       if (run.status !== 'cancelled') {
         run.status = 'failed';
         run.error = timedOut
           ? 'The model request timed out. You can retry.'
-          : 'The model request failed or returned an incomplete response. Check the server provider configuration, then retry.';
+          : cause instanceof ConversationPersistenceError
+            ? 'The conversation could not be saved. Reconnect before retrying.'
+            : 'The model request failed or returned an incomplete response. Check the server provider configuration, then retry.';
       }
       controller.abort();
     } finally {
       clearTimeout(timer);
       this.active.delete(run.id);
-      if (entry.state.run === run) this.publish(entry);
+      this.activeOwners.delete(run.id);
+      if (entry.state.run === run) {
+        try {
+          this.publish(entry);
+        } catch {
+          // Keep this process alive and wake observers even when durable storage
+          // is temporarily unavailable. A later restart will recover the last
+          // checkpoint as interrupted.
+          entry.state.revision++;
+          this.notify(entry);
+        }
+      }
     }
   }
 }

@@ -7,8 +7,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
-// Only instance identity is persisted in the scaffold. Domain tables follow
-// with their corresponding account and chat features, not speculative schemas.
+// Keep durable domain data in SQLite beside the account/session identity.
 export const instanceMetadata = sqliteTable('instance_metadata', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
@@ -50,5 +49,40 @@ export const sessions = sqliteTable(
   ],
 );
 
+export const conversations = sqliteTable(
+  'conversations',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    state: text('state').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('conversations_owner_updated_idx').on(table.ownerId, table.updatedAt),
+  ],
+);
+
+export const chatCommands = sqliteTable(
+  'chat_commands',
+  {
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    requestId: text('request_id').notNull(),
+    hash: text('hash').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('chat_commands_conversation_request_unique').on(
+      table.conversationId,
+      table.requestId,
+    ),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
+export type ConversationRow = typeof conversations.$inferSelect;
