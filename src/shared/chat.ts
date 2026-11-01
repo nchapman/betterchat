@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { modelIdSchema } from './models.js';
 
 // App-owned, deliberately text-only spike contracts. No assistant-ui/AI SDK
 // state is persisted or accepted as authoritative conversation history.
@@ -16,6 +17,7 @@ export const chatRunSchema = z.object({
   replacesResponse: z.boolean(),
   error: z.string().optional(),
   finishReason: z.string().optional(),
+  model: modelIdSchema.optional(),
 });
 export const conversationSchema = z.object({
   id: z.uuid(),
@@ -24,6 +26,7 @@ export const conversationSchema = z.object({
   run: chatRunSchema.nullable(),
 });
 const commandBase = {
+  model: modelIdSchema.optional(),
   requestId: z.uuid(),
   revision: z.number().int().nonnegative(),
 };

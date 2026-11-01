@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useId,
   useSyncExternalStore,
   type SubmitEvent,
 } from 'react';
@@ -21,6 +22,7 @@ import {
   saveSpikeConversation,
 } from '../../platform/spike-session';
 import type { ChatMessage, Conversation } from '../../../shared/chat';
+import type { ModelCatalog } from '../../../shared/models';
 import './chat.css';
 
 export function SpikeChat({
@@ -208,15 +210,30 @@ export function ChatSession({
   client,
   initial,
   onConversationChange,
+  modelCatalog,
+  modelDiscoveryError,
+  allowModelSelection = false,
 }: {
   client: ReturnType<typeof createChatClient>;
   initial: Conversation;
   onConversationChange?: (conversation: Conversation) => void;
+  modelCatalog?: ModelCatalog | undefined;
+  modelDiscoveryError?: string | undefined;
+  allowModelSelection?: boolean;
 }) {
   const [store] = useState(() => new ChatStore(client, initial));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { conversation, busy, disconnected, pending } = state;
   const [edit, setEdit] = useState<string | null>(null);
+  const [modelOverride, setModelOverride] = useState<string | null>(null);
+  const model =
+    modelOverride ??
+    conversation.run?.model ??
+    modelCatalog?.defaultModel ??
+    '';
+  const modelOptionsId = useId();
+  const modelMetadata = modelCatalog?.models.find((item) => item.id === model);
+  const selectedModel = allowModelSelection ? model : undefined;
   useEffect(() => {
     void store.connect();
     return store.close;
@@ -247,7 +264,7 @@ export function ChatSession({
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
         .join('\n');
-      const sent = await store.submit('send', text);
+      const sent = await store.submit('send', text, selectedModel);
       // Only confirmed rejections return to the composer. Ambiguous submissions
       // retain their payload/id in the explicit retry panel to prevent duplicates.
       if (!sent && !store.getSnapshot().pending)
@@ -261,12 +278,44 @@ export function ChatSession({
   );
   async function saveEdit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (edit !== null && (await store.submit('edit', edit))) setEdit(null);
+    if (edit !== null && (await store.submit('edit', edit, selectedModel)))
+      setEdit(null);
   }
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ThreadPrimitive.Root className="chat-thread">
+        {allowModelSelection && (
+          <div className="model-picker">
+            <label htmlFor={`${modelOptionsId}-input`}>Model</label>
+            <input
+              id={`${modelOptionsId}-input`}
+              list={modelOptionsId}
+              value={model}
+              maxLength={200}
+              disabled={busy || running || Boolean(pending)}
+              placeholder="Server default or manual model ID"
+              onChange={(event) => setModelOverride(event.target.value)}
+            />
+            <datalist id={modelOptionsId}>
+              {modelCatalog?.models.slice(0, 200).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </datalist>
+            <p className="field-help">
+              {modelMetadata?.contextWindow
+                ? `${modelMetadata.contextWindow.toLocaleString()} context tokens · models.dev metadata, not a capability guarantee.`
+                : 'Capabilities and context limit unknown. Text-only chat.'}
+            </p>
+            {(modelCatalog?.discoveryWarning || modelDiscoveryError) && (
+              <p className="field-help">
+                {modelCatalog?.discoveryWarning || modelDiscoveryError}
+              </p>
+            )}
+          </div>
+        )}
         <div className="chat-toolbar">
           <span role="status" aria-label="Generation status">
             {disconnected
@@ -361,7 +410,7 @@ export function ChatSession({
               type="button"
               disabled={blocked}
               onClick={() => {
-                void store.submit('retry');
+                void store.submit('retry', undefined, selectedModel);
               }}
             >
               Retry failed response

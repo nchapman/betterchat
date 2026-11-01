@@ -23,6 +23,7 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         NODE_ENV: 'production',
+        MODELS_DEV_ENABLED: 'false',
         HOST: '127.0.0.1',
         PORT: '4176',
         DATA_DIR: AUTH_E2E_DATA_DIR,
@@ -41,6 +42,7 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         NODE_ENV: 'production',
+        MODELS_DEV_ENABLED: 'false',
         HOST: '127.0.0.1',
         PORT: '4177',
         DATA_DIR: AUTH_E2E_DATA_DIR,
@@ -58,6 +60,7 @@ export default defineConfig({
       url: 'http://127.0.0.1:4173/healthz',
       env: {
         NODE_ENV: 'production',
+        MODELS_DEV_ENABLED: 'false',
         HOST: '127.0.0.1',
         PORT: '4173',
         DATA_DIR: '.data/e2e-primary',
@@ -70,6 +73,7 @@ export default defineConfig({
       url: 'http://127.0.0.1:4174/healthz',
       env: {
         NODE_ENV: 'production',
+        MODELS_DEV_ENABLED: 'false',
         HOST: '127.0.0.1',
         PORT: '4174',
         DATA_DIR: '.data/e2e-remote',

@@ -27,6 +27,7 @@ const environmentSchema = z.object({
     .default('development'),
   SETUP_TOKEN: z.string().min(32).max(256).optional(),
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+  MODELS_DEV_ENABLED: z.enum(['true', 'false']).default('true'),
   ALLOWED_ORIGINS: z
     .string()
     .default('')
@@ -57,6 +58,7 @@ export function readConfig(environment: NodeJS.ProcessEnv) {
       env.COOKIE_SECURE === undefined
         ? env.NODE_ENV === 'production'
         : env.COOKIE_SECURE === 'true',
+    modelsDevEnabled: env.MODELS_DEV_ENABLED === 'true',
     setupToken: env.SETUP_TOKEN,
     allowedOrigins: env.ALLOWED_ORIGINS,
   };

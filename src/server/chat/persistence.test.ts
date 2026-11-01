@@ -78,8 +78,10 @@ describe('durable account conversations', () => {
     let database = openDatabase(path);
     const ownerId = addUser(database.db);
     let generated = 0;
-    const generate: Generate = async function* (messages, signal) {
+    const usedModels: (string | undefined)[] = [];
+    const generate: Generate = async function* (messages, signal, model) {
       generated++;
+      usedModels.push(model);
       yield* complete(messages, signal);
     };
     let service = new ConversationService(
@@ -88,7 +90,7 @@ describe('durable account conversations', () => {
       new SqliteConversationPersistence(database.db),
     );
     const created = service.create(ownerId);
-    const command = sendCommand(created);
+    const command = { ...sendCommand(created), model: 'manual/gguf-model' };
     service.command(created.id, command, ownerId);
     const completed = await untilDone(service, created.id, ownerId);
     expect(completed.messages.map((message) => message.text)).toEqual([
@@ -107,6 +109,8 @@ describe('durable account conversations', () => {
     expect(service.snapshot(created.id, ownerId)).toEqual(completed);
     expect(service.command(created.id, command, ownerId)).toEqual(completed);
     expect(generated).toBe(1);
+    expect(usedModels).toEqual(['manual/gguf-model']);
+    expect(completed.run?.model).toBe('manual/gguf-model');
     service.close();
     database.close();
   });

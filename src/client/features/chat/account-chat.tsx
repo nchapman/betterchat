@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
+import type { ModelCatalog } from '../../../shared/models';
 import { ChatSession } from './spike-chat';
 import './chat.css';
 
@@ -47,6 +48,23 @@ export function AccountChat({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [catalog, setCatalog] = useState<ModelCatalog>();
+  const [catalogError, setCatalogError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    void client
+      .models(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setCatalog(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setCatalogError(
+            'Discovery unavailable. Enter a model ID, or leave blank for the server default.',
+          );
+      });
+    return () => controller.abort();
+  }, [client]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -239,7 +257,7 @@ export function AccountChat({
             {historyOpen ? 'Close history' : 'Open history'}
           </button>
           <span>
-            BetterChat <span className="model-label">Configured model</span>
+            BetterChat <span className="model-label">OpenAI-compatible</span>
           </span>
           <span className="workspace-preview">Preview</span>
         </header>
@@ -252,6 +270,9 @@ export function AccountChat({
                   client={client}
                   initial={conversation}
                   onConversationChange={updateConversation}
+                  modelCatalog={catalog}
+                  modelDiscoveryError={catalogError}
+                  allowModelSelection
                 />
               </div>
             ))}

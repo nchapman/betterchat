@@ -7,6 +7,8 @@ import { SESSION_COOKIE_NAME } from '../routes/auth.js';
 import { AccountService } from '../services/accounts.js';
 import { ChatError, type ConversationService } from '../spike/conversations.js';
 
+import type { ModelCatalogService } from '../services/model-catalog.js';
+
 interface Variables {
   userId: string;
 }
@@ -14,6 +16,7 @@ interface Variables {
 export function chatRoutes(
   service: ConversationService,
   accounts: AccountService,
+  models?: ModelCatalogService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -70,6 +73,19 @@ export function chatRoutes(
       { error: { code: 'INTERNAL_ERROR', message: 'Unexpected chat error.' } },
       500,
     );
+  });
+  app.get('/models', async (context) => {
+    if (!models)
+      return context.json(
+        {
+          error: {
+            code: 'UNAVAILABLE',
+            message: 'Model discovery is not configured.',
+          },
+        },
+        503,
+      );
+    return context.json(await models.list());
   });
   app.get('/conversations', (context) =>
     context.json(service.list(context.get('userId'))),

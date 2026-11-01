@@ -260,6 +260,22 @@ textarea:focus-visible {
   color: var(--muted);
   line-height: 1.6;
 }
+.model-picker {
+  width: min(100% - 3rem, 48rem);
+  margin: 0 auto 0.5rem;
+  flex-shrink: 0;
+}
+.model-picker label {
+  margin-bottom: 0.25rem;
+}
+.model-picker input {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+}
+.model-picker .field-help {
+  margin: 0.25rem 0 0;
+  font-size: 0.65rem;
+}
 .history-toggle {
   display: none;
 }

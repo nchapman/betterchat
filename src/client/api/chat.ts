@@ -5,6 +5,7 @@ import {
   type Conversation,
 } from '../../shared/chat';
 import { normalizeServerUrl } from './client';
+import { modelCatalogSchema } from '../../shared/models';
 
 export class ChatApiError extends Error {
   constructor(
@@ -25,15 +26,16 @@ function createClient(
   credentials: RequestCredentials,
   fetcher: typeof fetch,
 ) {
-  const base = `${normalizeServerUrl(serverUrl)}${API_PATH}/${route}/conversations`;
+  const base = `${normalizeServerUrl(serverUrl)}${API_PATH}/${route}`;
   async function request(
     path: string,
     init: RequestInit,
     signal: AbortSignal,
     streaming = false,
+    resource = 'conversations',
   ) {
     const method = (init.method ?? 'GET').toUpperCase();
-    const response = await fetcher(`${base}${path}`, {
+    const response = await fetcher(`${base}/${resource}${path}`, {
       ...init,
       credentials,
       redirect: 'error',
@@ -66,6 +68,10 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async models(signal: AbortSignal) {
+      const response = await request('', {}, signal, false, 'models');
+      return modelCatalogSchema.parse(await response.json());
+    },
     async list(signal: AbortSignal) {
       const response = await request('', {}, signal);
       return conversationSchema.array().parse(await response.json());

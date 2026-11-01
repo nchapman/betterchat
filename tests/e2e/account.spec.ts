@@ -55,6 +55,12 @@ test('sets up the owner and resumes remote authentication through bearer session
   );
   await reloadedAccount.getByRole('button', { name: 'New chat' }).click();
   expect((await createResponse).status()).toBe(201);
+  await expect(
+    reloadedAccount.getByRole('combobox', { name: 'Model', exact: true }),
+  ).toHaveValue('fixture-model');
+  await reloadedAccount
+    .getByRole('combobox', { name: 'Model', exact: true })
+    .fill('fixture-alternate');
   await reloadedAccount
     .getByRole('textbox', { name: 'Message' })
     .fill('account UI durable chat smoke test');
@@ -64,6 +70,17 @@ test('sets up the owner and resumes remote authentication through bearer session
       'Fixture: account UI durable chat smoke test — done.',
     ),
   ).toBeVisible({ timeout: 10_000 });
+  const providerRequests = await page.request.get(
+    'http://127.0.0.1:4175/requests',
+  );
+  expect(await providerRequests.json()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        prompt: 'account UI durable chat smoke test',
+        model: 'fixture-alternate',
+      }),
+    ]),
+  );
   const uiHistoryEntry = reloadedAccount.getByRole('button', {
     name: 'account UI durable chat smoke test',
     exact: true,
@@ -79,6 +96,12 @@ test('sets up the owner and resumes remote authentication through bearer session
   await reloadedAccount
     .getByRole('textbox', { name: 'Message' })
     .fill('unsent draft survives navigation');
+  await reloadedAccount
+    .getByRole('combobox', { name: 'Model', exact: true })
+    .fill('');
+  await expect(
+    reloadedAccount.getByRole('button', { name: 'Send', exact: true }),
+  ).toBeEnabled();
   await uiHistoryEntry.click();
   await expect(uiHistoryEntry).toHaveAttribute('aria-current', 'page');
   await expect(
@@ -122,6 +145,9 @@ test('sets up the owner and resumes remote authentication through bearer session
     ),
   ).toBeVisible();
 
+  await expect(
+    historyAccount.getByRole('combobox', { name: 'Model', exact: true }),
+  ).toHaveValue('fixture-alternate');
   // The signed-in experience is a viewport-sized chat workspace, not a setup card.
   await expect(
     page.getByRole('heading', { name: /Room for better/ }),

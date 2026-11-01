@@ -53,7 +53,11 @@ For a separately hosted frontend, set `ALLOWED_ORIGINS` on the backend to that f
 
 The live local OpenAI-compatible path was exercised against `lleme` at `http://127.0.0.1:11313/v1` with model `unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL`. The `/v1/models` listing and a chat completion were checked directly, then the same model and a prompt were sent through BetterChat's browser UI and the Hono/AI SDK streaming route. The UI displayed the expected completion. The authenticated durable API was also exercised in Chrome against the same local model; after a server process restart, the authenticated snapshot endpoint returned the completed conversation from SQLite.
 
-The public `https://models.dev/api.json` catalog is useful as optional provider/model metadata, but it did not contain this exact GGUF model ID when checked. Therefore a future model picker must discover what an endpoint actually serves and allow manual model IDs; models.dev metadata should enrich capabilities only when a reliable model mapping exists, never block a locally served model or imply unsupported capabilities. Catalog freshness and schema should be verified when the model-management feature is implemented.
+The account workspace now discovers models from the configured endpoint's `/models` route and accepts manual IDs. `GET /api/v1/chat/models` is session-authenticated. The server optionally fetches `https://models.dev/api.json` to enrich an unambiguous exact model-ID match with a readable name and context limit. Metadata is advisory, not proof of endpoint capabilities. Unknown GGUF models remain selectable; catalog-only IDs are never added to the served-model list. Requests reject redirects, have five-second deadlines and byte limits, and are coalesced/cached for one minute. Provider credentials are attached only to the configured provider, never models.dev. Set `MODELS_DEV_ENABLED=false` to disable this public metadata request (no prompts are sent).
+
+Live validation of the implemented catalog returned HTTP 200, five locally served IDs, and `metadataStatus: available`. The exact `unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL` ID had no matching metadata, so the workspace correctly showed unknown capabilities/context. A prompt submitted through that selector completed against the local model; it repeated an earlier answer rather than obeying the requested exact phrase, so this proves transport/selection, not model instruction-following quality. The HTTP fixture separately verifies switching to a second model and restoring that selection after reload.
+
+Model IDs are recorded on runs when explicitly selected. A blank selection uses the configured server default; discovery/metadata failures do not block sending. The suggestions list displays at most 200 models; manual entry remains available. Multiple connections, credential encryption, capability overrides, favorites, defaults, and richer generation controls remain unfinished.
 
 ## Run without a provider or API charges
 
@@ -114,7 +118,7 @@ The account chat UI supports creating, selecting, deleting inactive conversation
 ## Explicit limits
 
 - Text only; no system prompt UI, custom provider headers, reasoning display, Markdown renderer, files, tools, search, or MCP in this slice.
-- One configured model; no provider-management UI.
+- One operator-configured provider connection; account chat supports discovered/manual model IDs. No multi-provider management UI.
 - No accounts, per-user authorization, token rotation UI, or production abuse controls on `/api/v1/spike/*`. One operator token grants access to all spike conversations. Keep this development feature off on public deployments.
 - **Spike conversation state is in memory, not SQLite.** A server restart loses spike conversations, runs, and request deduplication history. The separate `/api/v1/chat/*` API persists account-owned snapshots and command idempotency.
 - A client disconnect can recover while the process remains alive. A process restart cannot recover an in-progress generation. Use **New chat** when the old ID is gone; do not silently replay a potentially accepted request.

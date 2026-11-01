@@ -3,7 +3,7 @@ import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 
 const requestSchema = z.object({
-  model: z.literal('fixture-model'),
+  model: z.enum(['fixture-model', 'fixture-alternate']),
   stream: z.literal(true),
   messages: z.array(
     z.object({ role: z.enum(['user', 'assistant']), content: z.string() }),
@@ -14,6 +14,7 @@ const requestSchema = z.object({
 // Held streams are released explicitly, not by timing assumptions in tests.
 export function createOpenAIFixture() {
   const requests: {
+    model: string;
     prompt: string;
     messages: { role: string; content: string }[];
     aborted: boolean;
@@ -22,6 +23,13 @@ export function createOpenAIFixture() {
   const app = new Hono();
   app.get('/healthz', (c) => c.json({ status: 'ok' }));
   app.get('/requests', (c) => c.json(requests));
+  app.get('/v1/models', (c) => {
+    if (c.req.header('Authorization') !== 'Bearer fixture-provider-key')
+      return c.json({ error: 'Unauthorized' }, 401);
+    return c.json({
+      data: [{ id: 'fixture-model' }, { id: 'fixture-alternate' }],
+    });
+  });
   app.post('/release', async (c) => {
     const { prompt } = await c.req.json<{ prompt: string }>();
     const callbacks = held.get(prompt);
@@ -44,7 +52,12 @@ export function createOpenAIFixture() {
       );
     const { messages } = parsed.data;
     const prompt = messages.at(-1)?.content ?? '';
-    const record = { prompt, messages, aborted: false };
+    const record = {
+      prompt,
+      messages,
+      model: parsed.data.model,
+      aborted: false,
+    };
     requests.push(record);
     if (
       prompt.includes('[fail-once]') &&

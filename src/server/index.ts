@@ -13,6 +13,8 @@ import { createGenerator } from './spike/provider.js';
 import { ConversationService } from './spike/conversations.js';
 import { SqliteConversationPersistence } from './chat/persistence.js';
 
+import { ModelCatalogService } from './services/model-catalog.js';
+
 const config = readConfig(process.env);
 const database = openDatabase(config.dataDir);
 for (const directory of ['uploads', 'derived']) {
@@ -51,6 +53,16 @@ const app = createApp({
   allowedOrigins: config.allowedOrigins,
   ...(spike ? { spike } : {}),
   ...(chat ? { chat } : {}),
+  ...(spikeConfig
+    ? {
+        models: new ModelCatalogService({
+          baseURL: spikeConfig.baseURL,
+          model: spikeConfig.model,
+          apiKey: spikeConfig.apiKey,
+          metadataEnabled: config.modelsDevEnabled,
+        }),
+      }
+    : {}),
 });
 if (config.production) {
   mountFrontend(app, fileURLToPath(new URL('../client/', import.meta.url)));

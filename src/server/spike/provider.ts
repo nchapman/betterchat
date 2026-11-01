@@ -8,6 +8,7 @@ export type ModelEvent =
 export type Generate = (
   messages: ChatMessage[],
   signal: AbortSignal,
+  model?: string,
 ) => AsyncIterable<ModelEvent>;
 
 export function createGenerator(config: SpikeConfig): Generate {
@@ -18,9 +19,9 @@ export function createGenerator(config: SpikeConfig): Generate {
     // Do not forward credentials through redirects to an unexpected host.
     fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }),
   });
-  return async function* generate(messages, signal) {
+  return async function* generate(messages, signal, model) {
     const result = streamText({
-      model: provider.chatModel(config.model),
+      model: provider.chatModel(model ?? config.model),
       messages: messages.map(({ role, text }) => ({ role, content: text })),
       abortSignal: signal,
       maxOutputTokens: 2_048,

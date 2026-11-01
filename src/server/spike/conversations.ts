@@ -265,7 +265,9 @@ export class ConversationService {
     const modelMessages = structuredClone(
       state.messages.filter((message) => !message.outdated),
     );
+    const model = command.model;
     const run: NonNullable<Conversation['run']> = {
+      ...(model ? { model } : {}),
       id: randomUUID(),
       status: 'running',
       awaitingFirstToken: true,
@@ -321,7 +323,11 @@ export class ConversationService {
     let checkpointAt = 0;
     let finishReason: string | undefined;
     try {
-      for await (const event of this.generate(messages, controller.signal)) {
+      for await (const event of this.generate(
+        messages,
+        controller.signal,
+        run.model,
+      )) {
         if (controller.signal.aborted || entry.state.run !== run) break;
         if (event.type === 'finish') {
           finishReason = event.reason;
