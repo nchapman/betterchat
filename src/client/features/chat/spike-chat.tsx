@@ -23,6 +23,7 @@ import {
 } from '../../platform/spike-session';
 import type { ChatMessage, Conversation } from '../../../shared/chat';
 import type { ModelCatalog } from '../../../shared/models';
+import type { ProviderSummary } from '../../../shared/providers';
 import './chat.css';
 
 export function SpikeChat({
@@ -210,15 +211,15 @@ export function ChatSession({
   client,
   initial,
   onConversationChange,
-  modelCatalog,
-  modelDiscoveryError,
+  providers,
+  providersRevision = 0,
   allowModelSelection = false,
 }: {
   client: ReturnType<typeof createChatClient>;
   initial: Conversation;
   onConversationChange?: (conversation: Conversation) => void;
-  modelCatalog?: ModelCatalog | undefined;
-  modelDiscoveryError?: string | undefined;
+  providers?: ProviderSummary[] | undefined;
+  providersRevision?: number;
   allowModelSelection?: boolean;
 }) {
   const [store] = useState(() => new ChatStore(client, initial));
@@ -226,9 +227,43 @@ export function ChatSession({
   const { conversation, busy, disconnected, pending } = state;
   const [edit, setEdit] = useState<string | null>(null);
   const [modelOverride, setModelOverride] = useState<string | null>(null);
+  const [providerOverride, setProviderOverride] = useState<string | null>(null);
+  const providerId = providerOverride ?? conversation.run?.providerId ?? '';
+  const provider = providers?.find((item) => item.id === providerId);
+  const missingProvider = Boolean(providerId && providers && !provider);
+  const [discovery, setDiscovery] = useState<{
+    providerId: string;
+    catalog?: ModelCatalog;
+    error?: string;
+  }>();
+  const modelCatalog =
+    discovery?.providerId === providerId ? discovery.catalog : undefined;
+  const modelDiscoveryError =
+    discovery?.providerId === providerId ? discovery.error : undefined;
+  useEffect(() => {
+    if (!allowModelSelection) return;
+    const controller = new AbortController();
+    void client
+      .models(controller.signal, providerId || undefined)
+      .then((catalog) => {
+        if (!controller.signal.aborted) setDiscovery({ providerId, catalog });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setDiscovery({
+            providerId,
+            error:
+              'Discovery unavailable. Configure a connection or enter a model ID. Blank uses the selected connection’s default.',
+          });
+      });
+    return () => controller.abort();
+  }, [client, providerId, providersRevision, allowModelSelection]);
   const model =
     modelOverride ??
-    conversation.run?.model ??
+    ((conversation.run?.providerId ?? '') === providerId
+      ? conversation.run?.model
+      : undefined) ??
+    provider?.model ??
     modelCatalog?.defaultModel ??
     '';
   const modelOptionsId = useId();
@@ -242,7 +277,7 @@ export function ChatSession({
     onConversationChange?.(conversation);
   }, [conversation, onConversationChange]);
   const running = conversation.run?.status === 'running';
-  const blocked = busy || disconnected || Boolean(pending);
+  const blocked = busy || disconnected || Boolean(pending) || missingProvider;
   const runtime = useExternalStoreRuntime<ChatMessage>({
     messages: conversation.messages,
     isRunning: running,
@@ -264,7 +299,12 @@ export function ChatSession({
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
         .join('\n');
-      const sent = await store.submit('send', text, selectedModel);
+      const sent = await store.submit(
+        'send',
+        text,
+        selectedModel,
+        providerId || undefined,
+      );
       // Only confirmed rejections return to the composer. Ambiguous submissions
       // retain their payload/id in the explicit retry panel to prevent duplicates.
       if (!sent && !store.getSnapshot().pending)
@@ -278,7 +318,10 @@ export function ChatSession({
   );
   async function saveEdit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (edit !== null && (await store.submit('edit', edit, selectedModel)))
+    if (
+      edit !== null &&
+      (await store.submit('edit', edit, selectedModel, providerId || undefined))
+    )
       setEdit(null);
   }
 
@@ -287,6 +330,41 @@ export function ChatSession({
       <ThreadPrimitive.Root className="chat-thread">
         {allowModelSelection && (
           <div className="model-picker">
+            <label htmlFor={`${modelOptionsId}-provider`}>Connection</label>
+            <select
+              id={`${modelOptionsId}-provider`}
+              value={providerId}
+              disabled={busy || running || Boolean(pending)}
+              onChange={(event) => {
+                setProviderOverride(event.target.value);
+                setModelOverride(
+                  event.target.value
+                    ? (providers?.find((item) => item.id === event.target.value)
+                        ?.model ?? '')
+                    : null,
+                );
+              }}
+            >
+              <option value="">Server default (if configured)</option>
+              {providerId && !provider && (
+                <option value={providerId}>
+                  {providers
+                    ? 'Unavailable saved connection'
+                    : 'Saved connection (details not loaded)'}
+                </option>
+              )}
+              {providers?.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} · {item.scope}
+                </option>
+              ))}
+            </select>
+            {missingProvider && (
+              <p role="alert" className="error-message">
+                This connection was removed or is no longer accessible. Choose
+                another connection before sending.
+              </p>
+            )}
             <label htmlFor={`${modelOptionsId}-input`}>Model</label>
             <input
               id={`${modelOptionsId}-input`}
@@ -410,7 +488,12 @@ export function ChatSession({
               type="button"
               disabled={blocked}
               onClick={() => {
-                void store.submit('retry', undefined, selectedModel);
+                void store.submit(
+                  'retry',
+                  undefined,
+                  selectedModel,
+                  providerId || undefined,
+                );
               }}
             >
               Retry failed response

@@ -1,6 +1,6 @@
 # Saved provider connections
 
-The authenticated chat API now supports multiple saved OpenAI-compatible connections independently of the environment-configured development provider. This is a backend slice: connection management and provider selection UI are still pending.
+The authenticated chat API now supports multiple saved OpenAI-compatible connections independently of the environment-configured development provider. The workspace Connections dialog supports creating, editing, testing discovery, and deleting connections. A per-chat Connection selector routes sends, edits, and retries; selected provider/model IDs restore from saved runs. Deleted connections remain explicitly unavailable rather than silently routing to a different provider.
 
 ## API
 
@@ -27,9 +27,11 @@ Back up **both the database and encryption.key**. Encryption protects database-o
 
 - Service tests cover encrypted persistence/reopen, secret redaction, private-account isolation, shared use versus management permissions, secret retention/clearing, invalid addresses/headers, missing keys, authenticated ciphertext, and deleting a corrupt credential record without breaking healthy connections.
 - Route tests cover authentication, cookie CSRF, unauthorized discovery/selection, deletion, and forwarding the account/provider/model context into generation.
-- Full checks: 95 tests across 14 files; 16 Chromium tests passed.
+- Full checks: 95 tests across 14 files; 17 Chromium tests passed. The saved-connection browser flow covers create, redacted edit/credential retention, malformed-header errors, authenticated discovery, generation, reload restoration, mobile deletion, and draft preservation while switching away from a removed connection.
+- Manual Chrome UI exercise reopened the persisted local connection, restored its provider/model selectors and completed transcript, and tested discovery through the Connections dialog. It reported five model IDs and available metadata. At a 375px viewport the document remained 375px wide and the dialog was 337px wide; visual evidence is `.playwright-mcp/provider-connections-mobile.png`.
+- Review triage: the claimed remaining bootstrap race was refuted against Playwright 1.64.1's installed scheduler (`lib/runner/index.js`, lines 2409–2426), which explicitly groups `default` and `serial` suites sequentially. The two account tests opt out of project-wide parallelism with `mode: 'default'`. Aggregate request-size limits remain deliberate and documented above.
 - Live Playwright browser-side API exercise used the existing signed-in account against a production build with **no environment provider configured**. Created a private connection to `http://127.0.0.1:11313/v1`, discovered five endpoint model IDs, and received `metadataStatus: available` from models.dev enrichment. Submitted a new conversation using `unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL`. HTTP 200 snapshot showed `status: completed`, `finishReason: stop`, the saved provider ID, and assistant text `saved provider validation passed` (with a leading newline). No secrets appeared in the connection response.
 
 ## Remaining
 
-Connection settings UI, provider switching UI, member endpoint policy, connection testing controls, capability overrides, model favorites/default preferences, and generation controls remain unfinished. The rest of `PLAN.md` is not complete.
+Member endpoint policy, generation-based connection tests beyond discovery, capability overrides, model favorites/default preferences, and generation controls remain unfinished. The rest of `PLAN.md` is not complete.

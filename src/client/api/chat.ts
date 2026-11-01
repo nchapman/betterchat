@@ -6,6 +6,10 @@ import {
 } from '../../shared/chat';
 import { normalizeServerUrl } from './client';
 import { modelCatalogSchema } from '../../shared/models';
+import {
+  providerSummarySchema,
+  type ProviderInput,
+} from '../../shared/providers';
 
 export class ChatApiError extends Error {
   constructor(
@@ -68,8 +72,40 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
-    async models(signal: AbortSignal) {
-      const response = await request('', {}, signal, false, 'models');
+    async providers(signal: AbortSignal) {
+      const response = await request('', {}, signal, false, 'providers');
+      return providerSummarySchema
+        .array()
+        .max(1000)
+        .parse(await response.json());
+    },
+    async saveProvider(input: ProviderInput, signal: AbortSignal, id?: string) {
+      const response = await request(
+        id ? `/${encodeURIComponent(id)}` : '',
+        { method: 'POST', body: JSON.stringify(input) },
+        signal,
+        false,
+        'providers',
+      );
+      return providerSummarySchema.parse(await response.json());
+    },
+    async deleteProvider(id: string, signal: AbortSignal) {
+      await request(
+        `/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        signal,
+        false,
+        'providers',
+      );
+    },
+    async models(signal: AbortSignal, providerId?: string) {
+      const response = await request(
+        providerId ? `?providerId=${encodeURIComponent(providerId)}` : '',
+        {},
+        signal,
+        false,
+        'models',
+      );
       return modelCatalogSchema.parse(await response.json());
     },
     async list(signal: AbortSignal) {

@@ -113,11 +113,13 @@ export class ChatStore {
     action: 'send' | 'edit' | 'retry',
     text?: string,
     model?: string,
+    providerId?: string,
   ) => {
     if (this.state.busy || this.state.pending || this.state.disconnected)
       return false;
     const base = {
       ...(model?.trim() ? { model: model.trim() } : {}),
+      ...(providerId ? { providerId } : {}),
       requestId: crypto.randomUUID(),
       revision: this.state.conversation.revision,
     };

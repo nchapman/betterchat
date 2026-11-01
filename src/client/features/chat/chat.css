@@ -268,13 +268,68 @@ textarea:focus-visible {
 .model-picker label {
   margin-bottom: 0.25rem;
 }
-.model-picker input {
+.model-picker input,
+.model-picker select {
   width: 100%;
   padding: 0.4rem 0.6rem;
 }
 .model-picker .field-help {
   margin: 0.25rem 0 0;
   font-size: 0.65rem;
+}
+.provider-dialog {
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  padding: 1.5rem;
+  background: var(--surface, white);
+  color: var(--text);
+}
+.provider-dialog::backdrop {
+  background: #0006;
+}
+.provider-dialog header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+}
+.provider-dialog h2 {
+  margin: 0;
+}
+.provider-dialog fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.provider-dialog label {
+  display: block;
+  margin-top: 0.75rem;
+}
+.provider-dialog input:not([type='checkbox']),
+.provider-dialog select,
+.provider-dialog textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.provider-dialog details {
+  margin: 1rem 0;
+}
+.provider-list {
+  list-style: none;
+  padding: 0;
+}
+.provider-list li {
+  border-bottom: 1px solid var(--border);
+  padding: 1rem 0;
+  overflow-wrap: anywhere;
+}
+.provider-dialog .chat-actions {
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
 }
 .history-toggle {
   display: none;

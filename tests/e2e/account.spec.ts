@@ -1,7 +1,141 @@
 import { expect, test } from '@playwright/test';
 
+// These browser flows share the single-owner bootstrap database.
+test.describe.configure({ mode: 'default' });
+
 const setupToken = 'e2e-owner-bootstrap-token-32chars';
 const password = 'a sufficiently long password';
+
+test('manages saved connections and preserves provider selection through reload and deletion', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account
+    .getByRole('button', { name: 'Connections', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Provider connections' });
+  await dialog.getByRole('button', { name: 'Add connection' }).click();
+  await dialog.getByLabel('Connection name').fill('Fixture saved connection');
+  await dialog.getByLabel('API base URL').fill('http://127.0.0.1:4175/v1');
+  await dialog.getByLabel('Default model ID').fill('fixture-alternate');
+  await dialog
+    .getByLabel('API key', { exact: true })
+    .fill('fixture-provider-key');
+  const savedResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/chat/providers') &&
+      response.request().method() === 'POST',
+  );
+  await dialog.getByRole('button', { name: 'Save connection' }).click();
+  const response = await savedResponse;
+  expect(response.status()).toBe(201);
+  const saved = (await response.json()) as { id: string };
+  expect(JSON.stringify(saved)).not.toContain('fixture-provider-key');
+  await dialog
+    .getByRole('button', { name: 'Edit Fixture saved connection' })
+    .click();
+  await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
+  await dialog.getByLabel('Connection name').fill('Renamed fixture');
+  await dialog.getByText('Advanced headers', { exact: true }).click();
+  await dialog.getByLabel('Custom headers (JSON)').fill('{invalid');
+  await dialog.getByRole('button', { name: 'Save connection' }).click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'must be a JSON object',
+  );
+  await dialog.getByLabel('Custom headers (JSON)').fill('');
+  await dialog.getByRole('button', { name: 'Save connection' }).click();
+  await dialog
+    .getByRole('button', { name: 'Test discovery Renamed fixture' })
+    .click();
+  await expect(dialog.getByRole('status')).toContainText(
+    '2 model IDs available',
+  );
+  await dialog.getByRole('button', { name: 'Close connections' }).click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await account
+    .getByRole('combobox', { name: 'Connection', exact: true })
+    .selectOption(saved.id);
+  await expect(
+    account.getByRole('combobox', { name: 'Model', exact: true }),
+  ).toHaveValue('fixture-alternate');
+  await account
+    .getByRole('textbox', { name: 'Message' })
+    .fill('saved connection UI validation');
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText('Fixture: saved connection UI validation — done.'),
+  ).toBeVisible();
+  const requests = await (
+    await page.request.get('http://127.0.0.1:4175/requests')
+  ).json();
+  expect(requests).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        prompt: 'saved connection UI validation',
+        model: 'fixture-alternate',
+      }),
+    ]),
+  );
+  await page.reload();
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account.getByRole('button', { name: 'Sign in' }).click();
+  await expect(
+    account.getByRole('combobox', { name: 'Connection', exact: true }),
+  ).toHaveValue(saved.id);
+  await expect(
+    account.getByRole('combobox', { name: 'Model', exact: true }),
+  ).toHaveValue('fixture-alternate');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await account
+    .getByRole('button', { name: 'Connections', exact: true })
+    .click();
+  await dialog.getByRole('button', { name: 'Delete Renamed fixture' }).click();
+  await dialog
+    .getByRole('button', { name: 'Confirm delete connection' })
+    .click();
+  await expect(dialog.getByRole('status')).toContainText('Connection deleted');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await dialog.getByRole('button', { name: 'Close connections' }).click();
+  await expect(account.getByRole('alert')).toContainText(
+    'removed or is no longer accessible',
+  );
+  await account
+    .getByRole('textbox', { name: 'Message' })
+    .fill('draft after deletion');
+  await expect(
+    account.getByRole('button', { name: 'Send', exact: true }),
+  ).toBeDisabled();
+  await account
+    .getByRole('combobox', { name: 'Connection', exact: true })
+    .selectOption('');
+  await expect(
+    account.getByRole('button', { name: 'Send', exact: true }),
+  ).toBeEnabled();
+  await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    'draft after deletion',
+  );
+});
 
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({
   page,

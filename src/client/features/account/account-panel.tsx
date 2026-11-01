@@ -170,6 +170,7 @@ export function AccountPanel({
             }
           >
             <AccountChat
+              canManageProviders={state.user.role === 'owner'}
               serverUrl={serverUrl}
               auth={{
                 csrfToken: state.csrfToken,

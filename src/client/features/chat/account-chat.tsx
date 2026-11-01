@@ -7,7 +7,8 @@ import {
 } from 'react';
 import { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
-import type { ModelCatalog } from '../../../shared/models';
+import type { ProviderSummary } from '../../../shared/providers';
+import { ProviderSettings } from './provider-settings';
 import { ChatSession } from './spike-chat';
 import './chat.css';
 
@@ -24,10 +25,12 @@ export function AccountChat({
   serverUrl,
   auth,
   accountControls,
+  canManageProviders = false,
 }: {
   serverUrl: string;
   auth: Auth;
   accountControls: ReactNode;
+  canManageProviders?: boolean;
 }) {
   const { csrfToken, sessionToken } = auth;
   const client = useMemo(
@@ -48,23 +51,27 @@ export function AccountChat({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [catalog, setCatalog] = useState<ModelCatalog>();
-  const [catalogError, setCatalogError] = useState('');
+  const [providers, setProviders] = useState<ProviderSummary[]>();
+  const [providersError, setProvidersError] = useState('');
+  const [providersRevision, setProvidersRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     void client
-      .models(controller.signal)
+      .providers(controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setCatalog(result);
+        if (!controller.signal.aborted) {
+          setProviders(result);
+          setProvidersError('');
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          setCatalogError(
-            'Discovery unavailable. Enter a model ID, or leave blank for the server default.',
+          setProvidersError(
+            'Could not load connections. Refresh connections to try again.',
           );
       });
     return () => controller.abort();
-  }, [client]);
+  }, [client, providersRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -259,7 +266,24 @@ export function AccountChat({
           <span>
             BetterChat <span className="model-label">OpenAI-compatible</span>
           </span>
-          <span className="workspace-preview">Preview</span>
+          <ProviderSettings
+            client={client}
+            providers={providers}
+            error={providersError}
+            canManage={canManageProviders}
+            onReload={() => setProvidersRevision((value) => value + 1)}
+            onSaved={(provider) => {
+              setProviders((items) => [
+                ...(items ?? []).filter((item) => item.id !== provider.id),
+                provider,
+              ]);
+              setProvidersRevision((value) => value + 1);
+            }}
+            onDeleted={(id) => {
+              setProviders((items) => items?.filter((item) => item.id !== id));
+              setProvidersRevision((value) => value + 1);
+            }}
+          />
         </header>
         <div className="account-chat-sessions">
           {conversations
@@ -270,8 +294,8 @@ export function AccountChat({
                   client={client}
                   initial={conversation}
                   onConversationChange={updateConversation}
-                  modelCatalog={catalog}
-                  modelDiscoveryError={catalogError}
+                  providers={providers}
+                  providersRevision={providersRevision}
                   allowModelSelection
                 />
               </div>
