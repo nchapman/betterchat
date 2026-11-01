@@ -15,24 +15,31 @@ export class ChatApiError extends Error {
   }
 }
 
-export function createChatClient(
+type AccountChatAuth = { csrfToken: string; sessionToken?: string };
+
+function createClient(
   serverUrl: string,
-  token: string,
-  fetcher: typeof fetch = globalThis.fetch,
+  route: 'spike' | 'chat',
+  authorization: string,
+  csrfToken: string | undefined,
+  credentials: RequestCredentials,
+  fetcher: typeof fetch,
 ) {
-  const base = `${normalizeServerUrl(serverUrl)}${API_PATH}/spike/conversations`;
+  const base = `${normalizeServerUrl(serverUrl)}${API_PATH}/${route}/conversations`;
   async function request(
     path: string,
     init: RequestInit,
     signal: AbortSignal,
     streaming = false,
   ) {
+    const method = (init.method ?? 'GET').toUpperCase();
     const response = await fetcher(`${base}${path}`, {
       ...init,
-      credentials: 'omit',
+      credentials,
       redirect: 'error',
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...(authorization ? { Authorization: authorization } : {}),
+        ...(method !== 'GET' && csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
         Accept: streaming ? 'text/event-stream' : 'application/json',
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -59,6 +66,10 @@ export function createChatClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async list(signal: AbortSignal) {
+      const response = await request('', {}, signal);
+      return conversationSchema.array().parse(await response.json());
+    },
     create: (signal: AbortSignal) => json('', { method: 'POST' }, signal),
     get: (id: string, signal: AbortSignal) =>
       json(`/${encodeURIComponent(id)}`, {}, signal),
@@ -74,6 +85,9 @@ export function createChatClient(
         { method: 'POST', body: JSON.stringify({ runId }) },
         signal,
       ),
+    async delete(id: string, signal: AbortSignal) {
+      await request(`/${encodeURIComponent(id)}`, { method: 'DELETE' }, signal);
+    },
     async watch(
       id: string,
       signal: AbortSignal,
@@ -93,6 +107,36 @@ export function createChatClient(
       await readSnapshots(response.body, onSnapshot, signal);
     },
   };
+}
+
+export function createChatClient(
+  serverUrl: string,
+  token: string,
+  fetcher: typeof fetch = globalThis.fetch,
+) {
+  return createClient(
+    serverUrl,
+    'spike',
+    `Bearer ${token}`,
+    undefined,
+    'omit',
+    fetcher,
+  );
+}
+
+export function createAccountChatClient(
+  serverUrl: string,
+  auth: AccountChatAuth,
+  fetcher: typeof fetch = globalThis.fetch,
+) {
+  return createClient(
+    serverUrl,
+    'chat',
+    auth.sessionToken ? `Bearer ${auth.sessionToken}` : '',
+    auth.sessionToken ? undefined : auth.csrfToken,
+    auth.sessionToken ? 'omit' : 'same-origin',
+    fetcher,
+  );
 }
 
 export async function readSnapshots(

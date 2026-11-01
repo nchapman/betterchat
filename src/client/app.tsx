@@ -27,11 +27,12 @@ export function App() {
         </div>
         <ServerConnection />
         <p className="preview-note">
-          Development preview. The browser chat is still the explicitly enabled
-          streaming spike.
+          Development preview. Signed-in accounts use durable chat and history;
+          the operator-token streaming spike remains a separate development
+          path.
           <br />
-          Account sessions and the durable chat API are available; chat history
-          and UI integration are in progress.
+          Provider settings, projects, files, search, and MCP are still in
+          progress.
         </p>
       </main>
       <footer>Self-hosted. Built to stay simple.</footer>

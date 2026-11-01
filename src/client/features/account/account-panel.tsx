@@ -1,4 +1,10 @@
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type SubmitEvent } from 'react';
+const AccountChat = lazy(() =>
+  import('../chat/account-chat').then((module) => ({
+    default: module.AccountChat,
+  })),
+);
+import { FeatureBoundary } from '../../components/feature-boundary';
 import { AccountApiError, createAccountClient } from '../../api/accounts';
 import type { AuthResponse, User } from '../../../shared/auth';
 
@@ -14,7 +20,15 @@ type AccountState =
     }
   | { status: 'error'; message: string };
 
-export function AccountPanel({ serverUrl }: { serverUrl: string }) {
+export function AccountPanel({
+  serverUrl,
+  chatEnabled,
+  onAuthenticatedChange,
+}: {
+  serverUrl: string;
+  chatEnabled: boolean;
+  onAuthenticatedChange: (authenticated: boolean) => void;
+}) {
   const [state, setState] = useState<AccountState>({ status: 'loading' });
   const [setupToken, setSetupToken] = useState('');
   const [username, setUsername] = useState('');
@@ -23,6 +37,10 @@ export function AccountPanel({ serverUrl }: { serverUrl: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [checkAttempt, setCheckAttempt] = useState(0);
+
+  useEffect(() => {
+    onAuthenticatedChange(state.status === 'authenticated');
+  }, [state.status, onAuthenticatedChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -217,9 +235,21 @@ export function AccountPanel({ serverUrl }: { serverUrl: string }) {
           >
             Sign out
           </button>
-          <p className="field-help">
-            Durable chat API is available; account chat UI is in progress.
-          </p>
+          {chatEnabled && (
+            <FeatureBoundary>
+              <Suspense fallback={<p className="field-help">Loading chat…</p>}>
+                <AccountChat
+                  serverUrl={serverUrl}
+                  auth={{
+                    csrfToken: state.csrfToken,
+                    ...(state.sessionToken
+                      ? { sessionToken: state.sessionToken }
+                      : {}),
+                  }}
+                />
+              </Suspense>
+            </FeatureBoundary>
+          )}
         </div>
       )}
       {error && (

@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { createAccountChatClient } from './chat';
+
+const conversation = {
+  id: '29a1f508-2caf-4948-a4ab-18e09adcc640',
+  revision: 0,
+  messages: [],
+  run: null,
+};
+
+function response(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('account chat client', () => {
+  it('uses same-origin cookies and attaches CSRF to account mutations', async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return response(conversation, 201);
+    };
+    const client = createAccountChatClient(
+      'http://127.0.0.1:3000',
+      { csrfToken: 'csrf-secret' },
+      fetcher,
+    );
+
+    await client.create(new AbortController().signal);
+    expect(calls[0]?.url).toBe(
+      'http://127.0.0.1:3000/api/v1/chat/conversations',
+    );
+    expect(calls[0]?.init).toMatchObject({
+      credentials: 'same-origin',
+      method: 'POST',
+      headers: {
+        'X-CSRF-Token': 'csrf-secret',
+        Accept: 'application/json',
+      },
+    });
+  });
+
+  it('uses remote bearer sessions without cookies or CSRF headers', async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return response({ deleted: true });
+    };
+    const client = createAccountChatClient(
+      'https://chat.example.test/base/',
+      { csrfToken: 'unused', sessionToken: 'bearer-secret' },
+      fetcher,
+    );
+
+    await client.delete(conversation.id, new AbortController().signal);
+    expect(calls[0]?.url).toBe(
+      'https://chat.example.test/base/api/v1/chat/conversations/29a1f508-2caf-4948-a4ab-18e09adcc640',
+    );
+    expect(calls[0]?.init).toMatchObject({
+      credentials: 'omit',
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer bearer-secret' },
+    });
+    expect(calls[0]?.init?.headers).not.toHaveProperty('X-CSRF-Token');
+  });
+});

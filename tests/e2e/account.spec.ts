@@ -48,6 +48,80 @@ test('sets up the owner and resumes remote authentication through bearer session
   await reloadedAccount.getByRole('button', { name: 'Sign in' }).click();
   await expect(reloadedAccount.getByText('Browser Owner')).toBeVisible();
 
+  const createResponse = page.waitForResponse(
+    (response) =>
+      response.url() === 'http://127.0.0.1:4176/api/v1/chat/conversations' &&
+      response.request().method() === 'POST',
+  );
+  await reloadedAccount.getByRole('button', { name: 'New chat' }).click();
+  expect((await createResponse).status()).toBe(201);
+  await reloadedAccount
+    .getByRole('textbox', { name: 'Message' })
+    .fill('account UI durable chat smoke test');
+  await reloadedAccount.getByRole('button', { name: 'Send' }).click();
+  await expect(
+    reloadedAccount.getByText(
+      'Fixture: account UI durable chat smoke test — done.',
+    ),
+  ).toBeVisible({ timeout: 10_000 });
+  const uiHistoryEntry = reloadedAccount.getByRole('button', {
+    name: 'account UI durable chat smoke test',
+    exact: true,
+  });
+  await expect(uiHistoryEntry).toBeVisible();
+
+  await reloadedAccount.getByRole('button', { name: 'New chat' }).click();
+  const emptyHistoryEntry = reloadedAccount.getByRole('button', {
+    name: 'New conversation',
+    exact: true,
+  });
+  await expect(emptyHistoryEntry).toBeVisible();
+  await reloadedAccount
+    .getByRole('textbox', { name: 'Message' })
+    .fill('unsent draft survives navigation');
+  await uiHistoryEntry.click();
+  await expect(uiHistoryEntry).toHaveAttribute('aria-current', 'page');
+  await expect(
+    reloadedAccount.getByText(
+      'Fixture: account UI durable chat smoke test — done.',
+    ),
+  ).toBeVisible();
+  await emptyHistoryEntry.click();
+  await expect(emptyHistoryEntry).toHaveAttribute('aria-current', 'page');
+  await expect(
+    reloadedAccount.getByRole('textbox', { name: 'Message' }),
+  ).toHaveValue('unsent draft survives navigation');
+  await reloadedAccount
+    .getByRole('button', { name: 'Delete New conversation', exact: true })
+    .click();
+  await reloadedAccount.getByRole('button', { name: 'Confirm delete' }).click();
+  await expect(emptyHistoryEntry).toHaveCount(0);
+  await expect(uiHistoryEntry).toHaveAttribute('aria-current', 'page');
+  await expect(
+    reloadedAccount.getByText(
+      'Fixture: account UI durable chat smoke test — done.',
+    ),
+  ).toBeVisible();
+
+  // Remote bearer sessions are memory-only; log in again after reload and ensure
+  // the account UI restores the persisted transcript from the server.
+  await page.reload();
+  const historyAccount = page.getByRole('region', { name: 'Account' });
+  await historyAccount.getByLabel('Username').fill('browser_owner');
+  await historyAccount.getByLabel('Password').fill(password);
+  await historyAccount.getByRole('button', { name: 'Sign in' }).click();
+  await expect(
+    historyAccount.getByRole('button', {
+      name: 'account UI durable chat smoke test',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    historyAccount.getByText(
+      'Fixture: account UI durable chat smoke test — done.',
+    ),
+  ).toBeVisible();
+
   const durable = await page.evaluate(
     async ({ username, password }) => {
       const base = 'http://127.0.0.1:4176/api/v1';

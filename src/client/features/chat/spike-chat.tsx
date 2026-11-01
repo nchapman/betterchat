@@ -204,21 +204,26 @@ function AssistantMessage() {
   );
 }
 
-function ChatSession({
+export function ChatSession({
   client,
   initial,
+  onConversationChange,
 }: {
   client: ReturnType<typeof createChatClient>;
   initial: Conversation;
+  onConversationChange?: (conversation: Conversation) => void;
 }) {
   const [store] = useState(() => new ChatStore(client, initial));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { conversation, busy, disconnected, pending } = state;
   const [edit, setEdit] = useState<string | null>(null);
   useEffect(() => {
     void store.connect();
     return store.close;
   }, [store]);
-  const { conversation, busy, disconnected, pending } = state;
+  useEffect(() => {
+    onConversationChange?.(conversation);
+  }, [conversation, onConversationChange]);
   const running = conversation.run?.status === 'running';
   const blocked = busy || disconnected || Boolean(pending);
   const runtime = useExternalStoreRuntime<ChatMessage>({

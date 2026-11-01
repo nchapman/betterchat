@@ -95,7 +95,7 @@ The service consumes the provider stream independently of any HTTP subscriber. O
 
 ## Account-owned durable chat API (early slice)
 
-Provider configuration also enables `/api/v1/chat/*`, an account-authenticated API separate from the operator-token `/api/v1/spike/*` endpoints and the current browser chat UI. It uses the same configured server-side provider; provider credentials never enter the browser.
+Provider configuration also enables `/api/v1/chat/*`, an account-authenticated API separate from the operator-token `/api/v1/spike/*` endpoints. Signed-in accounts use this API for the browser chat and history UI; provider credentials never enter the browser.
 
 | Endpoint                                | Behavior                                                           |
 | --------------------------------------- | ------------------------------------------------------------------ |
@@ -109,7 +109,7 @@ Provider configuration also enables `/api/v1/chat/*`, an account-authenticated A
 
 Paths are relative to `/api/v1`. Same-origin cookie writes require the account CSRF header; bearer sessions support remote frontends. Snapshots and request IDs persist in SQLite, writes are checkpointed in bounded batches after first output, and a restarted server marks interrupted runs failed while retaining the transcript. A damaged row is skipped during recovery so it does not prevent the server from starting. Per-account generation concurrency and global capacity are bounded.
 
-This API is **not yet connected to the browser chat**. It has no conversation list/history UI, provider/model management UI, or complete production abuse controls. The operator-token `/spike` remains an in-memory, single-operator development feature; only those spike conversations and idempotency records are lost on restart.
+The account chat UI supports creating, selecting, deleting inactive conversations, sending, editing the latest message, retrying failures, stopping, and reconnecting. It does not yet offer conversation rename/pin/archive, provider/model management, or complete production abuse controls. The operator-token `/spike` remains an in-memory, single-operator development feature; only those spike conversations and idempotency records are lost on restart.
 
 ## Explicit limits
 
@@ -121,13 +121,13 @@ This API is **not yet connected to the browser chat**. It has no conversation li
 - New chat asks for confirmation because there is no history browser. An existing run can continue when you leave it.
 - Spike limits: 20 in-memory conversations per process, two simultaneous provider requests, 40 visible messages and 100 commands per conversation, 8,000 input characters per message, 2,048 requested output tokens, 32,000 output characters, and a 120-second generation deadline. Durable account conversations are limited to 20 per account and can be deleted through the API when inactive.
 - Idle spike conversations older than one hour are eligible for cleanup when creating a new conversation. The process-wide spike limit can require a restart during extensive testing.
-- The spike remains gated and should not be exposed publicly. Removing the gate for production requires integrating the durable API into the primary UI, adding history/deletion and model/provider management, context budgeting, richer message parts, and completing deployment/security controls.
+- The spike remains gated and should not be exposed publicly. Production requires model/provider management, richer message parts and context budgeting, member administration, password management, and completing deployment/security controls.
 
 ## Verification status
 
 Automated checks cover real HTTP fixture streaming, completion, empty/incomplete output, error redaction, editing, stale revisions, concurrent submissions, idempotency, Stop, observer disconnect, CORS, authorization, and storage bounds. Browser coverage includes remote commands/streams, reload recovery, ambiguous submissions, rejected-draft restoration, missing-conversation recovery, and lazy-chunk failure isolation.
 
-**Verified locally:** the `lleme` model and server above via direct OpenAI-compatible HTTP, BetterChat's browser UI, and the authenticated durable-chat API including a process-restart readback. This verifies one local model/protocol path, not provider performance or all compatible servers.
+**Verified locally:** the `lleme` model and server above via direct OpenAI-compatible HTTP, the operator spike browser UI, and the authenticated durable-chat API including a process-restart readback. The account-owned chat UI has also been manually exercised against the same local model. This verifies one local model/protocol path, not provider performance or all compatible servers.
 
 **Not yet verified:** a live hosted provider, real-provider performance, Parallel/Brave, HTTP MCP, or MCP OAuth. Stage 0 remains open; do not interpret deterministic protocol tests as a guarantee of every provider's behavior.
 

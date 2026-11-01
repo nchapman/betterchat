@@ -79,3 +79,51 @@ textarea:focus-visible {
   max-height: 8rem;
   overflow-y: auto;
 }
+.account-chat {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.account-chat-heading,
+.account-chat-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.account-chat-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.account-chat-layout {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.8rem;
+}
+.account-chat-history {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+.account-chat-history-item {
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--border);
+  padding: 0.35rem 0;
+}
+.account-chat-history-item > button:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.account-chat-history-item > .chat-actions {
+  flex-wrap: wrap;
+}
+@media (min-width: 760px) {
+  .account-chat-layout {
+    grid-template-columns: minmax(10rem, 0.35fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}

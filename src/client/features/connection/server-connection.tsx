@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useState, type SubmitEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type SubmitEvent,
+} from 'react';
 import { createApiClient, normalizeServerUrl } from '../../api/client';
 import {
   defaultServerUrl,
@@ -32,6 +39,11 @@ export function ServerConnection() {
   const [input, setInput] = useState(serverUrl);
   const [attempt, setAttempt] = useState(0);
   const [validationError, setValidationError] = useState('');
+  const [accountAuthenticated, setAccountAuthenticated] = useState(false);
+  const onAuthenticatedChange = useCallback(
+    (authenticated: boolean) => setAccountAuthenticated(authenticated),
+    [],
+  );
   const [connection, setConnection] = useState<ConnectionState>({
     status: 'connecting',
   });
@@ -145,13 +157,19 @@ export function ServerConnection() {
       )}
       {connection.status === 'connected' &&
         connection.info.capabilities.authentication && (
-          <AccountPanel key={serverUrl} serverUrl={serverUrl} />
+          <AccountPanel
+            key={serverUrl}
+            serverUrl={serverUrl}
+            chatEnabled={connection.info.capabilities.chat}
+            onAuthenticatedChange={onAuthenticatedChange}
+          />
         )}
       <button type="button" className="text-button" onClick={useThisServer}>
         Use this server
       </button>
       {connection.status === 'connected' &&
-        connection.info.capabilities.chat && (
+        connection.info.capabilities.chat &&
+        !accountAuthenticated && (
           <FeatureBoundary>
             <Suspense fallback={<p className="field-help">Loading chat…</p>}>
               <SpikeChat

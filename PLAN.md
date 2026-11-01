@@ -313,7 +313,7 @@ Additional requirements:
 
 ### Stage 2 — Excellent core chat
 
-**Progress:** Added the first authenticated durable-chat API slice: SQLite persists account-owned conversation snapshots and command idempotency, restarts mark interrupted generations failed, and owner-scoped reads/writes return not found for other accounts. The account chat API is exercised against the HTTP provider fixture in Playwright and the configured local model was manually exercised in Chrome. The existing browser chat remains the separate operator-token spike; history/UI integration and the rest of Stage 2 remain incomplete.
+**Progress:** Added authenticated, SQLite-backed account conversations with idempotent commands, bounded checkpoints, interrupted-run recovery, owner isolation, history/list/delete endpoints, and an account-owned browser UI reusing the server-owned chat runtime. Playwright now exercises remote login, durable chat send, history, inactive chat deletion, and restoration after reload/re-login; the configured local `lleme` model has been manually exercised through both the operator spike and account chat UI. Provider/model management, project/history affordances (rename/pin/archive), richer content, and the rest of Stage 2 remain incomplete.
 
 **Deliver:** the polished primary conversation loop.
 
