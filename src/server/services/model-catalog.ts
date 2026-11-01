@@ -10,6 +10,7 @@ type ProviderConfig = {
   model: string;
   apiKey?: string | undefined;
   metadataEnabled?: boolean;
+  headers?: Record<string, string>;
 };
 const discoverySchema = z.object({
   data: z.array(z.object({ id: modelIdSchema })).max(10_000),
@@ -84,6 +85,7 @@ export class ModelCatalogService {
         this.fetcher,
         `${this.config.baseURL.replace(/\/+$/, '')}/models`,
         {
+          ...this.config.headers,
           Accept: 'application/json',
           ...(this.config.apiKey
             ? { Authorization: `Bearer ${this.config.apiKey}` }

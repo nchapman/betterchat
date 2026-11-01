@@ -10,6 +10,7 @@ import { spikeRoutes } from './spike/routes.js';
 import type { ConversationService } from './spike/conversations.js';
 
 import type { ModelCatalogService } from './services/model-catalog.js';
+import type { ProviderService } from './services/providers.js';
 
 export interface AppOptions {
   serverId: string;
@@ -17,6 +18,7 @@ export interface AppOptions {
   spike?: { token: string; service: ConversationService };
   chat?: ConversationService;
   models?: ModelCatalogService;
+  providers?: ProviderService;
   accounts?: {
     service: AccountService;
     setupToken: string;
@@ -30,6 +32,7 @@ export function createApp({
   spike,
   chat,
   models,
+  providers,
   accounts,
 }: AppOptions) {
   const app = new Hono();
@@ -62,7 +65,10 @@ export function createApp({
   if (spike)
     app.route(`${API_PATH}/spike`, spikeRoutes(spike.service, spike.token));
   if (chat && accounts)
-    app.route(`${API_PATH}/chat`, chatRoutes(chat, accounts.service, models));
+    app.route(
+      `${API_PATH}/chat`,
+      chatRoutes(chat, accounts.service, models, providers),
+    );
   // API misses must never fall through to the frontend's HTML fallback.
   app.all('/api', (context) =>
     context.json(

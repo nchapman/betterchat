@@ -10,6 +10,8 @@ import { AccountService } from '../services/accounts.js';
 import { ConversationService } from '../spike/conversations.js';
 import { createApp } from '../app.js';
 import { SqliteConversationPersistence } from './persistence.js';
+import { ProviderService } from '../services/providers.js';
+import { SecretBox } from '../services/secret-box.js';
 
 const directories: string[] = [];
 afterEach(() =>
@@ -56,6 +58,138 @@ const generate: Generate = async function* () {
 };
 
 describe('account chat routes', () => {
+  it('authenticates provider CRUD and rejects inaccessible selections before generation', async () => {
+    const database = openDatabase(directory());
+    const owner = identity(database.db),
+      other = identity(database.db);
+    const providers = new ProviderService(
+      database.db,
+      new SecretBox(Buffer.alloc(32, 1)),
+      false,
+    );
+    const generated: unknown[] = [];
+    const service = new ConversationService(async function* (
+      messages,
+      signal,
+      model,
+      context,
+    ) {
+      generated.push({ model, context });
+      yield* generate(messages, signal, model);
+    });
+    const app = createApp({
+      serverId: randomUUID(),
+      accounts: {
+        service: new AccountService(database.db),
+        setupToken: 'unused',
+      },
+      chat: service,
+      providers,
+    });
+    const url = '/api/v1/chat/providers';
+    const body = JSON.stringify({
+      name: 'Local',
+      scope: 'personal',
+      baseURL: 'http://localhost:11313/v1',
+      model: 'local-model',
+      apiKey: 'private-secret',
+    });
+    try {
+      expect((await app.request(url)).status).toBe(401);
+      expect(
+        (
+          await app.request(url, {
+            method: 'POST',
+            headers: {
+              Cookie: `betterchat_session=${owner.token}`,
+              'Content-Type': 'application/json',
+            },
+            body,
+          })
+        ).status,
+      ).toBe(401);
+      const response = await app.request(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${owner.token}`,
+          'Content-Type': 'application/json',
+        },
+        body,
+      });
+      expect(response.status).toBe(201);
+      const provider = (await response.json()) as { id: string };
+      expect(JSON.stringify(provider)).not.toContain('private-secret');
+      const hidden = await app.request(url, {
+        headers: { Authorization: `Bearer ${other.token}` },
+      });
+      expect(await hidden.json()).toEqual([]);
+      expect(
+        (
+          await app.request(`/api/v1/chat/models?providerId=${provider.id}`, {
+            headers: { Authorization: `Bearer ${other.token}` },
+          })
+        ).status,
+      ).toBe(404);
+      const conversation = service.create(other.userId);
+      const command = {
+        requestId: randomUUID(),
+        action: 'send',
+        revision: 0,
+        text: 'Hello',
+        providerId: provider.id,
+        model: 'chosen-model',
+      };
+      expect(
+        (
+          await app.request(
+            `/api/v1/chat/conversations/${conversation.id}/commands`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${other.token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(command),
+            },
+          )
+        ).status,
+      ).toBe(404);
+      expect(generated).toEqual([]);
+      const ownChat = service.create(owner.userId);
+      const accepted = await app.request(
+        `/api/v1/chat/conversations/${ownChat.id}/commands`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${owner.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(command),
+        },
+      );
+      expect(accepted.status).toBe(202);
+      expect(generated).toEqual([
+        {
+          model: 'chosen-model',
+          context: { ownerId: owner.userId, providerId: provider.id },
+        },
+      ]);
+      expect(service.snapshot(ownChat.id, owner.userId).run?.providerId).toBe(
+        provider.id,
+      );
+      expect(
+        (
+          await app.request(`${url}/${provider.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${owner.token}` },
+          })
+        ).status,
+      ).toBe(200);
+    } finally {
+      service.close();
+      database.close();
+    }
+  });
   it('enforces session auth, CSRF for cookies, and owner isolation', async () => {
     const database = openDatabase(directory());
     const owner = identity(database.db);

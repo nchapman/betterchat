@@ -1,7 +1,12 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { streamText } from 'ai';
 import type { ChatMessage } from '../../shared/chat.js';
-import type { SpikeConfig } from './config.js';
+type ProviderConfig = {
+  baseURL: string;
+  model: string;
+  apiKey?: string | undefined;
+  headers?: Record<string, string>;
+};
 
 export type ModelEvent =
   { type: 'text'; text: string } | { type: 'finish'; reason: string };
@@ -9,12 +14,14 @@ export type Generate = (
   messages: ChatMessage[],
   signal: AbortSignal,
   model?: string,
+  context?: { ownerId?: string; providerId?: string },
 ) => AsyncIterable<ModelEvent>;
 
-export function createGenerator(config: SpikeConfig): Generate {
+export function createGenerator(config: ProviderConfig): Generate {
   const provider = createOpenAICompatible({
     name: 'betterchat-spike',
     baseURL: config.baseURL,
+    ...(config.headers ? { headers: config.headers } : {}),
     ...(config.apiKey ? { apiKey: config.apiKey } : {}),
     // Do not forward credentials through redirects to an unexpected host.
     fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }),

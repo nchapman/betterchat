@@ -83,6 +83,26 @@ export const chatCommands = sqliteTable(
   ],
 );
 
+export const providers = sqliteTable(
+  'providers',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    scope: text('scope', { enum: ['shared', 'personal'] }).notNull(),
+    name: text('name').notNull(),
+    baseURL: text('base_url').notNull(),
+    model: text('model').notNull(),
+    credentials: text('credentials').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('providers_owner_scope_idx').on(table.ownerId, table.scope),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type ConversationRow = typeof conversations.$inferSelect;

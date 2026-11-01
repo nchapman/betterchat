@@ -268,6 +268,7 @@ export class ConversationService {
     const model = command.model;
     const run: NonNullable<Conversation['run']> = {
       ...(model ? { model } : {}),
+      ...(command.providerId ? { providerId: command.providerId } : {}),
       id: randomUUID(),
       status: 'running',
       awaitingFirstToken: true,
@@ -327,6 +328,10 @@ export class ConversationService {
         messages,
         controller.signal,
         run.model,
+        {
+          ...(entry.ownerId ? { ownerId: entry.ownerId } : {}),
+          ...(run.providerId ? { providerId: run.providerId } : {}),
+        },
       )) {
         if (controller.signal.aborted || entry.state.run !== run) break;
         if (event.type === 'finish') {

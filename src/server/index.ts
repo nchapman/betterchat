@@ -14,6 +14,9 @@ import { ConversationService } from './spike/conversations.js';
 import { SqliteConversationPersistence } from './chat/persistence.js';
 
 import { ModelCatalogService } from './services/model-catalog.js';
+import { ProviderService } from './services/providers.js';
+import { SecretBox, loadSecretKey } from './services/secret-box.js';
+import { providers as providerTable } from './db/schema.js';
 
 const config = readConfig(process.env);
 const database = openDatabase(config.dataDir);
@@ -22,6 +25,16 @@ for (const directory of ['uploads', 'derived']) {
 }
 const accounts = new AccountService(database.db);
 const spikeConfig = readSpikeConfig(process.env);
+const providers = new ProviderService(
+  database.db,
+  new SecretBox(
+    loadSecretKey(
+      join(config.dataDir, 'encryption.key'),
+      Boolean(database.db.select().from(providerTable).limit(1).get()),
+    ),
+  ),
+  config.modelsDevEnabled,
+);
 const generator = spikeConfig ? createGenerator(spikeConfig) : undefined;
 const spike =
   spikeConfig && generator
@@ -30,13 +43,22 @@ const spike =
         service: new ConversationService(generator),
       }
     : undefined;
-const chat = generator
-  ? new ConversationService(
-      generator,
-      120_000,
-      new SqliteConversationPersistence(database.db),
-    )
-  : undefined;
+const chat = new ConversationService(
+  async function* (messages, signal, model, context) {
+    if (context?.providerId && context.ownerId) {
+      const connection = providers.resolve(context.ownerId, context.providerId);
+      yield* createGenerator(connection)(messages, signal, model);
+    } else if (generator) {
+      yield* generator(messages, signal, model);
+    } else {
+      throw new Error(
+        'Select a configured provider connection before sending.',
+      );
+    }
+  },
+  120_000,
+  new SqliteConversationPersistence(database.db),
+);
 const setupToken = config.setupToken ?? randomBytes(32).toString('hex');
 if (!accounts.hasUsers()) {
   if (config.setupToken)
@@ -52,7 +74,8 @@ const app = createApp({
   },
   allowedOrigins: config.allowedOrigins,
   ...(spike ? { spike } : {}),
-  ...(chat ? { chat } : {}),
+  chat,
+  providers,
   ...(spikeConfig
     ? {
         models: new ModelCatalogService({

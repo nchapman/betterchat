@@ -18,6 +18,7 @@ export const chatRunSchema = z.object({
   error: z.string().optional(),
   finishReason: z.string().optional(),
   model: modelIdSchema.optional(),
+  providerId: z.uuid().optional(),
 });
 export const conversationSchema = z.object({
   id: z.uuid(),
@@ -27,6 +28,7 @@ export const conversationSchema = z.object({
 });
 const commandBase = {
   model: modelIdSchema.optional(),
+  providerId: z.uuid().optional(),
   requestId: z.uuid(),
   revision: z.number().int().nonnegative(),
 };

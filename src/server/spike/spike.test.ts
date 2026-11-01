@@ -27,7 +27,6 @@ beforeEach(async () => {
   });
   service = new ConversationService(
     createGenerator({
-      token,
       baseURL: `http://127.0.0.1:${port}/v1`,
       model: 'fixture-model',
       apiKey: 'fixture-provider-key',

@@ -8,6 +8,8 @@ import { AccountService } from '../services/accounts.js';
 import { ChatError, type ConversationService } from '../spike/conversations.js';
 
 import type { ModelCatalogService } from '../services/model-catalog.js';
+import { ProviderError, type ProviderService } from '../services/providers.js';
+import { providerInputSchema } from '../../shared/providers.js';
 
 interface Variables {
   userId: string;
@@ -17,6 +19,7 @@ export function chatRoutes(
   service: ConversationService,
   accounts: AccountService,
   models?: ModelCatalogService,
+  providers?: ProviderService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -64,7 +67,7 @@ export function chatRoutes(
     }),
   );
   app.onError((error, context) => {
-    if (error instanceof ChatError)
+    if (error instanceof ChatError || error instanceof ProviderError)
       return context.json(
         { error: { code: 'CHAT_ERROR', message: error.message } },
         error.status,
@@ -74,7 +77,67 @@ export function chatRoutes(
       500,
     );
   });
+  app.get('/providers', (context) =>
+    context.json(providers?.list(context.get('userId')) ?? []),
+  );
+  for (const path of ['/providers', '/providers/:id']) {
+    app.post(path, async (context) => {
+      if (!providers)
+        return context.json(
+          {
+            error: {
+              code: 'UNAVAILABLE',
+              message: 'Connections are unavailable.',
+            },
+          },
+          503,
+        );
+      const parsed = providerInputSchema.safeParse(
+        await context.req.json().catch(() => null),
+      );
+      if (!parsed.success)
+        return context.json(
+          {
+            error: {
+              code: 'INVALID_PROVIDER',
+              message: 'Invalid connection fields or headers.',
+            },
+          },
+          400,
+        );
+      return context.json(
+        providers.save(
+          context.get('userId'),
+          parsed.data,
+          context.req.param('id'),
+        ),
+        path.endsWith(':id') ? 200 : 201,
+      );
+    });
+  }
+  app.delete('/providers/:id', (context) => {
+    if (!providers)
+      return context.json(
+        {
+          error: {
+            code: 'UNAVAILABLE',
+            message: 'Connections are unavailable.',
+          },
+        },
+        503,
+      );
+    providers.delete(context.get('userId'), context.req.param('id'));
+    return context.json({ deleted: true });
+  });
   app.get('/models', async (context) => {
+    const providerId = context.req.query('providerId');
+    if (providerId) {
+      if (!providers)
+        throw new ProviderError(404, 'Provider connection not found.');
+      return context.json(
+        await providers.models(context.get('userId'), providerId),
+      );
+    }
     if (!models)
       return context.json(
         {
@@ -113,6 +176,11 @@ export function chatRoutes(
         },
         400,
       );
+    if (command.data.providerId) {
+      if (!providers)
+        throw new ProviderError(404, 'Provider connection not found.');
+      providers.resolve(context.get('userId'), command.data.providerId);
+    }
     return context.json(
       service.command(
         context.req.param('id'),
