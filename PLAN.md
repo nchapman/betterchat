@@ -299,6 +299,8 @@ Additional requirements:
 
 ### Stage 1 — Application, storage, and account foundation
 
+**Progress:** Added migrated SQLite users/sessions, Argon2id password storage, one-time first-owner setup, login, HttpOnly/SameSite cookies, CSRF-checked logout, revocable sessions, allow-listed remote bearer sessions, and bounded in-process login throttling are implemented. Account UI, member administration, password reset/change flows, ownership enforcement, and secret encryption remain incomplete; this is not a production account system yet.
+
 **Deliver:** runnable single-container app with secure accounts and a portable API client.
 
 - Establish repository, formatting/linting/type checks, unit/integration/browser tests, and CI.

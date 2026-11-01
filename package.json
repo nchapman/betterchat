@@ -33,6 +33,7 @@
     "@assistant-ui/react": "0.15.32",
     "@hono/node-server": "2.1.5",
     "ai": "7.0.159",
+    "argon2": "^0.45.1",
     "better-sqlite3": "13.0.3",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.14",

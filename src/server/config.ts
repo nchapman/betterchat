@@ -25,6 +25,8 @@ const environmentSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
     .default('development'),
+  SETUP_TOKEN: z.string().min(32).max(256).optional(),
+  COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   ALLOWED_ORIGINS: z
     .string()
     .default('')
@@ -51,6 +53,11 @@ export function readConfig(environment: NodeJS.ProcessEnv) {
     port: env.PORT,
     dataDir: resolve(env.DATA_DIR),
     production: env.NODE_ENV === 'production',
+    cookieSecure:
+      env.COOKIE_SECURE === undefined
+        ? env.NODE_ENV === 'production'
+        : env.COOKIE_SECURE === 'true',
+    setupToken: env.SETUP_TOKEN,
     allowedOrigins: env.ALLOWED_ORIGINS,
   };
 }

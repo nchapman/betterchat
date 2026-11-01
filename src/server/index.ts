@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +7,7 @@ import { createApp } from './app.js';
 import { readConfig } from './config.js';
 import { openDatabase } from './db/database.js';
 import { mountFrontend } from './static.js';
+import { AccountService } from './services/accounts.js';
 import { readSpikeConfig } from './spike/config.js';
 import { createGenerator } from './spike/provider.js';
 import { ConversationService } from './spike/conversations.js';
@@ -22,8 +24,20 @@ const database = openDatabase(config.dataDir);
 for (const directory of ['uploads', 'derived']) {
   mkdirSync(join(config.dataDir, directory), { recursive: true });
 }
+const accounts = new AccountService(database.db);
+const setupToken = config.setupToken ?? randomBytes(32).toString('hex');
+if (!accounts.hasUsers()) {
+  if (config.setupToken)
+    console.info('Initial owner setup token is configured in SETUP_TOKEN.');
+  else console.info(`Initial owner setup token: ${setupToken}`);
+}
 const app = createApp({
   serverId: database.serverId,
+  accounts: {
+    service: accounts,
+    setupToken,
+    secureCookies: config.cookieSecure,
+  },
   allowedOrigins: config.allowedOrigins,
   ...(spike ? { spike } : {}),
 });

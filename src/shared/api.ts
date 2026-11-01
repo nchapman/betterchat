@@ -10,7 +10,7 @@ export const serverInfoSchema = z.object({
   status: z.enum(['scaffold', 'streaming-spike']),
   // Advertise only implemented capabilities; authentication comes next.
   capabilities: z.object({
-    authentication: z.literal(false),
+    authentication: z.boolean(),
     chat: z.boolean(),
   }),
 });

@@ -2,7 +2,7 @@
 
 A lightweight, self-hosted workspace for AI conversations. React and assistant-ui on the frontend; Hono, the Vercel AI SDK, and SQLite on Node.js. One container, one persistent volume.
 
-**Status: scaffold + gated streaming spike.** The default application provides a connection screen, versioned server-info API, persistent instance identity in SQLite, and development/deployment tooling. An explicitly enabled development spike adds text chat, Stop, latest-message editing, failure retry, and reconnect through assistant-ui → Hono → AI SDK. Spike conversations are ephemeral. Accounts, saved provider connections, durable chat storage, files, search, and MCP are **not implemented yet**. Do not expose this as a production service.
+**Status: account API foundation + gated streaming spike.** SQLite now supports first-run owner setup, Argon2id password hashes, revocable sessions, CSRF-protected cookie logout, allow-listed remote bearer sessions, and bounded in-process login throttling. The account UI, member administration, ownership-scoped domain data, and broader operational abuse controls are not implemented yet. The separately gated development chat remains ephemeral and does not yet use account ownership. Saved provider connections, durable chat storage, files, search, and MCP are **not implemented yet**. Do not expose this as a production service.
 
 See [the streaming spike guide](docs/streaming-spike.md) to test with a real provider or the included deterministic HTTP fixture.
 
@@ -69,7 +69,7 @@ The frontend's API client lives in `src/client/api`; browser-specific preference
 docker compose up --build -d
 ```
 
-Open <http://localhost:3000>. The default Compose port is bound to loopback because authentication is not implemented yet.
+Open <http://localhost:3000>. The default Compose port is bound to loopback because the account experience and account-scoped authorization are not implemented yet.
 
 Or build and run directly:
 

@@ -8,6 +8,8 @@ describe('server configuration', () => {
       port: 3000,
       production: false,
       allowedOrigins: [],
+      cookieSecure: false,
+      setupToken: undefined,
     });
   });
 
@@ -21,8 +23,27 @@ describe('server configuration', () => {
     ).toMatchObject({
       port: 8080,
       production: true,
+      cookieSecure: true,
       allowedOrigins: ['https://chat.example.com', 'http://localhost:5173'],
     });
+  });
+
+  it.each(['short', ''])(
+    'rejects an unsafe configured setup token',
+    (SETUP_TOKEN) => {
+      expect(() => readConfig({ SETUP_TOKEN })).toThrow('SETUP_TOKEN');
+    },
+  );
+
+  it('allows explicit secure-cookie policy for TLS proxy deployments', () => {
+    expect(
+      readConfig({ NODE_ENV: 'development', COOKIE_SECURE: 'true' })
+        .cookieSecure,
+    ).toBe(true);
+    expect(
+      readConfig({ NODE_ENV: 'production', COOKIE_SECURE: 'false' })
+        .cookieSecure,
+    ).toBe(false);
   });
 
   it.each(['0', '65536', 'abc', '3.5', ''])(
