@@ -49,6 +49,12 @@ The provider URL is the trusted operator-configured API base, including `/v1` wh
 
 For a separately hosted frontend, set `ALLOWED_ORIGINS` on the backend to that frontend's exact origin. The token is held in memory only; reload requires entering it again. The tab's conversation ID is saved in session storage, namespaced by backend URL and instance identity. Switching servers unmounts the chat and discards its token.
 
+## Local validation and model metadata
+
+The live local OpenAI-compatible path was exercised against `lleme` at `http://127.0.0.1:11313/v1` with model `unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL`. The `/v1/models` listing and a chat completion were checked directly, then the same model and a prompt were sent through BetterChat's browser UI and the Hono/AI SDK streaming route. The UI displayed the expected completion.
+
+The public `https://models.dev/api.json` catalog is useful as optional provider/model metadata, but it did not contain this exact GGUF model ID when checked. Therefore a future model picker must discover what an endpoint actually serves and allow manual model IDs; models.dev metadata should enrich capabilities only when a reliable model mapping exists, never block a locally served model or imply unsupported capabilities. Catalog freshness and schema should be verified when the model-management feature is implemented.
+
 ## Run without a provider or API charges
 
 In a separate terminal:
@@ -103,7 +109,9 @@ The service consumes the provider stream independently of any HTTP subscriber. O
 
 Automated checks cover real HTTP fixture streaming, completion, empty/incomplete output, error redaction, editing, stale revisions, concurrent submissions, idempotency, Stop, observer disconnect, CORS, authorization, and storage bounds. Browser coverage includes remote commands/streams, reload recovery, ambiguous submissions, rejected-draft restoration, missing-conversation recovery, and lazy-chunk failure isolation.
 
-**Not yet verified:** a live hosted provider, a real local inference engine, real-provider performance, Parallel/Brave, HTTP MCP, or MCP OAuth. No live credentials/endpoints were supplied for this slice. Stage 0 remains open; do not interpret deterministic protocol tests as a guarantee of every provider's behavior.
+**Verified locally:** the `lleme` model and server above via direct OpenAI-compatible HTTP and through BetterChat's browser UI. This verifies one local model/protocol path, not provider performance or all compatible servers.
+
+**Not yet verified:** a live hosted provider, real-provider performance, Parallel/Brave, HTTP MCP, or MCP OAuth. Stage 0 remains open; do not interpret deterministic protocol tests as a guarantee of every provider's behavior.
 
 Review follow-up: confirmed fixes include preserving ambiguous-submission text after a rejected retry, unique held-stream prompts across test retries, and deliberately invalid real-provider token placeholders. Browser tests use Playwright's explicit `mode: 'default'` to group this file sequentially despite project-level `fullyParallel`; the follow-up claim that this inherits parallel mode was checked against the installed runner and rejected. The optional chunk intentionally offers a full reload on import failure, rather than pretending that remounting a cached rejected React lazy import retries it.
 

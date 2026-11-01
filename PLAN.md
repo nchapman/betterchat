@@ -284,7 +284,7 @@ Additional requirements:
 
 ### Stage 0 — Compatibility and architecture spike
 
-**Progress:** The gated text-streaming slice is implemented using assistant-ui's external-store runtime, app-owned contracts, Hono, and the AI SDK. Automated HTTP-fixture and browser tests cover streaming, Stop, latest-message editing, failure retry, idempotent submissions, and reconnect from a separate frontend origin. Storage remains explicitly ephemeral for the spike. Live hosted/local model verification, real account sessions/uploads, Parallel/Brave, and MCP/OAuth proofs are still pending; Stage 0 is not complete. See [the spike guide](docs/streaming-spike.md).
+**Progress:** The gated text-streaming slice is implemented using assistant-ui's external-store runtime, app-owned contracts, Hono, and the AI SDK. Automated HTTP-fixture and browser tests cover streaming, Stop, latest-message editing, failure retry, idempotent submissions, and reconnect from a separate frontend origin. Storage remains explicitly ephemeral. The local `lleme` OpenAI-compatible endpoint at `127.0.0.1:11313` was verified through the BetterChat UI using `unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL`: streamed a prompt and received the expected text. `models.dev/api.json` was checked; it does not currently catalog that exact GGUF model ID, so capability metadata must remain optional and endpoint discovery/manual configuration must remain authoritative. Hosted-provider verification, real account sessions/uploads, Parallel/Brave, and MCP/OAuth proofs remain pending; Stage 0 is not complete. See [the spike guide](docs/streaming-spike.md).
 
 **Deliver:** small disposable or production-adaptable proofs of the risky integrations.
 
