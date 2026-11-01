@@ -17,9 +17,40 @@ Raw HTML is skipped; no raw-HTML parser or `dangerouslySetInnerHTML` is used. Ma
 
 Remote Markdown images are replaced with an explanatory placeholder and never automatically requested. This avoids tracking/exfiltration through model-supplied image URLs. Future authenticated attachment previews are a separate capability.
 
-KaTeX runs with trusted commands disabled, bounded macro expansion, and bounded sizing. No diagram engine is enabled yet: a `mermaid` block is displayed as text/code, not falsely presented as a rendered diagram. Citations/source panels, explicit provider reasoning, themes, and broader release accessibility/performance/cross-browser checks remain roadmap work.
+KaTeX runs with trusted commands disabled, bounded macro expansion, and bounded sizing. Mermaid fences now offer explicit previews through a restricted flowchart/sequence parser and React-created SVG, not the full Mermaid runtime. Configuration, callbacks, styles, HTML, external resources, and unsupported syntax are rejected. Source stays available and any streamed source change invalidates the preview. See [supported diagrams and limits](diagrams.md). Citations/source panels, explicit provider reasoning, themes, and broader release accessibility/performance checks remain roadmap work.
 
-## Verification
+## Diagram slice verification
+
+`pnpm check` passes **273 tests across 34 files**. The full production browser
+matrix contains **33 cases per engine** (Chromium, Firefox, WebKit; 99 total).
+New coverage checks explicit rendering, keyboard activation, source downloads,
+network silence, unsupported syntax, streamed-source invalidation, and actual
+SVG bounds for maximum-length emoji/CJK labels at 375px.
+
+Manual 375px Chrome sent the documented subset to the saved local connection using
+`unsloth/LFM2.5-8B-A1B-GGUF:UD-Q4_K_XL`. The model produced a flowchart linking
+**Aurora → Borealis → Solstice** and a sequence diagram with **Reader**, **Library**,
+**Read mission budgets**, and **Total 288**. Both rendered with no alert. The model
+omitted explicit participant declarations, correctly handled as implicit participants.
+Hide/render worked; reload preserved exact source and required a fresh explicit
+preview. Downloaded `code.mmd` retained the original flowchart bytes. Viewport and
+document widths both remained 375px.
+
+A bounded local parse/layout sample on Node v24.21.0, darwin/arm64 used 6,058 input
+units, 24 nodes, 48 edges, 100 warm-ups, and 1,000 measured iterations: **0.130 ms
+mean**, **0.193 ms p95**. This measures the pure parser/layout, not browser painting
+or whole-chat performance.
+
+Review found a trailing-newline line-limit boundary; its regression failed before
+fixing 120-line fenced inputs. Label wrapping/layout now reserves space for long
+Unicode labels and self-messages. Layout helpers were separated from React
+components to satisfy Fast Refresh lint rules. One initial browser test accidentally
+put the fixture's completion suffix on the closing fence; trailing whitespace is
+trimmed by chat submission, so adding concluding prose after the fence fixed the
+test input, not product Markdown parsing. No critical/important review
+findings remain. Full Mermaid syntax is intentionally not claimed.
+
+## Earlier rich-text verification
 
 - `pnpm check`: **133 tests in 21 files passed**. Rendering tests cover headings/tables/math/highlighting, raw HTML, unsafe links, image blocking, untrusted math commands, unknown languages, incomplete fences, invalid math, and literal currency/shell variables.
 - `pnpm test:e2e`: **24 Chromium tests passed**. Browser tests use actual streamed fixture responses, assert no tracking-image requests or script execution, copy/read the real clipboard, download and inspect exact code bytes, test wrap/expand controls, exercise clipboard-denial feedback, preserve incomplete code after Stop, and check a 375px viewport for horizontal overflow.

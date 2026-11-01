@@ -2,6 +2,12 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { RichText } from './rich-text';
+import { parseDiagram } from './diagrams';
+it('accepts 120 physical diagram lines with the terminating newline used by fenced code', () => {
+  const source = ['flowchart TD', ...Array<string>(119).fill('A')].join('\n');
+  expect(parseDiagram(`${source}\n`)).toEqual(parseDiagram(source));
+  expect(() => parseDiagram(`${source}\nA\n`)).toThrow(/120/);
+});
 const render = (text: string) =>
   renderToStaticMarkup(createElement(RichText, { text }));
 it('renders headings, tables, math, and highlighted code without evaluating code', () => {
@@ -39,4 +45,24 @@ it('keeps incomplete fences, unsupported languages, and invalid math readable du
   expect(html).toContain('&lt;script&gt;not executed&lt;/script&gt;');
   expect(html).toContain('Copy code');
   expect(() => render('$$\\unknowncommand{$$')).not.toThrow();
+});
+
+it('offers opt-in previews only for Mermaid while retaining escaped source and actions', () => {
+  const html = render(
+    '```mermaid\nflowchart TD\nA[onclick="bad()"] --> A\n```',
+  );
+  expect(html).toContain('Render diagram');
+  expect(html).not.toContain('<svg');
+  expect(html).toContain('Code block (mermaid)');
+  expect(html).toContain('Copy code');
+  expect(html).toContain('Download code');
+  expect(html).toContain('flowchart TD');
+  expect(html).toContain('--&gt; A');
+  expect(render('```text\nflowchart TD\nA --> B\n```')).not.toContain(
+    'Render diagram',
+  );
+  const invalid = render('```mermaid\n<script>bad</script>\n');
+  expect(invalid).toContain('&lt;script&gt;bad&lt;/script&gt;');
+  expect(invalid).toContain('Render diagram');
+  expect(invalid).not.toContain('<svg');
 });

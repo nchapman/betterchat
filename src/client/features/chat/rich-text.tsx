@@ -13,6 +13,7 @@ import rehypeHighlight from 'rehype-highlight';
 import { copyText, downloadText } from '../../platform/text-actions';
 import 'katex/dist/katex.min.css';
 import './rich-text.css';
+import { DiagramPreview } from './diagram-preview';
 
 export function CopyText({ text, label }: { text: string; label: string }) {
   const [feedback, setFeedback] = useState('');
@@ -45,6 +46,7 @@ function plainText(children: ReactNode): string {
     .join('');
 }
 const extensions: Record<string, string> = {
+  mermaid: 'mmd',
   javascript: 'js',
   js: 'js',
   typescript: 'ts',
@@ -121,6 +123,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
           {expanded ? 'Collapse code' : 'Expand code'}
         </button>
       </div>
+      {language === 'mermaid' && <DiagramPreview source={text} />}
       {error && <p role="alert">{error}</p>}
       <pre
         tabIndex={0}

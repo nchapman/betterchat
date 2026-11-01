@@ -131,6 +131,146 @@ test('renders safe rich text and copies/downloads the original code without leak
   );
 });
 
+test('renders bounded diagrams only on request without network activity or losing source code', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let trackingRequests = 0;
+  await page.route('https://tracker.invalid/**', (route) => {
+    trackingRequests++;
+    return route.abort();
+  });
+  await openChat(page);
+  const flow = `flowchart TD\nA[Draft 🪐] -->|approve| B[Publish]\nB --> A\nC[${'🪐'.repeat(100)}]`;
+  const sequence = `sequenceDiagram\nparticipant Reader\nparticipant API as Service\nReader->>API: Fetch https://tracker.invalid/pixel\nAPI-->>Reader: Ready\nAPI->>API: ${'界'.repeat(100)}`;
+  const unsupported =
+    'flowchart TD\nA[Start] --> B[End]\nclick A "https://tracker.invalid/escape"';
+  await send(
+    page,
+    `Diagram examples:\n\n\`\`\`mermaid\n${flow}\n\`\`\`\n\n\`\`\`mermaid\n${sequence}\n\`\`\`\n\n\`\`\`mermaid\n${unsupported}\n\`\`\`\n\nEnd diagrams.`,
+  );
+  await expect(status(page)).toHaveText('Ready');
+  const answer = page.locator('.assistant-message');
+  const blocks = answer.getByRole('group', {
+    name: 'Code block (mermaid)',
+    exact: true,
+  });
+  await expect(blocks).toHaveCount(3);
+  await expect(answer.getByRole('img')).toHaveCount(0);
+  const first = blocks.nth(0);
+  await first
+    .getByRole('button', { name: 'Render diagram', exact: true })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(
+    first.getByRole('img', { name: 'Flowchart', exact: true }),
+  ).toBeVisible();
+  await expect(first.locator('pre')).toHaveText(`${flow}\n`);
+  await first
+    .getByRole('button', { name: 'Hide diagram', exact: true })
+    .click();
+  await expect(first.getByRole('img')).toHaveCount(0);
+  await first
+    .getByRole('button', { name: 'Render diagram', exact: true })
+    .click();
+  await blocks
+    .nth(1)
+    .getByRole('button', { name: 'Render diagram', exact: true })
+    .click();
+  await expect(
+    blocks.nth(1).getByRole('img', { name: 'Sequence diagram', exact: true }),
+  ).toBeVisible();
+  await blocks
+    .nth(2)
+    .getByRole('button', { name: 'Render diagram', exact: true })
+    .click();
+  await expect(blocks.nth(2).getByRole('alert')).toContainText(
+    'Diagram unavailable:',
+  );
+  await expect(blocks.nth(2).getByRole('img')).toHaveCount(0);
+  await expect(blocks.nth(2).locator('pre')).toHaveText(`${unsupported}\n`);
+  await expect(
+    answer.locator('svg a, svg image, svg foreignObject, svg script'),
+  ).toHaveCount(0);
+  expect(trackingRequests).toBe(0);
+  const clippedLabels = await answer
+    .locator('svg[role="img"]')
+    .evaluateAll((elements) => {
+      const outside = (
+        a: DOMRect,
+        b: { x: number; y: number; width: number; height: number },
+      ) =>
+        a.x < b.x - 1 ||
+        a.y < b.y - 1 ||
+        a.x + a.width > b.x + b.width + 1 ||
+        a.y + a.height > b.y + b.height + 1;
+      return elements.flatMap((element) => {
+        const svg = element as SVGSVGElement;
+        const clipped = [...svg.querySelectorAll('text')].filter((text) =>
+          outside(text.getBBox(), svg.viewBox.baseVal),
+        );
+        const overflowingNodes = [...svg.querySelectorAll('g')].filter(
+          (group) => {
+            const box = group.querySelector(
+              ':scope > rect',
+            ) as SVGRectElement | null;
+            const text = group.querySelector(
+              ':scope > text',
+            ) as SVGTextElement | null;
+            return box && text && outside(text.getBBox(), box.getBBox());
+          },
+        );
+        return [...clipped, ...overflowingNodes].map(
+          (element) => element.textContent,
+        );
+      });
+    });
+  expect(clippedLabels).toEqual([]);
+  const downloadEvent = page.waitForEvent('download');
+  await first
+    .getByRole('button', { name: 'Download code', exact: true })
+    .click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe('code.mmd');
+  const path = testInfo.outputPath('diagram.mmd');
+  await download.saveAs(path);
+  expect(await readFile(path, 'utf8')).toBe(`${flow}\n`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+});
+
+test('invalidates a diagram preview when the streamed source changes and preserves unsupported code', async ({
+  page,
+  request,
+}) => {
+  await openChat(page);
+  const prompt = '[hold]\n\n```mermaid\nflowchart LR\nA[Before] --> B[After]';
+  await send(page, prompt);
+  await expect(status(page)).toHaveText('Generating');
+  const block = page
+    .locator('.assistant-message')
+    .getByRole('group', { name: 'Code block (mermaid)', exact: true });
+  await block
+    .getByRole('button', { name: 'Render diagram', exact: true })
+    .click();
+  await expect(
+    block.getByRole('img', { name: 'Flowchart', exact: true }),
+  ).toBeVisible();
+  expect(
+    (
+      await request.post('http://127.0.0.1:4175/release', { data: { prompt } })
+    ).ok(),
+  ).toBe(true);
+  await expect(status(page)).toHaveText('Ready');
+  await expect(block.getByRole('img')).toHaveCount(0);
+  await block
+    .getByRole('button', { name: 'Render diagram', exact: true })
+    .click();
+  await expect(block.getByRole('alert')).toContainText('Diagram unavailable:');
+  await expect(block.locator('pre')).toContainText('B[After] — done.');
+});
+
 test('keeps an incomplete streamed code fence readable and copyable after Stop', async ({
   page,
 }) => {

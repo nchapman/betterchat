@@ -50,8 +50,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
 - Recoverable attachment selections and richer draft portability. Text composer/edit
   drafts and uncertain submission IDs now survive reloads, scoped by backend URL,
   server identity, account, and conversation; see `drafts.md`.
-- Safe diagrams, explicit reasoning presentation, broader model
-  capability overrides/policies, and member endpoint-configuration policy.
+- Explicit reasoning presentation, broader model capability overrides/policies,
+  and member endpoint-configuration policy. Safe explicit previews now support a
+  bounded flowchart/sequence subset; see `diagrams.md` for syntax and limitations.
 - Complete accessibility, keyboard/mobile-keyboard, theme/reduced-motion and
   long-transcript performance gates. Existing scrolling and mobile geometry are
   not substitutes for the complete acceptance matrix.

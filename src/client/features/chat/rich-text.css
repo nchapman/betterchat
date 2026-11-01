@@ -137,3 +137,34 @@
 .rich-text .hljs-built_in {
   color: #285fa1;
 }
+.diagram-preview {
+  max-width: 100%;
+  max-height: 32rem;
+  overflow: auto;
+  color: var(--text, currentColor);
+  background: var(--surface, Canvas);
+}
+.diagram-preview svg {
+  display: block;
+  font:
+    12px system-ui,
+    sans-serif;
+}
+.diagram-preview rect {
+  fill: var(--tint, Canvas);
+  stroke: currentColor;
+}
+.diagram-preview path {
+  fill: none;
+  stroke: currentColor;
+}
+.diagram-preview marker path {
+  fill: currentColor;
+}
+.diagram-preview text {
+  fill: currentColor;
+}
+.diagram-lifeline,
+.diagram-reply {
+  stroke-dasharray: 5 4;
+}
