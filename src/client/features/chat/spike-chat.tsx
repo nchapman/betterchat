@@ -219,6 +219,7 @@ function AssistantMessage() {
 }
 
 import type { Project } from '../../../shared/projects';
+import type { Preferences } from '../../../shared/context';
 
 export function ChatSession({
   client,
@@ -229,6 +230,7 @@ export function ChatSession({
   focusMessage,
   allowModelSelection = false,
   project,
+  preferences,
 }: {
   client: ReturnType<typeof createChatClient>;
   initial: Conversation;
@@ -238,6 +240,7 @@ export function ChatSession({
   focusMessage?: { id: string; request: number } | undefined;
   allowModelSelection?: boolean;
   project?: Project | undefined;
+  preferences?: Preferences | undefined;
 }) {
   const [store] = useState(() => new ChatStore(client, initial));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -292,13 +295,25 @@ export function ChatSession({
     ((conversation.run?.providerId ?? '') === providerId
       ? conversation.run?.model
       : undefined) ??
+    (conversation.settings?.model || undefined) ??
     (project?.model || undefined) ??
+    (preferences?.model || undefined) ??
     provider?.model ??
     modelCatalog?.defaultModel ??
     '';
   const modelOptionsId = useId();
   const modelMetadata = modelCatalog?.models.find((item) => item.id === model);
-  const selectedModel = allowModelSelection ? model : undefined;
+  // Leave provider fallback resolution to the server when defaults have not loaded.
+  const selectedModel = allowModelSelection
+    ? (modelOverride ??
+      ((conversation.run?.providerId ?? '') === providerId
+        ? conversation.run?.model
+        : undefined) ??
+      (conversation.settings?.model ||
+        project?.model ||
+        preferences?.model ||
+        undefined))
+    : undefined;
   useEffect(() => {
     void store.connect();
     return store.close;
@@ -364,8 +379,8 @@ export function ChatSession({
               Project: {project?.name ?? 'Unavailable — reload projects'}
             </summary>
             <p>
-              Instructions for the next response (resolved on the server when
-              sending):
+              Project defaults (conversation overrides may replace these;
+              inspect Context and instructions for resolved settings):
             </p>
             <pre>{project?.instructions || 'No project instructions.'}</pre>
             <p>
@@ -380,6 +395,27 @@ export function ChatSession({
             <summary>Instructions used for last response</summary>
             <pre>
               {conversation.run.instructions || 'No custom instructions.'}
+            </pre>
+          </details>
+        )}
+        {conversation.run?.context && (
+          <details className="project-context">
+            <summary>Run context and usage</summary>
+            <p>
+              Estimated input: {conversation.run.context.estimatedInputTokens}{' '}
+              tokens (UTF-8 heuristic, not measured).
+            </p>
+            <p>
+              Instruction source: {conversation.run.context.instructionSource};
+              included messages: {conversation.run.context.messageIds.length};
+              compacted: {conversation.run.context.compaction ? 'yes' : 'no'}.
+            </p>
+            <pre>Settings: {JSON.stringify(conversation.run.parameters)}</pre>
+            <pre>
+              Provider-reported usage:{' '}
+              {conversation.run.usage
+                ? JSON.stringify(conversation.run.usage)
+                : 'not available'}
             </pre>
           </details>
         )}

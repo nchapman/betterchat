@@ -5,6 +5,7 @@ import {
   conversationSchema,
 } from './chat.js';
 import { projectSchema } from './projects.js';
+import { assembleContext } from './context.js';
 
 export const MAX_BACKUP_BYTES = 8_000_000;
 const portableConversationSchema = conversationSchema
@@ -13,7 +14,7 @@ const portableConversationSchema = conversationSchema
       .extend({ text: z.string().max(32_000) })
       .strict()
       .array()
-      .max(40),
+      .max(41),
     run: chatRunSchema
       .extend({
         error: z.string().max(1000).optional(),
@@ -46,6 +47,24 @@ export const backupSchema = z
         message: 'Duplicate project or conversation IDs.',
       });
     for (const conversation of backup.conversations) {
+      const ids = new Set(conversation.messages.map((message) => message.id));
+      if (
+        conversation.run?.context?.messageIds.some((id) => !ids.has(id)) ||
+        (conversation.run?.context?.compaction &&
+          !ids.has(conversation.run.context.compaction.fromMessageId))
+      )
+        context.addIssue({
+          code: 'custom',
+          message: 'Invalid recorded context reference.',
+        });
+      try {
+        assembleContext(conversation, { instructions: '', model: '' });
+      } catch {
+        context.addIssue({
+          code: 'custom',
+          message: 'Invalid compaction boundary.',
+        });
+      }
       if (conversation.projectId && !projects.has(conversation.projectId))
         context.addIssue({
           code: 'custom',

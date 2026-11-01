@@ -64,6 +64,10 @@ export class ModelCatalogService {
     private readonly now: () => number = Date.now,
   ) {}
 
+  get defaultModel() {
+    return this.config.model;
+  }
+
   list(): Promise<ModelCatalog> {
     if (this.cached && this.cached.expiresAt > this.now())
       return Promise.resolve(this.cached.value);

@@ -17,6 +17,7 @@ import { ModelCatalogService } from './services/model-catalog.js';
 import { ProviderService } from './services/providers.js';
 import { ProjectService } from './services/projects.js';
 import { PortabilityService } from './services/portability.js';
+import { PreferenceService } from './services/preferences.js';
 import { SecretBox, loadSecretKey } from './services/secret-box.js';
 import { providers as providerTable } from './db/schema.js';
 
@@ -80,6 +81,7 @@ const app = createApp({
   providers,
   projects: new ProjectService(database.db),
   portability: new PortabilityService(database.db),
+  preferences: new PreferenceService(database.db),
   ...(spikeConfig
     ? {
         models: new ModelCatalogService({

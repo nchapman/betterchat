@@ -95,7 +95,11 @@ function fixture() {
     for (const project of backup.projects)
       database.db
         .insert(projects)
-        .values({ ...project, ownerId: actor })
+        .values({
+          ...project,
+          ownerId: actor,
+          parameters: JSON.stringify(project.parameters ?? {}),
+        })
         .run();
     for (const state of backup.conversations) persistence.create(actor, state);
   }

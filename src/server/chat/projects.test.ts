@@ -6,6 +6,8 @@ import { afterEach, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { sessions, users } from '../db/schema.js';
 import { ProjectService } from '../services/projects.js';
+import { PreferenceService } from '../services/preferences.js';
+import { PortabilityService } from '../services/portability.js';
 import { AccountService } from '../services/accounts.js';
 import { ConversationService } from '../spike/conversations.js';
 import type { Generate } from '../spike/provider.js';
@@ -13,6 +15,7 @@ import { SqliteConversationPersistence } from './persistence.js';
 import { createApp } from '../app.js';
 import { SESSION_COOKIE_NAME } from '../routes/auth.js';
 import type { Conversation } from '../../shared/chat.js';
+import { contextPreviewSchema } from '../../shared/context.js';
 
 const cleanups: (() => void)[] = [];
 afterEach(() =>
@@ -57,6 +60,7 @@ function fixture(
       .run();
   }
   const projects = new ProjectService(database.db);
+  const preferences = new PreferenceService(database.db);
   const chat = new ConversationService(
     generate,
     2000,
@@ -67,6 +71,7 @@ function fixture(
     serverId: database.serverId,
     chat,
     projects,
+    preferences,
     accounts: {
       service: new AccountService(database.db),
       setupToken: 'unused',
@@ -86,7 +91,17 @@ function fixture(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  return { dir, database, owner, other, projects, chat, app, request };
+  return {
+    dir,
+    database,
+    owner,
+    other,
+    projects,
+    preferences,
+    chat,
+    app,
+    request,
+  };
 }
 async function terminal(
   chat: ConversationService,
@@ -346,4 +361,331 @@ it('freezes project instructions per run, keeps replay idempotent, and lets expl
     new SqliteConversationPersistence(reopened.db).load(f.owner, state.id)?.run
       ?.instructions,
   ).toBe('New project instructions.');
+});
+
+it('previews and backs up the maximum reachable transcript after an empty failed response', async () => {
+  let attempts = 0;
+  const f = fixture(async function* () {
+    if (attempts++ > 0) yield { type: 'text', text: 'answer' };
+    yield { type: 'finish', reason: 'stop' };
+  });
+  let state = f.chat.create(f.owner);
+  for (let index = 0; index < 21; index++) {
+    f.chat.command(
+      state.id,
+      {
+        action: 'send',
+        text: `question ${index}`,
+        revision: state.revision,
+        requestId: randomUUID(),
+      },
+      f.owner,
+    );
+    state = await terminal(f.chat, state.id, f.owner);
+  }
+  expect(state.messages).toHaveLength(41);
+  const response = await f.request(
+    f.owner,
+    `/conversations/${state.id}/context`,
+  );
+  expect(
+    contextPreviewSchema.parse(await response.json()).context.messageIds,
+  ).toHaveLength(41);
+  const portability = new PortabilityService(f.database.db);
+  const result = portability.import(f.other, {
+    requestId: randomUUID(),
+    backup: portability.export(f.owner),
+  });
+  expect(
+    f.chat.snapshot(result.conversationIds[0]!, f.other).messages,
+  ).toHaveLength(41);
+});
+
+it('keeps global defaults private, revision checked, CSRF protected, and durable', async () => {
+  const f = fixture();
+  const settings = {
+    revision: 0,
+    instructions: 'Private global instructions',
+    model: 'fixture-model',
+    parameters: { temperature: 0.2, maxOutputTokens: 64 },
+  };
+  expect(
+    (await f.request(f.owner, '/preferences', 'POST', settings)).status,
+  ).toBe(200);
+  expect(
+    (await f.request(f.owner, '/preferences', 'POST', settings)).status,
+  ).toBe(409);
+  expect(await (await f.request(f.other, '/preferences')).json()).toMatchObject(
+    { revision: 0, instructions: '', parameters: {} },
+  );
+  expect(
+    (
+      await f.app.request('/api/v1/chat/preferences', {
+        method: 'POST',
+        headers: {
+          Cookie: `${SESSION_COOKIE_NAME}=${f.owner}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(settings),
+      })
+    ).status,
+  ).toBe(401);
+  expect(
+    (
+      await f.request(f.owner, '/preferences', 'POST', {
+        ...settings,
+        parameters: { temperature: 3 },
+      })
+    ).status,
+  ).toBe(400);
+  const reopened = openDatabase(f.dir);
+  cleanups.push(reopened.close);
+  expect(new PreferenceService(reopened.db).get(f.owner)).toMatchObject({
+    ...settings,
+    revision: 1,
+  });
+});
+
+it('applies all settings levels and compacts requests without changing transcripts, including backup remapping', async () => {
+  const seen: {
+    messages: { role: string; text: string }[];
+    model: string | undefined;
+    context: unknown;
+  }[] = [];
+  const f = fixture(async function* (messages, _signal, model, context) {
+    seen.push({
+      messages: messages.map(({ role, text }) => ({ role, text })),
+      model,
+      context,
+    });
+    yield { type: 'text', text: 'answer' };
+    yield {
+      type: 'finish',
+      reason: 'stop',
+      usage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
+    };
+  });
+  f.preferences.save(f.owner, {
+    revision: 0,
+    instructions: 'Global',
+    model: 'fixture-model',
+    parameters: { temperature: 0.2, contextWindow: 8192, maxOutputTokens: 64 },
+  });
+  const project = f.projects.save(f.owner, {
+    ...input,
+    instructions: 'Project',
+    model: 'fixture-alternate',
+    parameters: { maxOutputTokens: 128 },
+  });
+  let state = f.chat.create(f.owner, project.id);
+  state = await (
+    await f.request(f.owner, `/conversations/${state.id}/context`, 'POST', {
+      revision: state.revision,
+      settings: {
+        instructions: 'Conversation',
+        parameters: { temperature: 0.7 },
+      },
+    })
+  ).json();
+  for (const text of ['first question', 'second question']) {
+    expect(
+      (
+        await f.request(
+          f.owner,
+          `/conversations/${state.id}/commands`,
+          'POST',
+          {
+            action: 'send',
+            text,
+            revision: state.revision,
+            requestId: randomUUID(),
+          },
+        )
+      ).status,
+    ).toBe(202);
+    state = await terminal(f.chat, state.id, f.owner);
+  }
+  expect(state.run).toMatchObject({
+    instructions: 'Conversation',
+    model: 'fixture-alternate',
+    parameters: { temperature: 0.7, maxOutputTokens: 128, contextWindow: 8192 },
+    context: { instructionSource: 'conversation' },
+    usage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
+  });
+  const visible = structuredClone(state.messages);
+  const boundary = state.messages[2]!.id;
+  state = await (
+    await f.request(f.owner, `/conversations/${state.id}/context`, 'POST', {
+      revision: state.revision,
+      compaction: { fromMessageId: boundary, summary: 'Earlier facts.' },
+    })
+  ).json();
+  expect(state.messages).toEqual(visible);
+  const preview = await (
+    await f.request(f.owner, `/conversations/${state.id}/context`)
+  ).json();
+  expect(preview.context.messageIds).toEqual(
+    visible.slice(2).map((message) => message.id),
+  );
+  await f.request(f.owner, `/conversations/${state.id}/commands`, 'POST', {
+    action: 'send',
+    text: 'third question',
+    model: 'fixture-model',
+    revision: state.revision,
+    requestId: randomUUID(),
+  });
+  state = await terminal(f.chat, state.id, f.owner);
+  expect(seen[2]).toMatchObject({
+    model: 'fixture-model',
+    messages: [
+      {
+        role: 'user',
+        text: 'Earlier conversation summary (user-provided context):\nEarlier facts.',
+      },
+      { role: 'user', text: 'second question' },
+      { role: 'assistant', text: 'answer' },
+      { role: 'user', text: 'third question' },
+    ],
+  });
+  expect(state.messages.slice(0, 4)).toEqual(visible);
+  const portability = new PortabilityService(f.database.db);
+  const backup = portability.export(f.owner);
+  const result = portability.import(f.other, {
+    requestId: randomUUID(),
+    backup,
+  });
+  const copy = f.chat.snapshot(result.conversationIds[0]!, f.other);
+  expect(copy.compaction?.fromMessageId).toBe(copy.messages[2]!.id);
+  expect(copy.compaction?.fromMessageId).not.toBe(boundary);
+  expect(copy.run?.context?.compaction?.fromMessageId).toBe(
+    copy.messages[2]!.id,
+  );
+  expect(copy.run?.context?.messageIds).toEqual(
+    copy.messages.slice(2, 5).map((message) => message.id),
+  );
+  expect(copy.settings).toEqual(state.settings);
+  expect(f.projects.get(f.other, copy.projectId!).parameters).toEqual(
+    project.parameters,
+  );
+  const invalid = structuredClone(backup);
+  invalid.conversations[0]!.compaction!.fromMessageId = randomUUID();
+  expect(() =>
+    portability.import(f.other, { requestId: randomUUID(), backup: invalid }),
+  ).toThrow('Invalid version-1');
+  state = f.chat.updateContext(state.id, f.owner, {
+    revision: state.revision,
+    compaction: null,
+  });
+  expect(state.messages).toHaveLength(6);
+  expect(
+    (
+      await (
+        await f.request(f.owner, `/conversations/${state.id}/context`)
+      ).json()
+    ).context.messageIds,
+  ).toHaveLength(6);
+});
+
+it('rejects estimated overflow before changing history and rejects foreign, stale, or running context mutations', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const f = fixture(async function* () {
+    await gate;
+    yield { type: 'text', text: 'done' };
+    yield { type: 'finish', reason: 'stop' };
+  });
+  f.preferences.save(f.owner, {
+    revision: 0,
+    instructions: '',
+    model: '',
+    parameters: { contextWindow: 128, maxOutputTokens: 128 },
+  });
+  const original = f.chat.create(f.owner);
+  const command = {
+    action: 'send',
+    text: 'hello',
+    revision: 0,
+    requestId: randomUUID(),
+  };
+  expect(
+    (
+      await f.request(
+        f.owner,
+        `/conversations/${original.id}/commands`,
+        'POST',
+        command,
+      )
+    ).status,
+  ).toBe(409);
+  expect(f.chat.snapshot(original.id, f.owner)).toEqual(original);
+  f.preferences.save(f.owner, {
+    revision: 1,
+    instructions: '',
+    model: '',
+    parameters: { contextWindow: 8192, maxOutputTokens: 64 },
+  });
+  expect(
+    (
+      await f.request(
+        f.owner,
+        `/conversations/${original.id}/commands`,
+        'POST',
+        command,
+      )
+    ).status,
+  ).toBe(202);
+  let current = f.chat.snapshot(original.id, f.owner);
+  expect(
+    (
+      await f.request(
+        f.owner,
+        `/conversations/${original.id}/context`,
+        'POST',
+        { revision: current.revision, settings: { instructions: 'blocked' } },
+      )
+    ).status,
+  ).toBe(409);
+  release();
+  current = await terminal(f.chat, original.id, f.owner);
+  expect(
+    (
+      await f.request(
+        f.owner,
+        `/conversations/${original.id}/context`,
+        'POST',
+        { revision: 0, settings: {} },
+      )
+    ).status,
+  ).toBe(409);
+  expect(
+    (await f.request(f.other, `/conversations/${original.id}/context`)).status,
+  ).toBe(404);
+  expect(
+    (
+      await f.request(
+        f.other,
+        `/conversations/${original.id}/context`,
+        'POST',
+        { revision: current.revision, settings: {} },
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await f.request(
+        f.owner,
+        `/conversations/${original.id}/context`,
+        'POST',
+        {
+          revision: current.revision,
+          compaction: {
+            fromMessageId: current.messages[0]!.id,
+            summary: 'bad boundary',
+          },
+        },
+      )
+    ).status,
+  ).toBe(409);
 });

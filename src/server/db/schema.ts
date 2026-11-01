@@ -113,6 +113,7 @@ export const projects = sqliteTable(
     name: text('name').notNull(),
     instructions: text('instructions').notNull(),
     model: text('model').notNull(),
+    parameters: text('parameters').notNull().default('{}'),
     revision: integer('revision').notNull().default(0),
   },
   (table) => [index('projects_owner_id_idx').on(table.ownerId)],
@@ -135,6 +136,13 @@ export const backupImports = sqliteTable(
     ),
   ],
 );
+
+export const preferences = sqliteTable('preferences', {
+  ownerId: text('owner_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  state: text('state').notNull(),
+});
 
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;

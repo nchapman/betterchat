@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { modelIdSchema } from './models.js';
+import {
+  generationParametersSchema,
+  conversationSettingsSchema,
+  compactionSchema,
+  contextSnapshotSchema,
+  usageSchema,
+} from './context.js';
 
 // App-owned, deliberately text-only spike contracts. No assistant-ui/AI SDK
 // state is persisted or accepted as authoritative conversation history.
@@ -18,6 +25,9 @@ export const chatRunSchema = z.object({
   error: z.string().optional(),
   finishReason: z.string().optional(),
   instructions: z.string().max(8000).optional(),
+  parameters: generationParametersSchema.optional(),
+  context: contextSnapshotSchema.optional(),
+  usage: usageSchema.optional(),
   model: modelIdSchema.optional(),
   providerId: z.uuid().optional(),
 });
@@ -28,6 +38,8 @@ export const conversationSchema = z.object({
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
   projectId: z.uuid().nullable().optional(),
+  settings: conversationSettingsSchema.optional(),
+  compaction: compactionSchema.nullable().optional(),
   messages: z.array(chatMessageSchema),
   run: chatRunSchema.nullable(),
 });

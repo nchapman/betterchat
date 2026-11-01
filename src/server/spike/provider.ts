@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { streamText } from 'ai';
-import type { ChatMessage } from '../../shared/chat.js';
+import type { ChatMessage, Conversation } from '../../shared/chat.js';
+import type { GenerationParameters } from '../../shared/context.js';
 type ProviderConfig = {
   baseURL: string;
   model: string;
@@ -9,12 +10,22 @@ type ProviderConfig = {
 };
 
 export type ModelEvent =
-  { type: 'text'; text: string } | { type: 'finish'; reason: string };
+  | { type: 'text'; text: string }
+  | {
+      type: 'finish';
+      reason: string;
+      usage?: NonNullable<Conversation['run']>['usage'];
+    };
 export type Generate = (
   messages: ChatMessage[],
   signal: AbortSignal,
   model?: string,
-  context?: { ownerId?: string; providerId?: string; instructions?: string },
+  context?: {
+    ownerId?: string;
+    providerId?: string;
+    instructions?: string;
+    parameters?: GenerationParameters;
+  },
 ) => AsyncIterable<ModelEvent>;
 
 export function createGenerator(config: ProviderConfig): Generate {
@@ -32,7 +43,10 @@ export function createGenerator(config: ProviderConfig): Generate {
       ...(context?.instructions ? { system: context.instructions } : {}),
       messages: messages.map(({ role, text }) => ({ role, content: text })),
       abortSignal: signal,
-      maxOutputTokens: 2_048,
+      maxOutputTokens: context?.parameters?.maxOutputTokens ?? 2048,
+      ...(context?.parameters?.temperature !== undefined
+        ? { temperature: context.parameters.temperature }
+        : {}),
       maxRetries: 0,
       // SDK defaults log raw provider errors. Surface a redacted error at our boundary.
       onError: () => {},
@@ -40,8 +54,24 @@ export function createGenerator(config: ProviderConfig): Generate {
     for await (const part of result.stream) {
       if (part.type === 'error') throw new Error('Provider generation failed');
       if (part.type === 'text-delta') yield { type: 'text', text: part.text };
-      if (part.type === 'finish')
-        yield { type: 'finish', reason: part.finishReason };
+      if (part.type === 'finish') {
+        const reported = part.totalUsage;
+        const usage = Object.fromEntries(
+          ['inputTokens', 'outputTokens', 'totalTokens'].flatMap((key) => {
+            const value = reported[key as keyof typeof reported];
+            return typeof value === 'number' &&
+              Number.isSafeInteger(value) &&
+              value >= 0
+              ? [[key, value]]
+              : [];
+          }),
+        );
+        yield {
+          type: 'finish',
+          reason: part.finishReason,
+          ...(Object.keys(usage).length ? { usage } : {}),
+        };
+      }
     }
   };
 }

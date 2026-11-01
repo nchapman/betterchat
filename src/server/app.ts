@@ -13,6 +13,7 @@ import type { ModelCatalogService } from './services/model-catalog.js';
 import type { ProviderService } from './services/providers.js';
 import type { ProjectService } from './services/projects.js';
 import type { PortabilityService } from './services/portability.js';
+import type { PreferenceService } from './services/preferences.js';
 
 export interface AppOptions {
   serverId: string;
@@ -23,6 +24,7 @@ export interface AppOptions {
   providers?: ProviderService;
   projects?: ProjectService;
   portability?: PortabilityService;
+  preferences?: PreferenceService;
   accounts?: {
     service: AccountService;
     setupToken: string;
@@ -39,6 +41,7 @@ export function createApp({
   providers,
   projects,
   portability,
+  preferences,
   accounts,
 }: AppOptions) {
   const app = new Hono();
@@ -80,6 +83,7 @@ export function createApp({
         providers,
         projects,
         portability,
+        preferences,
       ),
     );
   // API misses must never fall through to the frontend's HTML fallback.

@@ -10,6 +10,12 @@ import type {
   HistorySearchResult,
 } from '../../shared/history.js';
 
+import {
+  assembleContext,
+  type ContextUpdate,
+  type Defaults,
+} from '../../shared/context.js';
+
 export class ChatError extends Error {
   constructor(
     public readonly status: 404 | 409 | 429,
@@ -178,6 +184,44 @@ export class ConversationService {
     return this.snapshot(id, ownerId);
   }
 
+  updateContext(id: string, ownerId: string, input: ContextUpdate) {
+    const entry = this.entry(id, ownerId);
+    if (entry.state.revision !== input.revision)
+      throw new ChatError(
+        409,
+        'Conversation changed. Reload before changing context.',
+      );
+    if (entry.state.run?.status === 'running')
+      throw new ChatError(
+        409,
+        'Stop or finish the response before changing context.',
+      );
+    const previous = entry.state;
+    const state = {
+      ...previous,
+      ...(input.settings !== undefined ? { settings: input.settings } : {}),
+      ...(input.compaction !== undefined
+        ? { compaction: input.compaction }
+        : {}),
+    };
+    try {
+      assembleContext(state, { instructions: '', model: '' });
+    } catch {
+      throw new ChatError(
+        409,
+        'Choose a retained user message after the first message for compaction.',
+      );
+    }
+    entry.state = state;
+    try {
+      this.publish(entry);
+    } catch (cause) {
+      entry.state = previous;
+      throw cause;
+    }
+    return this.snapshot(id, ownerId);
+  }
+
   delete(id: string, ownerId: string) {
     const cached = this.entries.get(id);
     if (cached && cached.ownerId !== ownerId)
@@ -236,7 +280,7 @@ export class ConversationService {
     id: string,
     command: ChatCommand,
     ownerId?: string,
-    defaults?: { model: string; instructions: string },
+    defaults?: Defaults,
   ): Conversation {
     const entry = this.entry(id, ownerId);
     const hash = createHash('sha256')
@@ -255,8 +299,8 @@ export class ConversationService {
         );
       return this.snapshot(id, ownerId);
     }
-    const state = entry.state;
-    const originalState = structuredClone(state);
+    const originalState = entry.state;
+    const state = structuredClone(originalState);
     if (state.revision !== command.revision)
       throw new ChatError(
         409,
@@ -306,12 +350,27 @@ export class ConversationService {
     }
     const replacesResponse = state.messages.at(-1)?.role === 'assistant';
     if (replacesResponse) state.messages.at(-1)!.outdated = true;
-    const modelMessages = structuredClone(
-      state.messages.filter((message) => !message.outdated),
-    );
+    const effective = defaults ?? { instructions: '', model: '' };
+    const parameters = {
+      ...effective.parameters,
+      maxOutputTokens: effective.parameters?.maxOutputTokens ?? 2048,
+    };
+    const context = assembleContext(state, effective);
+    if (
+      parameters.contextWindow &&
+      context.snapshot.estimatedInputTokens + parameters.maxOutputTokens >
+        parameters.contextWindow
+    )
+      throw new ChatError(
+        409,
+        'Estimated context exceeds the configured limit. Compact history, lower the output budget, or correct the context limit.',
+      );
+    const modelMessages = context.messages;
     const model = command.model ?? (defaults?.model || undefined);
     const run: NonNullable<Conversation['run']> = {
       ...(model ? { model } : {}),
+      parameters,
+      context: context.snapshot,
       ...(defaults?.instructions
         ? { instructions: defaults.instructions }
         : {}),
@@ -322,6 +381,7 @@ export class ConversationService {
       replacesResponse,
     };
     state.run = run;
+    entry.state = state;
     entry.commands.set(command.requestId, hash);
     try {
       this.publish(entry, { requestId: command.requestId, hash });
@@ -379,11 +439,13 @@ export class ConversationService {
           ...(entry.ownerId ? { ownerId: entry.ownerId } : {}),
           ...(run.providerId ? { providerId: run.providerId } : {}),
           ...(run.instructions ? { instructions: run.instructions } : {}),
+          ...(run.parameters ? { parameters: run.parameters } : {}),
         },
       )) {
         if (controller.signal.aborted || entry.state.run !== run) break;
         if (event.type === 'finish') {
           finishReason = event.reason;
+          if (event.usage) run.usage = event.usage;
           continue;
         }
         if (!event.text) continue;

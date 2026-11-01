@@ -25,6 +25,7 @@ export class ProjectService {
           instructions: row.instructions,
           model: row.model,
           revision: row.revision,
+          parameters: JSON.parse(row.parameters) as unknown,
         }),
       );
   }
@@ -42,6 +43,7 @@ export class ProjectService {
       instructions: row.instructions,
       model: row.model,
       revision: row.revision,
+      parameters: JSON.parse(row.parameters) as unknown,
     });
   }
 
@@ -61,6 +63,7 @@ export class ProjectService {
             name: data.name,
             instructions: data.instructions,
             model: data.model,
+            parameters: JSON.stringify(data.parameters ?? {}),
             revision: current.revision + 1,
           })
           .where(and(eq(projects.id, id), eq(projects.ownerId, ownerId)))
@@ -82,11 +85,16 @@ export class ProjectService {
         name: data.name,
         instructions: data.instructions,
         model: data.model,
+        parameters: data.parameters ?? {},
         revision: 0,
       };
       this.db
         .insert(projects)
-        .values({ ...project, ownerId })
+        .values({
+          ...project,
+          ownerId,
+          parameters: JSON.stringify(project.parameters),
+        })
         .run();
       return project;
     });

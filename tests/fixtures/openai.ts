@@ -5,6 +5,8 @@ import { z } from 'zod';
 const requestSchema = z.object({
   model: z.enum(['fixture-model', 'fixture-alternate']),
   stream: z.literal(true),
+  max_tokens: z.number().int().positive().optional(),
+  temperature: z.number().optional(),
   messages: z.array(
     z.object({
       role: z.enum(['system', 'user', 'assistant']),
@@ -21,6 +23,8 @@ export function createOpenAIFixture() {
     prompt: string;
     messages: { role: string; content: string }[];
     aborted: boolean;
+    maxTokens?: number | undefined;
+    temperature?: number | undefined;
   }[] = [];
   const held = new Map<string, Set<() => void>>();
   const app = new Hono();
@@ -59,6 +63,8 @@ export function createOpenAIFixture() {
       prompt,
       messages,
       model: parsed.data.model,
+      maxTokens: parsed.data.max_tokens,
+      temperature: parsed.data.temperature,
       aborted: false,
     };
     requests.push(record);
@@ -101,6 +107,15 @@ export function createOpenAIFixture() {
             object: 'chat.completion.chunk',
             created: 1,
             model: 'fixture-model',
+            ...(finishReason
+              ? {
+                  usage: {
+                    prompt_tokens: 12,
+                    completion_tokens: 7,
+                    total_tokens: 19,
+                  },
+                }
+              : {}),
             choices: [
               {
                 index: 0,

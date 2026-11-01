@@ -78,15 +78,20 @@ describe('gated streaming slice over the actual AI SDK/provider boundary', () =>
     service.command(state.id, command(state, 'project request'), undefined, {
       model: 'fixture-alternate',
       instructions: 'Answer with concise research notes.',
+      parameters: { temperature: 0.4, maxOutputTokens: 64 },
     });
     const done = await terminal(state.id);
     expect(done.run).toMatchObject({
       status: 'completed',
       model: 'fixture-alternate',
       instructions: 'Answer with concise research notes.',
+      parameters: { temperature: 0.4, maxOutputTokens: 64 },
+      usage: { inputTokens: 12, outputTokens: 7, totalTokens: 19 },
     });
     expect(fixture.requests[0]).toMatchObject({
       model: 'fixture-alternate',
+      maxTokens: 64,
+      temperature: 0.4,
       messages: [
         { role: 'system', content: 'Answer with concise research notes.' },
         { role: 'user', content: 'project request' },

@@ -48,12 +48,13 @@ export class PortabilityService {
         version: 1,
         exportedAt: new Date().toISOString(),
         projects: projectRows.map(
-          ({ id, name, instructions, model, revision }) => ({
+          ({ id, name, instructions, model, revision, parameters }) => ({
             id,
             name,
             instructions,
             model,
             revision,
+            parameters: JSON.parse(parameters) as unknown,
           }),
         ),
         conversations: states,
@@ -142,6 +143,7 @@ export class PortabilityService {
           .insert(projects)
           .values({
             ...project,
+            parameters: JSON.stringify(project.parameters ?? {}),
             id: projectIds.get(project.id)!,
             revision: 0,
             ownerId,
@@ -152,6 +154,15 @@ export class PortabilityService {
         conversationIds: [],
       };
       for (const source of backup.conversations) {
+        const messageIds = new Map(
+          source.messages.map((message) => [message.id, randomUUID()]),
+        );
+        const remapCompaction = (
+          compaction: NonNullable<Conversation['compaction']>,
+        ) => ({
+          ...compaction,
+          fromMessageId: messageIds.get(compaction.fromMessageId)!,
+        });
         const state: Conversation = {
           ...source,
           id: randomUUID(),
@@ -161,12 +172,32 @@ export class PortabilityService {
             : {}),
           messages: source.messages.map((message) => ({
             ...message,
-            id: randomUUID(),
+            id: messageIds.get(message.id)!,
           })),
+          ...(source.compaction
+            ? { compaction: remapCompaction(source.compaction) }
+            : {}),
           run: source.run
             ? {
                 ...source.run,
                 id: randomUUID(),
+                ...(source.run.context
+                  ? {
+                      context: {
+                        ...source.run.context,
+                        messageIds: source.run.context.messageIds.map((id) =>
+                          messageIds.get(id)!,
+                        ),
+                        ...(source.run.context.compaction
+                          ? {
+                              compaction: remapCompaction(
+                                source.run.context.compaction,
+                              ),
+                            }
+                          : {}),
+                      },
+                    }
+                  : {}),
                 ...(source.run.status === 'running'
                   ? {
                       status: 'failed' as const,

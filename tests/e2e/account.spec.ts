@@ -772,6 +772,202 @@ test('downloads a private text backup and safely retries an additive import with
   ).toHaveCount(2);
 });
 
+test('resolves instructions, compacts only model context, and displays recorded settings and usage', async ({
+  page,
+  request,
+}) => {
+  const marker = crypto.randomUUID().slice(0, 8),
+    first = `old context ${marker}`,
+    recent = `recent context ${marker}`,
+    newest = `new context ${marker}`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' }),
+    setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account
+    .getByRole('button', { name: 'Global defaults', exact: true })
+    .click();
+  const global = page.getByRole('dialog', {
+    name: 'Global defaults',
+    exact: true,
+  });
+  await global
+    .getByLabel('Global instructions')
+    .fill(`Global instruction ${marker}`);
+  await global.getByLabel('Temperature', { exact: true }).fill('0.2');
+  await global.getByLabel('Maximum output tokens', { exact: true }).fill('64');
+  await global
+    .getByLabel('Context window override', { exact: true })
+    .fill('8192');
+  await global
+    .getByRole('button', { name: 'Save global defaults', exact: true })
+    .click();
+  await expect(global).not.toBeVisible();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account
+      .getByRole('button', { name: 'New conversation', exact: true })
+      .and(page.locator('[aria-current="page"]')),
+  ).toBeVisible();
+  for (const text of [first, recent]) {
+    await account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .fill(text);
+    await account.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(
+      account.getByText(`Fixture: ${text} — done.`, { exact: true }),
+    ).toBeVisible();
+  }
+  await account
+    .getByRole('button', { name: 'Context and instructions', exact: true })
+    .click();
+  const context = page.getByRole('dialog', {
+    name: 'Context and instructions',
+    exact: true,
+  });
+  const preview = context.getByRole('region', {
+    name: 'Active context preview',
+  });
+  await expect(preview).toContainText('Instruction source: global');
+  await context
+    .getByRole('checkbox', {
+      name: 'Override inherited instructions',
+      exact: true,
+    })
+    .check();
+  await context
+    .getByLabel('Conversation instructions', { exact: true })
+    .fill(`Conversation instruction ${marker}`);
+  await context.getByLabel('Temperature', { exact: true }).fill('0.7');
+  let failPreview = true;
+  await page.route('**/api/v1/chat/conversations/*/context', (route) => {
+    if (route.request().method() === 'GET' && failPreview) {
+      failPreview = false;
+      return route.abort('failed');
+    }
+    return route.continue();
+  });
+  await context
+    .getByRole('button', { name: 'Save conversation settings', exact: true })
+    .click();
+  await expect(context.getByRole('alert')).toHaveText(
+    'Saved, but the context preview could not reload. Reload context to inspect the current settings.',
+  );
+  await expect(preview).not.toBeVisible();
+  await context
+    .getByRole('button', { name: 'Reload context', exact: true })
+    .click();
+  await expect(preview).toContainText('Instruction source: conversation');
+  await context
+    .getByRole('combobox', { name: 'Retain context from', exact: true })
+    .selectOption({ label: recent });
+  await context
+    .getByLabel('Earlier context summary', { exact: true })
+    .fill(`Summary ${marker}`);
+  await context
+    .getByRole('checkbox', {
+      name: 'Replace earlier model context with this summary; keep the transcript.',
+      exact: true,
+    })
+    .check();
+  await context
+    .getByRole('button', { name: 'Apply compaction', exact: true })
+    .click();
+  await expect(
+    preview.getByText('Included messages (2)', { exact: true }),
+  ).toBeVisible();
+  await context
+    .getByRole('button', { name: 'Close context', exact: true })
+    .click();
+  await expect(
+    account
+      .getByRole('paragraph')
+      .filter({ hasText: new RegExp(`^${first}$`) }),
+  ).toBeVisible();
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(newest);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${newest} — done.`, { exact: true }),
+  ).toBeVisible();
+  const sent = (
+    (await (await request.get('http://127.0.0.1:4175/requests')).json()) as {
+      prompt: string;
+      messages: { role: string; content: string }[];
+      maxTokens: number;
+      temperature: number;
+    }[]
+  ).find((item) => item.prompt === newest)!;
+  expect(sent).toMatchObject({ maxTokens: 64, temperature: 0.7 });
+  expect(sent.messages).toHaveLength(5);
+  expect(sent.messages[0]).toEqual({
+    role: 'system',
+    content: `Conversation instruction ${marker}`,
+  });
+  expect(sent.messages[1]).toEqual({
+    role: 'user',
+    content: `Earlier conversation summary (user-provided context):\nSummary ${marker}`,
+  });
+  expect(JSON.stringify(sent.messages)).not.toContain(first);
+  await account
+    .getByText('Run context and usage', { exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account
+      .getByText(
+        'Provider-reported usage: {"inputTokens":12,"outputTokens":7,"totalTokens":19}',
+        { exact: true },
+      )
+      .filter({ visible: true }),
+  ).toBeVisible();
+  await account
+    .getByRole('button', { name: 'Context and instructions', exact: true })
+    .click();
+  await context
+    .getByRole('button', { name: 'Restore full context', exact: true })
+    .click();
+  await expect(
+    preview.getByText('Included messages (6)', { exact: true }),
+  ).toBeVisible();
+  await context
+    .getByRole('button', { name: 'Close context', exact: true })
+    .click();
+  await expect(
+    account
+      .getByRole('paragraph')
+      .filter({ hasText: new RegExp(`^${first}$`) }),
+  ).toBeVisible();
+  await account
+    .getByRole('button', { name: 'Global defaults', exact: true })
+    .click();
+  await global.getByLabel('Global instructions').fill('');
+  for (const field of [
+    'Temperature',
+    'Maximum output tokens',
+    'Context window override',
+  ])
+    await global.getByLabel(field, { exact: true }).fill('');
+  await global
+    .getByRole('button', { name: 'Save global defaults', exact: true })
+    .click();
+  await expect(global).not.toBeVisible();
+});
+
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({
   page,
 }) => {

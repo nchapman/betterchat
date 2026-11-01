@@ -1,0 +1,158 @@
+import { z } from 'zod';
+import { modelIdSchema } from './models.js';
+import type { ChatMessage, Conversation } from './chat.js';
+
+export const generationParametersSchema = z
+  .object({
+    temperature: z.number().min(0).max(2).optional(),
+    maxOutputTokens: z.number().int().min(1).max(8192).optional(),
+    contextWindow: z.number().int().min(128).max(2_000_000).optional(),
+  })
+  .strict();
+export type GenerationParameters = z.infer<typeof generationParametersSchema>;
+export const conversationSettingsSchema = z
+  .object({
+    instructions: z.string().max(8000).optional(),
+    model: z.union([modelIdSchema, z.literal('')]).optional(),
+    parameters: generationParametersSchema.optional(),
+  })
+  .strict();
+export const compactionSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(8000),
+    fromMessageId: z.uuid(),
+  })
+  .strict();
+export const contextUpdateSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    settings: conversationSettingsSchema.optional(),
+    compaction: compactionSchema.nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (input) => input.settings !== undefined || input.compaction !== undefined,
+    'Provide a context change.',
+  );
+export const preferencesSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    instructions: z.string().max(8000),
+    model: z.union([modelIdSchema, z.literal('')]),
+    parameters: generationParametersSchema,
+  })
+  .strict();
+export type Preferences = z.infer<typeof preferencesSchema>;
+export type ContextUpdate = z.infer<typeof contextUpdateSchema>;
+export const contextSnapshotSchema = z
+  .object({
+    // A send accepted at 39 messages can finish with 41 after an earlier empty response.
+    messageIds: z.uuid().array().max(41),
+    estimatedInputTokens: z.number().int().nonnegative(),
+    estimateMethod: z.literal('utf8-bytes/4-plus-overhead'),
+    instructionSource: z.enum(['conversation', 'project', 'global', 'none']),
+    compaction: compactionSchema.optional(),
+  })
+  .strict();
+export const usageSchema = z
+  .object({
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+    totalTokens: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+export const contextPreviewSchema = z.object({
+  instructions: z.string().max(8000),
+  model: z.string(),
+  parameters: generationParametersSchema,
+  context: contextSnapshotSchema,
+});
+export type Defaults = {
+  instructions: string;
+  model: string;
+  parameters?: GenerationParameters | undefined;
+  instructionSource?: z.infer<
+    typeof contextSnapshotSchema
+  >['instructionSource'];
+};
+
+// Instructions replace rather than concatenate. Empty conversation instructions explicitly clear inheritance.
+export function resolveDefaults(
+  global: Defaults,
+  project?: Defaults,
+  settings?: z.infer<typeof conversationSettingsSchema>,
+): Defaults {
+  const instructionSource =
+    settings?.instructions !== undefined
+      ? 'conversation'
+      : project?.instructions
+        ? 'project'
+        : global.instructions
+          ? 'global'
+          : 'none';
+  return {
+    instructions:
+      settings?.instructions ?? (project?.instructions || global.instructions),
+    model: settings?.model || project?.model || global.model,
+    instructionSource,
+    parameters: {
+      maxOutputTokens: 2048,
+      ...global.parameters,
+      ...project?.parameters,
+      ...settings?.parameters,
+    },
+  };
+}
+
+export function assembleContext(
+  state: Pick<Conversation, 'messages' | 'compaction'>,
+  defaults: Defaults,
+) {
+  let messages = state.messages.filter((message) => !message.outdated);
+  if (state.compaction) {
+    const start = messages.findIndex(
+      (message) =>
+        message.id === state.compaction!.fromMessageId &&
+        message.role === 'user',
+    );
+    if (start < 1)
+      throw new Error(
+        'Compaction must retain a user message after the first message.',
+      );
+    messages = messages.slice(start);
+  }
+  const messageIds = messages.map((message) => message.id);
+  const modelMessages: ChatMessage[] = state.compaction
+    ? [
+        {
+          id: `summary:${state.compaction.fromMessageId}`,
+          role: 'user',
+          text: `Earlier conversation summary (user-provided context):\n${state.compaction.summary}`,
+        },
+        ...messages,
+      ]
+    : [...messages];
+  const bytes = new TextEncoder().encode(
+    [
+      defaults.instructions,
+      ...modelMessages.map((message) => message.text),
+    ].join('\n'),
+  ).byteLength;
+  return {
+    messages: modelMessages,
+    snapshot: {
+      messageIds,
+      estimatedInputTokens:
+        Math.ceil(bytes / 4) +
+        modelMessages.length * 4 +
+        (defaults.instructions ? 4 : 0),
+      estimateMethod: 'utf8-bytes/4-plus-overhead' as const,
+      instructionSource:
+        defaults.instructionSource ??
+        (defaults.instructions ? 'project' : 'none'),
+      ...(state.compaction
+        ? { compaction: structuredClone(state.compaction) }
+        : {}),
+    },
+  };
+}

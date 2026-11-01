@@ -11,7 +11,7 @@ Use **Chat details → Chat project** to move a chat into a project or choose No
 - An explicit model ID takes priority over the project's default model ID, followed by the selected connection's configured default. The picker remembers the last run's model; changing a project's default does not override an existing chat's explicit/remembered choice. An empty model field uses the project default, then the connection default.
 - A project model ID is not a provider connection. Select a compatible Connection in the chat. Projects do not silently change endpoints or grant access to other accounts' connections.
 - Expand the project heading to inspect its next-send instructions and **Instructions used for last response** to see the actual recorded system text. Project edits from another client require Reload projects to refresh the preview; the server remains authoritative at send time.
-- Global/conversation instruction overrides, generation parameters, context accounting/compaction, and per-message historical run records are not implemented by this slice. Only the current/latest run is retained in the existing conversation snapshot.
+- Global/conversation overrides, generation parameters, accounting, and compaction are now available; see [context controls and precedence](context.md). The project heading displays project defaults, not necessarily effective instructions. Use **Context and instructions** for resolved settings. Only the current/latest run is retained; per-message historical run records remain incomplete.
 
 ## API and persistence
 
@@ -35,4 +35,4 @@ The common cookie-CSRF / bearer-session checks apply, including forced-password-
 - Live models.dev/discovery evidence remains in [provider connections](provider-connections.md); exact GGUF metadata remains optional rather than guessed.
 - Review's blocking browser reload issue was fixed and all checks rerun. Nonblocking polish was deferred: friendly schema-error formatting, whitespace-only model normalization, and detaching through a selector during project-list failure (Reload projects is available). Corrupt conversation JSON currently makes project deletion fail closed; repair/restore is required rather than guessing missing membership. The aggregate provider request-size cap remains intentional and documented. These are not claims of completed release hardening.
 
-[Versioned text backups](backups.md) now include project settings and remap memberships on additive import. Project files/knowledge, richer instruction precedence, larger/file-inclusive archives, and the remaining roadmap stages are still outstanding.
+[Versioned text backups](backups.md) now include project settings and remap memberships on additive import. Project files/knowledge, larger/file-inclusive archives, and the remaining roadmap stages are still outstanding.

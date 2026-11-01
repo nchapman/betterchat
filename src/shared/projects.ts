@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelIdSchema } from './models.js';
+import { generationParametersSchema } from './context.js';
 
 export const projectInputSchema = z
   .object({
@@ -7,6 +8,7 @@ export const projectInputSchema = z
     instructions: z.string().trim().max(8000).default(''),
     model: z.union([modelIdSchema, z.literal('')]).default(''),
     revision: z.number().int().nonnegative().optional(),
+    parameters: generationParametersSchema.optional(),
   })
   .strict();
 export const projectSchema = projectInputSchema.extend({

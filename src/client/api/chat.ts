@@ -19,6 +19,13 @@ import { projectSchema, type ProjectInput } from '../../shared/projects';
 
 import { importResultSchema, type ImportRequest } from '../../shared/backup';
 
+import {
+  preferencesSchema,
+  contextPreviewSchema,
+  type Preferences,
+  type ContextUpdate,
+} from '../../shared/context';
+
 export class ChatApiError extends Error {
   constructor(
     public readonly status: number,
@@ -78,6 +85,37 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async preferences(signal: AbortSignal) {
+      return preferencesSchema.parse(
+        await (await request('', {}, signal, false, 'preferences')).json(),
+      );
+    },
+    async savePreferences(input: Preferences, signal: AbortSignal) {
+      return preferencesSchema.parse(
+        await (
+          await request(
+            '',
+            { method: 'POST', body: JSON.stringify(input) },
+            signal,
+            false,
+            'preferences',
+          )
+        ).json(),
+      );
+    },
+    async context(id: string, signal: AbortSignal) {
+      return contextPreviewSchema.parse(
+        await (
+          await request(`/${encodeURIComponent(id)}/context`, {}, signal)
+        ).json(),
+      );
+    },
+    updateContext: (id: string, input: ContextUpdate, signal: AbortSignal) =>
+      json(
+        `/${encodeURIComponent(id)}/context`,
+        { method: 'POST', body: JSON.stringify(input) },
+        signal,
+      ),
     async backup(signal: AbortSignal) {
       return (await request('', {}, signal, false, 'backup', 300_000)).blob();
     },

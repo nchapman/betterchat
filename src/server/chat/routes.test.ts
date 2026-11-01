@@ -171,7 +171,11 @@ describe('account chat routes', () => {
       expect(generated).toEqual([
         {
           model: 'chosen-model',
-          context: { ownerId: owner.userId, providerId: provider.id },
+          context: {
+            parameters: { maxOutputTokens: 2048 },
+            ownerId: owner.userId,
+            providerId: provider.id,
+          },
         },
       ]);
       expect(service.snapshot(ownChat.id, owner.userId).run?.providerId).toBe(

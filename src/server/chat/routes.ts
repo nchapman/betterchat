@@ -28,6 +28,15 @@ import {
 import { MAX_BACKUP_BYTES } from '../../shared/backup.js';
 import { API_PATH } from '../../shared/api.js';
 
+import type { PreferenceService } from '../services/preferences.js';
+import {
+  preferencesSchema,
+  contextUpdateSchema,
+  assembleContext,
+  resolveDefaults,
+} from '../../shared/context.js';
+import type { Conversation } from '../../shared/chat.js';
+
 interface Variables {
   userId: string;
   sessionToken: string;
@@ -40,6 +49,7 @@ export function chatRoutes(
   providers?: ProviderService,
   projects?: ProjectService,
   portability?: PortabilityService,
+  preferences?: PreferenceService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -112,6 +122,71 @@ export function chatRoutes(
     return context.json(
       { error: { code: 'INTERNAL_ERROR', message: 'Unexpected chat error.' } },
       500,
+    );
+  });
+  function defaultsFor(ownerId: string, conversation: Conversation) {
+    return resolveDefaults(
+      preferences?.get(ownerId) ?? { instructions: '', model: '' },
+      conversation.projectId
+        ? projects?.get(ownerId, conversation.projectId)
+        : undefined,
+      conversation.settings,
+    );
+  }
+  if (preferences) {
+    app.get('/preferences', (context) =>
+      context.json(preferences.get(context.get('userId'))),
+    );
+    app.post('/preferences', async (context) => {
+      const parsed = preferencesSchema.safeParse(
+        await context.req.json().catch(() => null),
+      );
+      if (!parsed.success)
+        return context.json(
+          {
+            error: {
+              code: 'INVALID_PREFERENCES',
+              message:
+                'Provide bounded instructions, a model ID, generation settings, and current revision.',
+            },
+          },
+          400,
+        );
+      return context.json(preferences.save(context.get('userId'), parsed.data));
+    });
+  }
+  app.get('/conversations/:id/context', (context) => {
+    const state = service.snapshot(
+      context.req.param('id'),
+      context.get('userId'),
+    );
+    const defaults = defaultsFor(context.get('userId'), state);
+    return context.json({
+      ...defaults,
+      context: assembleContext(state, defaults).snapshot,
+    });
+  });
+  app.post('/conversations/:id/context', async (context) => {
+    const input = contextUpdateSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_CONTEXT',
+            message:
+              'Provide valid context settings or compaction and current revision.',
+          },
+        },
+        400,
+      );
+    return context.json(
+      service.updateContext(
+        context.req.param('id'),
+        context.get('userId'),
+        input.data,
+      ),
     );
   });
   if (portability) {
@@ -367,9 +442,10 @@ export function chatRoutes(
       context.req.param('id'),
       context.get('userId'),
     );
-    const defaults = conversation.projectId
-      ? projects?.get(context.get('userId'), conversation.projectId)
-      : undefined;
+    const defaults = defaultsFor(context.get('userId'), conversation);
+    defaults.model ||= command.data.providerId
+      ? providers!.resolve(context.get('userId'), command.data.providerId).model
+      : (models?.defaultModel ?? '');
     return context.json(
       service.command(
         context.req.param('id'),

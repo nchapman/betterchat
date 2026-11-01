@@ -2,6 +2,9 @@ import { useRef, useState, type SubmitEvent } from 'react';
 import type { Project, ProjectInput } from '../../../shared/projects';
 import type { createAccountChatClient } from '../../api/chat';
 
+import { GenerationFields } from './generation-fields';
+import type { GenerationParameters } from '../../../shared/context';
+
 type Props = {
   client: ReturnType<typeof createAccountChatClient>;
   projects: Project[] | undefined;
@@ -188,12 +191,16 @@ function ProjectForm({
   const [name, setName] = useState(project?.name ?? '');
   const [instructions, setInstructions] = useState(project?.instructions ?? '');
   const [model, setModel] = useState(project?.model ?? '');
+  const [parameters, setParameters] = useState<GenerationParameters>(
+    project?.parameters ?? {},
+  );
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     onSave({
       name,
       instructions,
       model,
+      parameters,
       ...(project ? { revision: project.revision } : {}),
     });
   }
@@ -232,6 +239,7 @@ function ProjectForm({
           chat's model picker overrides it. Leave blank for the selected
           connection's default.
         </p>
+        <GenerationFields value={parameters} onChange={setParameters} />
         <button type="submit" disabled={!name.trim()}>
           {busy ? 'Saving…' : 'Save project'}
         </button>

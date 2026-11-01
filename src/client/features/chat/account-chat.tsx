@@ -11,6 +11,8 @@ import type { ProviderSummary } from '../../../shared/providers';
 import { ProviderSettings } from './provider-settings';
 import { ProjectSettings } from './project-settings';
 import { BackupSettings } from './backup-settings';
+import { GlobalDefaults, ContextControls } from './context-controls';
+import type { Preferences } from '../../../shared/context';
 import type { Project } from '../../../shared/projects';
 import { HistoryActions, HistorySearch } from './history-controls';
 import {
@@ -57,6 +59,27 @@ export function AccountChat({
     id: string;
     request: number;
   }>();
+  const [preferences, setPreferences] = useState<Preferences>();
+  const [preferencesError, setPreferencesError] = useState('');
+  const [preferencesRevision, setPreferencesRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void client
+      .preferences(controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) {
+          setPreferences(value);
+          setPreferencesError('');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setPreferencesError(
+            'Global defaults could not load. Reload defaults to retry.',
+          );
+      });
+    return () => controller.abort();
+  }, [client, preferencesRevision]);
   const [projectList, setProjectList] = useState<Project[]>();
   const [projectsError, setProjectsError] = useState('');
   const [projectsRevision, setProjectsRevision] = useState(0);
@@ -254,6 +277,16 @@ export function AccountChat({
             New chat
           </button>
         </div>
+        <GlobalDefaults
+          client={client}
+          value={preferences}
+          error={preferencesError}
+          onReload={() => {
+            setPreferences(undefined);
+            setPreferencesRevision((value) => value + 1);
+          }}
+          onSaved={setPreferences}
+        />
         <ProjectSettings
           client={client}
           projects={projectList}
@@ -406,11 +439,19 @@ export function AccountChat({
         )}
         {activeConversation && (
           <HistoryActions
-            key={activeConversation.id}
+            key={`history-${activeConversation.id}`}
             client={client}
             conversation={activeConversation}
             onChange={updateConversation}
             projects={projectList}
+          />
+        )}
+        {activeConversation && (
+          <ContextControls
+            key={`context-${activeConversation.id}`}
+            client={client}
+            conversation={activeConversation}
+            onChange={updateConversation}
           />
         )}
         <div className="sidebar-account">{accountControls}</div>
@@ -461,6 +502,7 @@ export function AccountChat({
                     activeId === conversation.id ? focusMessage : undefined
                   }
                   providers={providers}
+                  preferences={preferences}
                   providersRevision={providersRevision}
                   allowModelSelection
                   project={projectList?.find(

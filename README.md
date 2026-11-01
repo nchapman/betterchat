@@ -2,7 +2,7 @@
 
 A lightweight, self-hosted workspace for AI conversations. React and assistant-ui on the frontend; Hono, the Vercel AI SDK, and SQLite on Node.js. One container, one persistent volume.
 
-**Status: account foundation + integrated durable chat.** The app provides first-run owner setup and login UI, Argon2id password hashes, revocable SQLite sessions, CSRF-protected cookie writes, allow-listed remote bearer sessions, and bounded in-process login throttling. When provider configuration is enabled, `/api/v1/chat` exposes authenticated, account-owned conversations persisted in SQLite, with command idempotency, interrupted-generation recovery, and an account chat/history UI. The operator-token spike remains a separate development path. Member administration, provider management, password management, projects, files, search, MCP, and broader operational abuse controls remain incomplete. Do not expose this as a production service.
+**Status: account foundation + integrated durable chat.** The app provides first-run owner setup and login UI, Argon2id password hashes, revocable SQLite sessions, CSRF-protected cookie writes, allow-listed remote bearer sessions, and bounded in-process login throttling. When provider configuration is enabled, `/api/v1/chat` exposes authenticated, account-owned conversations persisted in SQLite, with command idempotency, interrupted-generation recovery, and an account chat/history UI. The operator-token spike remains a separate development path. Member/password administration, encrypted provider management, private projects, history search, text backups, and [instruction/context controls](docs/context.md) are implemented in bounded slices. Files, web search, MCP, richer rendering, durable drafts, and broader operational/release requirements remain incomplete. Do not expose this as a production service.
 
 See [the streaming spike guide](docs/streaming-spike.md) to test with a real provider or the included deterministic HTTP fixture.
 
@@ -49,7 +49,7 @@ TypeScript is pinned to 6.0 because the selected TypeScript ESLint release does 
 
 ## First owner account
 
-On a new server, create the first owner in the Account panel using the one-time setup token printed in the server startup log. After setup, sign in normally. Same-origin sessions use an HttpOnly cookie; a configured remote frontend gets a revocable bearer session kept in memory (re-login is required after reload). The current chat remains a separate development-only feature and is not yet scoped to accounts.
+On a new server, create the first owner in the Account panel using the one-time setup token printed in the server startup log. After setup, sign in normally. Same-origin sessions use an HttpOnly cookie; a configured remote frontend gets a revocable bearer session kept in memory (re-login is required after reload). Signed-in chats are durable and account-private; the operator-token streaming spike remains a separate development-only path.
 
 ## Connect to another backend
 
@@ -63,7 +63,7 @@ ALLOWED_ORIGINS=https://chat.example.com NODE_ENV=production pnpm start
 
 Multiple origins are comma-separated, without paths or trailing slashes. The API does not allow wildcard credentialed access. Remote servers must use HTTPS when the frontend is served over HTTPS. A prefixed reverse proxy must strip the prefix before forwarding to Hono and serve the app entry at the prefix's trailing-slash URL.
 
-**Current boundary:** URL selection, compatibility validation, and public discovery work. The optional spike also verifies bearer-protected commands and streaming from another origin, but its operator token is not the planned account/session system. Uploads and production sessions remain future work. This is not yet a complete desktop connection flow.
+**Current boundary:** URL selection, compatibility validation, account bearer-session login, and durable chat streaming are tested from a separate frontend origin. Reload requires re-login for remote bearer sessions. Uploads and desktop packaging remain future work; this is not yet release-ready.
 
 The frontend's API client lives in `src/client/api`; browser-specific preferences live in `src/client/platform`. UI components must not import server code or contact model providers directly. Future Tauri packaging can reuse the static frontend and add native adapters without bundling the backend.
 
@@ -73,7 +73,7 @@ The frontend's API client lives in `src/client/api`; browser-specific preference
 docker compose up --build -d
 ```
 
-Open <http://localhost:3000>. The default Compose port is bound to loopback because the account experience and account-scoped authorization are not implemented yet.
+Open <http://localhost:3000>. The default Compose port is bound to loopback because operational hardening and release verification remain unfinished.
 
 Or build and run directly:
 
@@ -94,7 +94,7 @@ The image pins the same Node/pnpm versions as mise and runs the application as t
 
 Stopping/replacing the container preserves the named volume. `docker compose down --volumes` **deletes it**. Automated backup/restore is not implemented; for now, stop the app before backing up the entire data directory. Do not copy only a live `app.sqlite` file and omit its WAL.
 
-Local model services will eventually be reached from the server. Inside a container, `localhost` means that container—not the host. Docker Desktop provides `host.docker.internal`; on Linux add `--add-host=host.docker.internal:host-gateway` when needed.
+Local model services are reached from the server. Inside a container, `localhost` means that container—not the host. Docker Desktop provides `host.docker.internal`; on Linux add `--add-host=host.docker.internal:host-gateway` when needed.
 
 ### Server environment
 
