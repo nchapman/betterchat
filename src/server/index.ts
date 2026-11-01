@@ -21,7 +21,8 @@ import { PreferenceService } from './services/preferences.js';
 import { DocumentService } from './services/documents.js';
 import { WebSearchService } from './services/web-search.js';
 import { SecretBox, loadSecretKey } from './services/secret-box.js';
-import { providers as providerTable } from './db/schema.js';
+import { providers as providerTable, mcpConnections } from './db/schema.js';
+import { McpService } from './services/mcp.js';
 
 // Keep newly created SQLite/WAL files and data directories private to the service user.
 process.umask(0o077);
@@ -32,16 +33,21 @@ for (const directory of ['uploads', 'derived']) {
 }
 const accounts = new AccountService(database.db);
 const spikeConfig = readSpikeConfig(process.env);
-const providers = new ProviderService(
-  database.db,
-  new SecretBox(
-    loadSecretKey(
-      join(config.dataDir, 'encryption.key'),
-      Boolean(database.db.select().from(providerTable).limit(1).get()),
+const secrets = new SecretBox(
+  loadSecretKey(
+    join(config.dataDir, 'encryption.key'),
+    Boolean(
+      database.db.select().from(providerTable).limit(1).get() ||
+      database.db.select().from(mcpConnections).limit(1).get(),
     ),
   ),
+);
+const providers = new ProviderService(
+  database.db,
+  secrets,
   config.modelsDevEnabled,
 );
+const mcp = new McpService(database.db, secrets);
 const generator = spikeConfig ? createGenerator(spikeConfig) : undefined;
 const spike =
   spikeConfig && generator
@@ -88,6 +94,7 @@ const app = createApp({
   preferences: new PreferenceService(database.db),
   webSearch: new WebSearchService(config.webSearch),
   documents: new DocumentService(database.db),
+  mcp,
   ...(spikeConfig
     ? {
         models: new ModelCatalogService({
@@ -115,6 +122,7 @@ function shutdown() {
   closing = true;
   spike?.service.close();
   chat?.close();
+  mcp.close();
   // Bound shutdown if a client holds a connection open indefinitely.
   const timeout = setTimeout(() => {
     if ('closeAllConnections' in server) server.closeAllConnections();

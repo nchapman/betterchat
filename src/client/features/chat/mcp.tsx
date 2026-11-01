@@ -1,0 +1,704 @@
+import { useEffect, useRef, useState } from 'react';
+import type { createAccountChatClient } from '../../api/chat';
+import type { Conversation } from '../../../shared/chat';
+import {
+  mcpExecutionInputSchema,
+  type McpConnection,
+  type McpConnectionInput,
+  type McpCatalog,
+  type McpExecution,
+  type McpContext,
+} from '../../../shared/mcp';
+import { CopyText } from './rich-text';
+type Client = ReturnType<typeof createAccountChatClient>;
+const connectionInput = (value: McpConnection): McpConnectionInput => ({
+  name: value.name,
+  url: value.url ?? '',
+  scope: value.scope,
+  enabled: value.enabled,
+  enabledTools: value.enabledTools,
+  headerName: value.headerName,
+});
+export function McpEvidence({ value }: { value: McpContext }) {
+  return (
+    <section className="project-context" aria-label="MCP evidence">
+      <p>
+        {value.connectionName} · {value.kind}: {value.name}
+      </p>
+      <pre>{value.text}</pre>
+      {value.limited && (
+        <p>Result was shortened or contains omitted content.</p>
+      )}
+    </section>
+  );
+}
+export function McpPanel({
+  client,
+  conversation,
+  onChange,
+  canManage,
+}: {
+  client: Client;
+  conversation: Conversation;
+  onChange: (value: Conversation) => void;
+  canManage: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null),
+    request = useRef<AbortController>(null);
+  const [connections, setConnections] = useState<McpConnection[]>([]),
+    [selectedId, setSelectedId] = useState(''),
+    [catalog, setCatalog] = useState<McpCatalog>(),
+    [records, setRecords] = useState<McpExecution[]>([]),
+    [state, setState] = useState<Conversation>();
+  const [kind, setKind] = useState<'tool' | 'resource' | 'prompt'>('tool'),
+    [name, setName] = useState(''),
+    [args, setArgs] = useState('{}'),
+    [approved, setApproved] = useState(false),
+    [activeId, setActiveId] = useState<string | null>(null),
+    [formRevision, setFormRevision] = useState(0),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const selected = connections.find((item) => item.id === selectedId);
+  useEffect(() => () => request.current?.abort(), []);
+  function record(value: McpExecution) {
+    setRecords((items) => [
+      value,
+      ...items.filter((item) => item.id !== value.id),
+    ]);
+  }
+  async function work(fn: (signal: AbortSignal) => Promise<void>) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      await fn(controller.signal);
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setError(
+          (cause instanceof Error ? cause.message : 'MCP request failed.') +
+            ' If an action was submitted, reload execution history before approving another call; it may already have completed.',
+        );
+    } finally {
+      if (request.current === controller) setBusy(false);
+    }
+  }
+  async function load(signal: AbortSignal) {
+    const [servers, history, latest] = await Promise.all([
+      client.mcpConnections(signal),
+      client.mcpExecutions(signal),
+      client.get(conversation.id, signal),
+    ]);
+    if (signal.aborted) return;
+    setConnections(servers);
+    setRecords(history);
+    setState(latest);
+    onChange(latest);
+    setApproved(false);
+    setCatalog(undefined);
+  }
+  async function cancel(id: string) {
+    try {
+      record(await client.cancelMcp(id, new AbortController().signal));
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Cancellation could not be confirmed. Reload history.',
+      );
+    }
+  }
+  async function attach(signal: AbortSignal, id: string | null) {
+    if (!state) return;
+    const latest = await client.get(state.id, signal);
+    if (
+      JSON.stringify(latest.mcpContext ?? null) !==
+      JSON.stringify(state.mcpContext ?? null)
+    )
+      throw new Error(
+        'MCP context changed in another client. Reload before replacing it.',
+      );
+    const saved = await client.updateMcpContext(
+      state.id,
+      latest.revision,
+      id,
+      signal,
+    );
+    if (signal.aborted) return;
+    setState(saved);
+    onChange(saved);
+  }
+  const options =
+    kind === 'tool'
+      ? catalog?.tools.map((item) => ({ name: item.name, label: item.name }))
+      : kind === 'resource'
+        ? catalog?.resources.map((item) => ({
+            name: item.uri,
+            label: item.name,
+          }))
+        : catalog?.prompts.map((item) => ({
+            name: item.name,
+            label: item.name,
+          }));
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => {
+          dialog.current?.showModal();
+          void work(load);
+        }}
+      >
+        MCP servers and actions
+      </button>
+      <dialog
+        ref={dialog}
+        className="provider-dialog"
+        aria-label="MCP servers and actions"
+        onClose={() => request.current?.abort()}
+      >
+        <header>
+          <h2>MCP servers and actions</h2>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => dialog.current?.close()}
+          >
+            Close MCP
+          </button>
+        </header>
+        <p>
+          Remote Streamable HTTP only. No stdio, OAuth, automatic model tool
+          calls, or background loops. Only the selected arguments/resource URI
+          go to this server; chat content is not sent automatically. Tool
+          descriptions and annotations are untrusted and never replace approval.
+        </p>
+        <p>
+          Every invocation requires your approval. Closing this panel does not
+          cancel server-side actions. Cancellation, timeout, or disconnect
+          cannot guarantee a remote action did not complete. Reload execution
+          history before trying again; requests are never automatically
+          replayed.
+        </p>
+        <button type="button" disabled={busy} onClick={() => void work(load)}>
+          Reload MCP history
+        </button>
+        <label>
+          MCP connection
+          <select
+            disabled={busy}
+            value={selectedId}
+            onChange={(event) => {
+              setSelectedId(event.target.value);
+              setCatalog(undefined);
+              setName('');
+              setApproved(false);
+            }}
+          >
+            <option value="">
+              {canManage ? 'New connection' : 'Choose a connection'}
+            </option>
+            {connections.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} · {item.scope}
+                {item.enabled ? '' : ' · disabled'}
+              </option>
+            ))}
+          </select>
+        </label>
+        {canManage && (!selected || selected.editable) && (
+          <ConnectionForm
+            key={`${selectedId}:${formRevision}`}
+            value={selected}
+            busy={busy}
+            onSave={(input) =>
+              void work(async (signal) => {
+                const saved = await client.saveMcp(input, selected?.id, signal);
+                if (signal.aborted) return;
+                setConnections((items) => [
+                  saved,
+                  ...items.filter((item) => item.id !== saved.id),
+                ]);
+                setSelectedId(saved.id);
+                setCatalog(undefined);
+                setApproved(false);
+                setFormRevision((value) => value + 1);
+              })
+            }
+          />
+        )}
+        {!canManage && !connections.length && (
+          <p>The owner must configure an enabled shared MCP connection.</p>
+        )}
+        {selected && (
+          <>
+            <p>
+              Endpoint: {selected.url ?? 'managed by the owner'}. Credential
+              configured: {selected.hasSecret ? 'yes' : 'no'}.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void work(async (signal) => {
+                  const found = await client.mcpCatalog(selected.id, signal);
+                  if (signal.aborted) return;
+                  setCatalog(found);
+                  setName('');
+                  setApproved(false);
+                })
+              }
+            >
+              Discover capabilities
+            </button>
+            {selected.editable && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Delete MCP connection ${selected.name}? Private execution history remains.`,
+                    )
+                  )
+                    void work(async (signal) => {
+                      await client.deleteMcp(selected.id, signal);
+                      setSelectedId('');
+                      await load(signal);
+                    });
+                }}
+              >
+                Delete MCP connection
+              </button>
+            )}
+          </>
+        )}
+        {catalog && (
+          <section
+            aria-label="MCP capability catalog"
+            className="project-context"
+          >
+            <p>
+              {catalog.limited
+                ? 'Discovery was limited; not all capabilities are listed.'
+                : 'Advertised capabilities loaded.'}
+            </p>
+            {catalog.tools.map((tool) => (
+              <details key={`tool:${tool.name}`}>
+                <summary>Tool: {tool.name}</summary>
+                <p>{tool.description}</p>
+                <pre className="project-context">
+                  {JSON.stringify(tool.inputSchema, null, 2)}
+                </pre>
+                {selected?.editable && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={selected.enabledTools.includes(tool.name)}
+                      onChange={(event) => {
+                        const tools = event.target.checked
+                          ? [...selected.enabledTools, tool.name]
+                          : selected.enabledTools.filter(
+                              (name) => name !== tool.name,
+                            );
+                        setConnections((items) =>
+                          items.map((item) =>
+                            item.id === selected.id
+                              ? { ...item, enabledTools: tools }
+                              : item,
+                          ),
+                        );
+                        void work(async (signal) => {
+                          let saved: McpConnection;
+                          try {
+                            saved = await client.saveMcp(
+                              {
+                                ...connectionInput(selected),
+                                enabledTools: tools,
+                              },
+                              selected.id,
+                              signal,
+                            );
+                          } catch (cause) {
+                            setConnections((items) =>
+                              items.map((item) =>
+                                item.id === selected.id ? selected : item,
+                              ),
+                            );
+                            throw cause;
+                          }
+                          setConnections((items) =>
+                            items.map((item) =>
+                              item.id === saved.id ? saved : item,
+                            ),
+                          );
+                          setApproved(false);
+                          setFormRevision((value) => value + 1);
+                        });
+                      }}
+                    />
+                    Enable tool {tool.name}
+                  </label>
+                )}
+              </details>
+            ))}
+            {catalog.resources.map((resource) => (
+              <details key={`resource:${resource.uri}`}>
+                <summary>Resource: {resource.name}</summary>
+                <p>{resource.uri}</p>
+                <p>{resource.description}</p>
+              </details>
+            ))}
+            {catalog.prompts.map((prompt) => (
+              <details key={`prompt:${prompt.name}`}>
+                <summary>Prompt: {prompt.name}</summary>
+                <p>{prompt.description}</p>
+                <pre>{JSON.stringify(prompt.arguments, null, 2)}</pre>
+              </details>
+            ))}
+          </section>
+        )}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!selected) return;
+            let parsed;
+            try {
+              parsed = mcpExecutionInputSchema.safeParse({
+                requestId: crypto.randomUUID(),
+                connectionId: selected.id,
+                kind,
+                name,
+                arguments: JSON.parse(args),
+                approved,
+              });
+            } catch {
+              setError('Arguments must be valid JSON.');
+              return;
+            }
+            if (!parsed.success) {
+              setError(
+                'Provide valid bounded JSON arguments and approve this operation.',
+              );
+              return;
+            }
+            const input = parsed.data;
+            setApproved(false);
+            setActiveId(input.requestId);
+            void work(async (signal) => {
+              try {
+                record(await client.executeMcp(input, signal));
+              } finally {
+                setActiveId(null);
+              }
+            });
+          }}
+        >
+          <fieldset disabled={busy || !selected?.enabled || !catalog}>
+            <legend>One explicit operation</legend>
+            <label>
+              Operation type
+              <select
+                value={kind}
+                onChange={(event) => {
+                  setKind(event.target.value as typeof kind);
+                  setName('');
+                  setArgs('{}');
+                  setApproved(false);
+                }}
+              >
+                <option value="tool">Tool</option>
+                <option value="resource">Resource</option>
+                <option value="prompt">Prompt</option>
+              </select>
+            </label>
+            <label>
+              Operation name
+              <select
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setApproved(false);
+                }}
+              >
+                <option value="">Choose an advertised operation</option>
+                {options?.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Operation arguments (JSON)
+              <textarea
+                value={args}
+                maxLength={8000}
+                onChange={(event) => {
+                  setArgs(event.target.value);
+                  setApproved(false);
+                }}
+              />
+            </label>
+            <p>
+              Resources use an empty object. Prompt argument values must be
+              strings. Tools must be explicitly enabled above.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={approved}
+                onChange={(event) => setApproved(event.target.checked)}
+              />
+              Approve this one operation on the selected server
+            </label>
+            <button
+              type="submit"
+              disabled={
+                !approved ||
+                !name ||
+                (kind === 'tool' && !selected?.enabledTools.includes(name))
+              }
+            >
+              Run approved operation
+            </button>
+          </fieldset>
+        </form>
+        {activeId && (
+          <button type="button" onClick={() => void cancel(activeId)}>
+            Cancel active MCP operation
+          </button>
+        )}
+        <section aria-label="MCP execution history">
+          <h3>Private execution history</h3>
+          <p>
+            Completed text can be copied as a prompt starter or explicitly
+            included in future model requests. Only the selected result is
+            shared with the model; original credentials and execution
+            permissions are not shared. Archive settled results to free the
+            100-result capacity; retained request IDs prevent replay (10,000
+            receipts per account).
+          </p>
+          {records.map((item) => (
+            <section
+              key={item.id}
+              aria-label={`${item.kind}: ${item.name}`}
+              className="project-context"
+            >
+              <h4>
+                {item.connectionName} · {item.name}
+              </h4>
+              <p>
+                Status: {item.status} · {item.createdAt}
+              </p>
+              {item.error && <p>{item.error}</p>}
+              {item.isError && <p>The remote operation reported an error.</p>}
+              {item.text && <pre>{item.text}</pre>}
+              {item.limited && <p>Result shortened or content omitted.</p>}
+              <button
+                type="button"
+                disabled={busy || item.status === 'running'}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Archive this execution result? Copied chat evidence remains; its request ID is retained to prevent replay.',
+                    )
+                  )
+                    void work(async (signal) => {
+                      await client.archiveMcp(item.id, signal);
+                      await load(signal);
+                    });
+                }}
+              >
+                Archive result {item.name}
+              </button>
+              {item.status === 'running' ? (
+                <button type="button" onClick={() => void cancel(item.id)}>
+                  Cancel {item.name}
+                </button>
+              ) : (
+                item.status === 'completed' &&
+                !item.isError && (
+                  <>
+                    <CopyText
+                      text={item.text}
+                      label={`Copy result ${item.name}`}
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        busy || !state || conversation.run?.status === 'running'
+                      }
+                      onClick={() =>
+                        void work((signal) => attach(signal, item.id))
+                      }
+                    >
+                      Use result {item.name} in chat
+                    </button>
+                  </>
+                )
+              )}
+            </section>
+          ))}
+        </section>
+        {state?.mcpContext ? (
+          <section aria-label="Active MCP context">
+            <McpEvidence value={state.mcpContext} />
+            <button
+              type="button"
+              disabled={busy || conversation.run?.status === 'running'}
+              onClick={() => void work((signal) => attach(signal, null))}
+            >
+              Remove MCP context
+            </button>
+            <p>
+              Removing stops future inclusion; the latest run retains its
+              recorded evidence.
+            </p>
+          </section>
+        ) : (
+          state && <p>No MCP result is included in future requests.</p>
+        )}
+        {busy && <p role="status">Working with MCP…</p>}
+        {error && (
+          <p role="alert" className="error-message">
+            {error}
+          </p>
+        )}
+      </dialog>
+    </>
+  );
+}
+function ConnectionForm({
+  value,
+  busy,
+  onSave,
+}: {
+  value: McpConnection | undefined;
+  busy: boolean;
+  onSave: (input: McpConnectionInput) => void;
+}) {
+  const [name, setName] = useState(value?.name ?? ''),
+    [url, setUrl] = useState(value?.url ?? ''),
+    [scope, setScope] = useState<'personal' | 'shared'>(
+      value?.scope ?? 'personal',
+    ),
+    [enabled, setEnabled] = useState(value?.enabled ?? true),
+    [headerName, setHeaderName] = useState<'Authorization' | 'X-API-Key'>(
+      value?.headerName ?? 'Authorization',
+    ),
+    [secret, setSecret] = useState(''),
+    [clearSecret, setClearSecret] = useState(false);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave({
+          name,
+          url,
+          scope,
+          enabled,
+          headerName,
+          enabledTools: value?.enabledTools ?? [],
+          ...(secret ? { secret } : {}),
+          clearSecret,
+        });
+      }}
+    >
+      <fieldset disabled={busy}>
+        <legend>
+          {value ? 'Edit MCP connection' : 'Configure MCP connection'}
+        </legend>
+        <p>
+          Enabling a shared connection grants members access to all its
+          advertised resources and prompts; the per-tool allowlist restricts
+          tools only. Only trusted owner-configured endpoints may target private
+          networks. Use TLS for remote credentials; private HTTP requires
+          deliberate operator trust. API keys are encrypted on the server. OAuth
+          is not yet available.
+        </p>
+        <label>
+          MCP server name
+          <input
+            required
+            maxLength={100}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <label>
+          MCP endpoint
+          <input
+            required
+            type="url"
+            maxLength={2048}
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+        </label>
+        <label>
+          MCP scope
+          <select
+            value={scope}
+            onChange={(event) => setScope(event.target.value as typeof scope)}
+          >
+            <option value="personal">Personal</option>
+            <option value="shared">Shared</option>
+          </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(event) => setEnabled(event.target.checked)}
+          />
+          Enable MCP connection
+        </label>
+        <label>
+          Credential header
+          <select
+            value={headerName}
+            onChange={(event) =>
+              setHeaderName(event.target.value as typeof headerName)
+            }
+          >
+            <option value="Authorization">Authorization</option>
+            <option value="X-API-Key">X-API-Key</option>
+          </select>
+        </label>
+        <label>
+          Credential value
+          <input
+            type="password"
+            autoComplete="off"
+            maxLength={4000}
+            value={secret}
+            onChange={(event) => {
+              setSecret(event.target.value);
+              setClearSecret(false);
+            }}
+          />
+        </label>
+        <p>
+          Include the Bearer prefix when required. Blank retains the saved
+          value.
+        </p>
+        <label>
+          <input
+            type="checkbox"
+            checked={clearSecret}
+            onChange={(event) => {
+              setClearSecret(event.target.checked);
+              if (event.target.checked) setSecret('');
+            }}
+          />
+          Remove saved credential
+        </label>
+        <button type="submit">Save MCP connection</button>
+      </fieldset>
+    </form>
+  );
+}

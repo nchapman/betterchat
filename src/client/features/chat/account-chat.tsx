@@ -13,6 +13,7 @@ import { ProjectSettings } from './project-settings';
 import { BackupSettings } from './backup-settings';
 import { WebSearch } from './web-search';
 import { Documents } from './documents';
+import { McpPanel } from './mcp';
 import { GlobalDefaults, ContextControls } from './context-controls';
 import type { Preferences } from '../../../shared/context';
 import type { Project } from '../../../shared/projects';
@@ -470,6 +471,15 @@ export function AccountChat({
             client={client}
             conversation={activeConversation}
             onChange={updateConversation}
+          />
+        )}
+        {activeConversation && (
+          <McpPanel
+            key={`mcp-${activeConversation.id}`}
+            client={client}
+            conversation={activeConversation}
+            onChange={updateConversation}
+            canManage={canManageProviders}
           />
         )}
         <div className="sidebar-account">{accountControls}</div>

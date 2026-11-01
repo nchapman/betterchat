@@ -2,7 +2,7 @@
 
 A lightweight, self-hosted workspace for AI conversations. React and assistant-ui on the frontend; Hono, the Vercel AI SDK, and SQLite on Node.js. One container, one persistent volume.
 
-**Status: account foundation + integrated durable chat.** The app provides first-run owner setup and login UI, Argon2id password hashes, revocable SQLite sessions, CSRF-protected cookie writes, allow-listed remote bearer sessions, and bounded in-process login throttling. When provider configuration is enabled, `/api/v1/chat` exposes authenticated, account-owned conversations persisted in SQLite, with command idempotency, interrupted-generation recovery, and an account chat/history UI. The operator-token spike remains a separate development path. Member/password administration, encrypted provider management, private projects, history search, text backups, and [instruction/context controls](docs/context.md) are implemented in bounded slices. [Safe Markdown/math/code rendering and code actions](docs/rendering.md) are also available. [Explicit Parallel/Brave search and inspectable excerpt context](docs/web-search.md) are implemented with protocol fixtures and local-model validation; live authenticated search remains unverified. [Private UTF-8 documents and reusable excerpt context](docs/documents.md), file-inclusive text backups, and a [verified stopped-instance backup/restore workflow](docs/operations.md) are also implemented. PDF/Office/OCR/image support, URL extraction, MCP, diagrams/inline citations, durable drafts, and broader operational/release requirements remain incomplete. Do not expose this as a production service.
+**Status: account foundation + integrated durable chat.** The app provides first-run owner setup and login UI, Argon2id password hashes, revocable SQLite sessions, CSRF-protected cookie writes, allow-listed remote bearer sessions, and bounded in-process login throttling. When provider configuration is enabled, `/api/v1/chat` exposes authenticated, account-owned conversations persisted in SQLite, with command idempotency, interrupted-generation recovery, and an account chat/history UI. The operator-token spike remains a separate development path. Member/password administration, encrypted provider management, private projects, history search, text backups, and [instruction/context controls](docs/context.md) are implemented in bounded slices. [Safe Markdown/math/code rendering and code actions](docs/rendering.md) are also available. [Explicit Parallel/Brave search and inspectable excerpt context](docs/web-search.md) are implemented with protocol fixtures and local-model validation; live authenticated search remains unverified. [Private UTF-8 documents and reusable excerpt context](docs/documents.md), file-inclusive text backups, and a [verified stopped-instance backup/restore workflow](docs/operations.md) are also implemented. [Explicit HTTP MCP tools, resources, prompts, approvals, and durable replay protection](docs/mcp.md) are implemented. PDF/Office/OCR/image support, URL extraction, MCP OAuth/model-driven loops, diagrams/inline citations, durable drafts, and broader operational/release requirements remain incomplete; see the [remaining-work audit](docs/remaining-roadmap.md). Do not expose this as a production service.
 
 See [the streaming spike guide](docs/streaming-spike.md) to test with a real provider or the included deterministic HTTP fixture.
 
@@ -43,7 +43,7 @@ Vite proxies `/api` and `/healthz` to the API, so development is same-origin fro
 | `pnpm format`                           | Format source, configuration, and documentation                   |
 | `pnpm db:generate --name <change>`      | Generate a SQL migration after editing the schema                 |
 
-Migrations are committed under `drizzle/` and applied when the server starts. Do not use schema push against a deployed database. The schema currently persists instance identity, users, revocable sessions, account-owned chat snapshots, and chat command IDs; other feature data will be added with their implementations.
+Migrations are committed under `drizzle/` and applied when the server starts. Do not use schema push against a deployed database. The schema persists instance identity, users/sessions, account-owned chat snapshots and command IDs, provider connections, projects/preferences, search receipts, documents, and MCP connections/execution receipts.
 
 TypeScript is pinned to 6.0 because the selected TypeScript ESLint release does not yet support TypeScript 7. assistant-ui's current AI SDK adapter is `@assistant-ui/ai-sdk`. Its dependencies and the AI SDK are installed with compatible peers. The streaming spike uses assistant-ui's external-store runtime to retain server ownership of messages, and the AI SDK on the server.
 
@@ -63,7 +63,7 @@ ALLOWED_ORIGINS=https://chat.example.com NODE_ENV=production pnpm start
 
 Multiple origins are comma-separated, without paths or trailing slashes. The API does not allow wildcard credentialed access. Remote servers must use HTTPS when the frontend is served over HTTPS. A prefixed reverse proxy must strip the prefix before forwarding to Hono and serve the app entry at the prefix's trailing-slash URL.
 
-**Current boundary:** URL selection, compatibility validation, account bearer-session login, and durable chat streaming are tested from a separate frontend origin. Reload requires re-login for remote bearer sessions. Uploads and desktop packaging remain future work; this is not yet release-ready.
+**Current boundary:** URL selection, compatibility validation, account bearer-session login, and durable chat streaming are tested from a separate frontend origin. Reload requires re-login for remote bearer sessions. Private UTF-8 uploads are implemented; remote-origin upload verification and desktop packaging remain future work. This is not yet release-ready.
 
 The frontend's API client lives in `src/client/api`; browser-specific preferences live in `src/client/platform`. UI components must not import server code or contact model providers directly. Future Tauri packaging can reuse the static frontend and add native adapters without bundling the backend.
 
@@ -92,7 +92,7 @@ The image pins the same Node/pnpm versions as mise and runs the application as t
   derived/        Future regenerable extraction/indexing artifacts
 ```
 
-Stopping/replacing the container preserves the named volume. `docker compose down --volumes` **deletes it**. Automated backup/restore is not implemented; for now, stop the app before backing up the entire data directory. Do not copy only a live `app.sqlite` file and omit its WAL.
+Stopping/replacing the container preserves the named volume. `docker compose down --volumes` **deletes it**. Use the [operator backup/restore commands](docs/operations.md) with the app stopped to back up the entire data directory. Scheduled automated backups are not implemented. Do not copy only a live `app.sqlite` file and omit its WAL.
 
 Local model services are reached from the server. Inside a container, `localhost` means that container—not the host. Docker Desktop provides `host.docker.internal`; on Linux add `--add-host=host.docker.internal:host-gateway` when needed.
 
@@ -119,4 +119,4 @@ drizzle/        Versioned database migrations
 tests/e2e/      Production-browser smoke tests
 ```
 
-The durable data model will remain independent of assistant-ui and AI SDK internal message types. All generation orchestration and future search/MCP execution belongs on the server. See the plan for the agreed boundaries.
+The durable data model will remain independent of assistant-ui and AI SDK internal message types. All generation orchestration and search/MCP execution belongs on the server. See the plan for the agreed boundaries.

@@ -1282,6 +1282,207 @@ test('searches explicitly with both providers and attaches, inspects, and remove
   ).not.toContain('User-selected web search excerpts');
 });
 
+test('discovers HTTP MCP tools/resources/prompts, approves actions, and explicitly uses a durable result', async ({
+  page,
+  request,
+}) => {
+  const marker = crypto.randomUUID().slice(0, 8),
+    prompt = `Use explicitly selected MCP result ${marker}`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' }),
+    setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account
+      .getByRole('button', { name: 'New conversation', exact: true })
+      .and(page.locator('[aria-current="page"]')),
+  ).toBeVisible();
+  await account
+    .getByRole('button', { name: 'MCP servers and actions', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'MCP servers and actions',
+    exact: true,
+  });
+  await dialog
+    .getByRole('textbox', { name: 'MCP server name', exact: true })
+    .fill(`MCP fixture ${marker}`);
+  await dialog
+    .getByRole('textbox', { name: 'MCP endpoint', exact: true })
+    .fill('http://127.0.0.1:4178/mcp');
+  await dialog
+    .getByLabel('Credential value', { exact: true })
+    .fill('Bearer fixture-mcp-secret');
+  await dialog
+    .getByRole('button', { name: 'Save MCP connection', exact: true })
+    .click();
+  await expect(
+    dialog.getByLabel('Credential value', { exact: true }),
+  ).toHaveValue('');
+  await dialog
+    .getByRole('button', { name: 'Discover capabilities', exact: true })
+    .click();
+  const catalog = dialog.getByRole('region', {
+    name: 'MCP capability catalog',
+  });
+  await catalog.getByText('Tool: fixture_sum', { exact: true }).click();
+  await catalog
+    .getByRole('checkbox', { name: 'Enable tool fixture_sum', exact: true })
+    .check();
+  await expect(
+    catalog.getByRole('checkbox', {
+      name: 'Enable tool fixture_sum',
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await dialog
+    .getByRole('combobox', { name: 'Operation name', exact: true })
+    .selectOption('fixture_sum');
+  await dialog
+    .getByRole('textbox', { name: 'Operation arguments (JSON)', exact: true })
+    .fill('{"a":20,"b":22}');
+  await expect(
+    dialog.getByRole('button', { name: 'Run approved operation', exact: true }),
+  ).toBeDisabled();
+  await dialog
+    .getByRole('checkbox', {
+      name: 'Approve this one operation on the selected server',
+      exact: true,
+    })
+    .check();
+  await dialog
+    .getByRole('button', { name: 'Run approved operation', exact: true })
+    .click();
+  const sum = dialog.getByRole('region', {
+    name: 'tool: fixture_sum',
+    exact: true,
+  });
+  await expect(sum).toContainText('Fixture sum: 42');
+  await expect(sum).toContainText('Status: completed');
+  await expect(dialog).toContainText(
+    'No MCP result is included in future requests.',
+  );
+  await dialog
+    .getByRole('combobox', { name: 'Operation type', exact: true })
+    .selectOption('resource');
+  await dialog
+    .getByRole('combobox', { name: 'Operation name', exact: true })
+    .selectOption('fixture://policy');
+  await dialog
+    .getByRole('checkbox', {
+      name: 'Approve this one operation on the selected server',
+      exact: true,
+    })
+    .check();
+  await dialog
+    .getByRole('button', { name: 'Run approved operation', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', {
+      name: 'resource: fixture://policy',
+      exact: true,
+    }),
+  ).toContainText('Fixture travel budget is 72 credits.');
+  await dialog
+    .getByRole('combobox', { name: 'Operation type', exact: true })
+    .selectOption('prompt');
+  await dialog
+    .getByRole('combobox', { name: 'Operation name', exact: true })
+    .selectOption('fixture_brief');
+  await dialog
+    .getByRole('textbox', { name: 'Operation arguments (JSON)', exact: true })
+    .fill('{"topic":"ORBITAL"}');
+  await dialog
+    .getByRole('checkbox', {
+      name: 'Approve this one operation on the selected server',
+      exact: true,
+    })
+    .check();
+  await dialog
+    .getByRole('button', { name: 'Run approved operation', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
+  ).toContainText('Summarize ORBITAL using supplied evidence.');
+  await sum
+    .getByRole('button', {
+      name: 'Use result fixture_sum in chat',
+      exact: true,
+    })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'Active MCP context' }),
+  ).toContainText('Fixture sum: 42');
+  await dialog.getByRole('button', { name: 'Close MCP', exact: true }).click();
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(prompt);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  const requests = (await (
+    await request.get('http://127.0.0.1:4175/requests')
+  ).json()) as {
+    prompt: string;
+    messages: { role: string; content: string }[];
+  }[];
+  expect(
+    requests.find((item) => item.prompt === prompt)!.messages[0],
+  ).toMatchObject({
+    role: 'user',
+    content: expect.stringContaining('Fixture sum: 42'),
+  });
+  await account
+    .getByText('MCP result used for last response', { exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account
+      .getByRole('region', { name: 'MCP evidence' })
+      .filter({ visible: true }),
+  ).toContainText('Fixture sum: 42');
+  await account
+    .getByRole('button', { name: 'MCP servers and actions', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'MCP execution history' }),
+  ).toContainText('Summarize ORBITAL');
+  await dialog
+    .getByRole('button', { name: 'Remove MCP context', exact: true })
+    .click();
+  await expect(dialog).toContainText(
+    'No MCP result is included in future requests.',
+  );
+  page.once('dialog', (confirmation) => confirmation.accept());
+  await dialog
+    .getByRole('button', { name: 'Archive result fixture_brief', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
+  ).toHaveCount(0);
+  await dialog
+    .getByRole('button', { name: 'Reload MCP history', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
+  ).toHaveCount(0);
+});
+
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({
   page,
 }) => {

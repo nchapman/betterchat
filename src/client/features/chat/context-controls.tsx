@@ -9,6 +9,7 @@ import type {
 import { GenerationFields } from './generation-fields';
 import { WebSources } from './web-search';
 import { DocumentSources } from './documents';
+import { McpEvidence } from './mcp';
 type Client = ReturnType<typeof createAccountChatClient>;
 
 export function GlobalDefaults({
@@ -275,6 +276,9 @@ export function ContextControls({
                   adjust the budget before sending.
                 </p>
               )}
+            {preview.context.mcpContext && (
+              <McpEvidence value={preview.context.mcpContext} />
+            )}
             {preview.context.documentSources && (
               <DocumentSources value={preview.context.documentSources} />
             )}

@@ -14,6 +14,7 @@ import type { ProviderService } from './services/providers.js';
 import type { ProjectService } from './services/projects.js';
 import type { PortabilityService } from './services/portability.js';
 import type { PreferenceService } from './services/preferences.js';
+import type { McpService } from './services/mcp.js';
 import type { DocumentService } from './services/documents.js';
 import type { WebSearchService } from './services/web-search.js';
 
@@ -29,6 +30,7 @@ export interface AppOptions {
   preferences?: PreferenceService;
   webSearch?: WebSearchService;
   documents?: DocumentService;
+  mcp?: McpService;
   accounts?: {
     service: AccountService;
     setupToken: string;
@@ -48,6 +50,7 @@ export function createApp({
   preferences,
   webSearch,
   documents,
+  mcp,
   accounts,
 }: AppOptions) {
   const app = new Hono();
@@ -92,6 +95,7 @@ export function createApp({
         preferences,
         webSearch,
         documents,
+        mcp,
       ),
     );
   // API misses must never fall through to the frontend's HTML fallback.

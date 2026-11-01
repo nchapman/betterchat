@@ -38,6 +38,14 @@ import {
   type DocumentQuery,
 } from '../../shared/documents';
 
+import {
+  mcpConnectionSchema,
+  mcpCatalogSchema,
+  mcpExecutionSchema,
+  type McpConnectionInput,
+  type McpExecutionInput,
+} from '../../shared/mcp';
+
 export class ChatApiError extends Error {
   constructor(
     public readonly status: number,
@@ -99,6 +107,113 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async mcpConnections(signal: AbortSignal) {
+      return mcpConnectionSchema
+        .array()
+        .parse(
+          await (
+            await request('/connections', {}, signal, false, 'mcp')
+          ).json(),
+        );
+    },
+    async saveMcp(
+      input: McpConnectionInput,
+      id: string | undefined,
+      signal: AbortSignal,
+    ) {
+      return mcpConnectionSchema.parse(
+        await (
+          await request(
+            `/connections${id ? '/' + encodeURIComponent(id) : ''}`,
+            { method: 'POST', body: JSON.stringify(input) },
+            signal,
+            false,
+            'mcp',
+          )
+        ).json(),
+      );
+    },
+    async deleteMcp(id: string, signal: AbortSignal) {
+      await request(
+        `/connections/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        signal,
+        false,
+        'mcp',
+      );
+    },
+    async mcpCatalog(id: string, signal: AbortSignal) {
+      return mcpCatalogSchema.parse(
+        await (
+          await request(
+            `/connections/${encodeURIComponent(id)}/catalog`,
+            { method: 'POST' },
+            signal,
+            false,
+            'mcp',
+            30_000,
+          )
+        ).json(),
+      );
+    },
+    async mcpExecutions(signal: AbortSignal) {
+      return mcpExecutionSchema
+        .array()
+        .parse(
+          await (await request('/executions', {}, signal, false, 'mcp')).json(),
+        );
+    },
+    async executeMcp(input: McpExecutionInput, signal: AbortSignal) {
+      return mcpExecutionSchema.parse(
+        await (
+          await request(
+            '/executions',
+            { method: 'POST', body: JSON.stringify(input) },
+            signal,
+            false,
+            'mcp',
+            30_000,
+          )
+        ).json(),
+      );
+    },
+    async archiveMcp(id: string, signal: AbortSignal) {
+      return mcpExecutionSchema.parse(
+        await (
+          await request(
+            `/executions/${encodeURIComponent(id)}`,
+            { method: 'DELETE' },
+            signal,
+            false,
+            'mcp',
+          )
+        ).json(),
+      );
+    },
+    async cancelMcp(id: string, signal: AbortSignal) {
+      return mcpExecutionSchema.parse(
+        await (
+          await request(
+            `/executions/${encodeURIComponent(id)}/cancel`,
+            { method: 'POST' },
+            signal,
+            false,
+            'mcp',
+          )
+        ).json(),
+      );
+    },
+    updateMcpContext: (
+      id: string,
+      revision: number,
+      executionId: string | null,
+      signal: AbortSignal,
+    ) =>
+      json(
+        `/${encodeURIComponent(id)}/mcp-context`,
+        { method: 'POST', body: JSON.stringify({ revision, executionId }) },
+        signal,
+      ),
     async documents(signal: AbortSignal) {
       return documentSchema
         .array()

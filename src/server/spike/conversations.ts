@@ -277,6 +277,32 @@ export class ConversationService {
     return this.snapshot(id, ownerId);
   }
 
+  updateMcpContext(
+    id: string,
+    ownerId: string,
+    revision: number,
+    mcpContext: Conversation['mcpContext'],
+  ) {
+    const entry = this.entry(id, ownerId);
+    if (
+      entry.state.revision !== revision ||
+      entry.state.run?.status === 'running'
+    )
+      throw new ChatError(
+        409,
+        'Conversation changed or is running. Reload before changing MCP context.',
+      );
+    const previous = entry.state;
+    entry.state = { ...previous, mcpContext: structuredClone(mcpContext) };
+    try {
+      this.publish(entry);
+    } catch (cause) {
+      entry.state = previous;
+      throw cause;
+    }
+    return this.snapshot(id, ownerId);
+  }
+
   delete(id: string, ownerId: string) {
     const cached = this.entries.get(id);
     if (cached && cached.ownerId !== ownerId)

@@ -53,6 +53,13 @@ import {
   MAX_DOCUMENT_BYTES,
 } from '../../shared/documents.js';
 
+import { McpError, type McpService } from '../services/mcp.js';
+import {
+  mcpConnectionInputSchema,
+  mcpExecutionInputSchema,
+  mcpSelectionSchema,
+} from '../../shared/mcp.js';
+
 interface Variables {
   userId: string;
   sessionToken: string;
@@ -68,6 +75,7 @@ export function chatRoutes(
   preferences?: PreferenceService,
   webSearch?: WebSearchService,
   documents?: DocumentService,
+  mcp?: McpService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -134,7 +142,8 @@ export function chatRoutes(
       error instanceof ChatError ||
       error instanceof ProviderError ||
       error instanceof PortabilityError ||
-      error instanceof WebSearchError
+      error instanceof WebSearchError ||
+      error instanceof McpError
     )
       return context.json(
         { error: { code: 'CHAT_ERROR', message: error.message } },
@@ -360,6 +369,94 @@ export function chatRoutes(
           c.get('userId'),
           input.data.revision,
           evidence,
+        ),
+      );
+    });
+  }
+  if (mcp) {
+    app.get('/mcp/connections', (c) => c.json(mcp.list(c.get('userId'))));
+    for (const path of ['/mcp/connections', '/mcp/connections/:id'])
+      app.post(path, async (c) => {
+        const input = mcpConnectionInputSchema.safeParse(
+          await c.req.json().catch(() => null),
+        );
+        if (!input.success)
+          throw new ChatError(
+            400,
+            'Provide a trusted HTTP endpoint, bounded fields, and explicit enabled tool names.',
+          );
+        return c.json(mcp.save(c.get('userId'), input.data, c.req.param('id')));
+      });
+    app.delete('/mcp/connections/:id', (c) => {
+      mcp.delete(c.get('userId'), c.req.param('id'));
+      return c.body(null, 204);
+    });
+    app.post('/mcp/connections/:id/catalog', async (c) => {
+      const catalog = await mcp.catalog(
+        c.get('userId'),
+        c.req.param('id'),
+        c.req.raw.signal,
+      );
+      if (!accounts.authenticate(c.get('sessionToken')))
+        return c.json(
+          {
+            error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' },
+          },
+          401,
+        );
+      return c.json(catalog);
+    });
+    app.get('/mcp/executions', (c) => c.json(mcp.executions(c.get('userId'))));
+    app.post('/mcp/executions', async (c) => {
+      const input = mcpExecutionInputSchema.safeParse(
+        await c.req.json().catch(() => null),
+      );
+      if (!input.success)
+        throw new ChatError(
+          400,
+          'Approve one bounded MCP operation with a fresh request ID.',
+        );
+      if (!accounts.authenticate(c.get('sessionToken')))
+        return c.json(
+          {
+            error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' },
+          },
+          401,
+        );
+      const execution = await mcp.execute(c.get('userId'), input.data);
+      if (!accounts.authenticate(c.get('sessionToken')))
+        return c.json(
+          {
+            error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' },
+          },
+          401,
+        );
+      return c.json(execution);
+    });
+    app.delete('/mcp/executions/:id', (c) =>
+      c.json(mcp.archive(c.get('userId'), c.req.param('id'))),
+    );
+    app.post('/mcp/executions/:id/cancel', (c) =>
+      c.json(mcp.cancel(c.get('userId'), c.req.param('id'))),
+    );
+    app.post('/conversations/:id/mcp-context', async (c) => {
+      const input = mcpSelectionSchema.safeParse(
+        await c.req.json().catch(() => null),
+      );
+      if (!input.success)
+        throw new ChatError(
+          400,
+          'Provide a revision and an execution ID or null.',
+        );
+      service.snapshot(c.req.param('id'), c.get('userId'));
+      return c.json(
+        service.updateMcpContext(
+          c.req.param('id'),
+          c.get('userId'),
+          input.data.revision,
+          input.data.executionId
+            ? mcp.context(c.get('userId'), input.data.executionId)
+            : null,
         ),
       );
     });

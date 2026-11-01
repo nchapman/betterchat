@@ -14,6 +14,11 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
+      command: 'pnpm exec tsx tests/fixtures/mcp-server.ts',
+      port: 4178,
+      reuseExistingServer: false,
+    },
+    {
       command: 'pnpm exec tsx tests/fixtures/server.ts',
       url: 'http://127.0.0.1:4175/healthz',
     },

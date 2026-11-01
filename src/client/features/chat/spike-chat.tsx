@@ -235,6 +235,7 @@ import type { Preferences } from '../../../shared/context';
 import { RichText, CopyText } from './rich-text';
 import { WebSources } from './web-search';
 import { DocumentSources } from './documents';
+import { McpEvidence } from './mcp';
 
 export function ChatSession({
   client,
@@ -411,6 +412,12 @@ export function ChatSession({
             <pre>
               {conversation.run.instructions || 'No custom instructions.'}
             </pre>
+          </details>
+        )}
+        {conversation.run?.context?.mcpContext && (
+          <details className="project-context">
+            <summary>MCP result used for last response</summary>
+            <McpEvidence value={conversation.run.context.mcpContext} />
           </details>
         )}
         {conversation.run?.context?.documentSources && (

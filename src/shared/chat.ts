@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { modelIdSchema } from './models.js';
 import { webContextSchema } from './web-search.js';
 import { documentContextSchema } from './documents.js';
+import { mcpContextSchema } from './mcp.js';
 import {
   generationParametersSchema,
   conversationSettingsSchema,
@@ -43,6 +44,7 @@ export const conversationSchema = z.object({
   settings: conversationSettingsSchema.optional(),
   webSources: webContextSchema.nullable().optional(),
   documentSources: documentContextSchema.nullable().optional(),
+  mcpContext: mcpContextSchema.nullable().optional(),
   compaction: compactionSchema.nullable().optional(),
   messages: z.array(chatMessageSchema),
   run: chatRunSchema.nullable(),

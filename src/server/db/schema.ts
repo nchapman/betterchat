@@ -166,3 +166,34 @@ export const documents = sqliteTable(
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
 export type ConversationRow = typeof conversations.$inferSelect;
+
+export const mcpConnections = sqliteTable('mcp_connections', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  scope: text('scope', { enum: ['shared', 'personal'] }).notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+  enabledTools: text('enabled_tools').notNull(),
+  headerName: text('header_name', {
+    enum: ['Authorization', 'X-API-Key'],
+  }).notNull(),
+  secret: text('secret').notNull(),
+});
+export const mcpExecutions = sqliteTable(
+  'mcp_executions',
+  {
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    hash: text('hash').notNull(),
+    record: text('record').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('mcp_execution_owner_request').on(table.ownerId, table.id),
+  ],
+);
