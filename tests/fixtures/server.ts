@@ -1,7 +1,9 @@
 import { serve } from '@hono/node-server';
 import { createOpenAIFixture } from './openai.js';
+import { createWebSearchFixture } from './web-search.js';
 
 const fixture = createOpenAIFixture();
+fixture.app.route('/search', createWebSearchFixture().app);
 const server = serve({
   fetch: fixture.app.fetch,
   hostname: '127.0.0.1',

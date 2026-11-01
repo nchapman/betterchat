@@ -26,6 +26,12 @@ import {
   type ContextUpdate,
 } from '../../shared/context';
 
+import {
+  webContextSchema,
+  webCapabilitiesSchema,
+  type SearchProvider,
+} from '../../shared/web-search';
+
 export class ChatApiError extends Error {
   constructor(
     public readonly status: number,
@@ -85,6 +91,43 @@ function createClient(
     return conversationSchema.parse(await response.json());
   }
   return {
+    async webCapabilities(signal: AbortSignal) {
+      return webCapabilitiesSchema.parse(
+        await (await request('', {}, signal, false, 'web-search')).json(),
+      );
+    },
+    async webSearch(
+      provider: SearchProvider,
+      query: string,
+      signal: AbortSignal,
+    ) {
+      const response = await request(
+        '',
+        { method: 'POST', body: JSON.stringify({ provider, query }) },
+        signal,
+        false,
+        'web-search',
+        25_000,
+      );
+      const result = webContextSchema.safeParse(await response.json());
+      if (!result.success)
+        throw new ChatApiError(
+          0,
+          'Unexpected search response. No sources were attached.',
+        );
+      return result.data;
+    },
+    updateWebSources: (
+      id: string,
+      revision: number,
+      selection: { searchId: string; sourceIds: string[] } | null,
+      signal: AbortSignal,
+    ) =>
+      json(
+        `/${encodeURIComponent(id)}/web-sources`,
+        { method: 'POST', body: JSON.stringify({ revision, selection }) },
+        signal,
+      ),
     async preferences(signal: AbortSignal) {
       return preferencesSchema.parse(
         await (await request('', {}, signal, false, 'preferences')).json(),

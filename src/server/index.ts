@@ -18,6 +18,7 @@ import { ProviderService } from './services/providers.js';
 import { ProjectService } from './services/projects.js';
 import { PortabilityService } from './services/portability.js';
 import { PreferenceService } from './services/preferences.js';
+import { WebSearchService } from './services/web-search.js';
 import { SecretBox, loadSecretKey } from './services/secret-box.js';
 import { providers as providerTable } from './db/schema.js';
 
@@ -82,6 +83,7 @@ const app = createApp({
   projects: new ProjectService(database.db),
   portability: new PortabilityService(database.db),
   preferences: new PreferenceService(database.db),
+  webSearch: new WebSearchService(config.webSearch),
   ...(spikeConfig
     ? {
         models: new ModelCatalogService({

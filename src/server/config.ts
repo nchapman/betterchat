@@ -28,6 +28,11 @@ const environmentSchema = z.object({
   SETUP_TOKEN: z.string().min(32).max(256).optional(),
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   MODELS_DEV_ENABLED: z.enum(['true', 'false']).default('true'),
+  PARALLEL_API_KEY: z.string().min(1).max(4000).optional(),
+  BRAVE_SEARCH_API_KEY: z.string().min(1).max(4000).optional(),
+  SEARCH_RETENTION_CONFIRMED: z.enum(['true', 'false']).default('false'),
+  SEARCH_PARALLEL_URL: z.url({ protocol: /^https?$/ }).optional(),
+  SEARCH_BRAVE_URL: z.url({ protocol: /^https?$/ }).optional(),
   ALLOWED_ORIGINS: z
     .string()
     .default('')
@@ -59,6 +64,13 @@ export function readConfig(environment: NodeJS.ProcessEnv) {
         ? env.NODE_ENV === 'production'
         : env.COOKIE_SECURE === 'true',
     modelsDevEnabled: env.MODELS_DEV_ENABLED === 'true',
+    webSearch: {
+      parallelKey: env.PARALLEL_API_KEY,
+      braveKey: env.BRAVE_SEARCH_API_KEY,
+      retentionConfirmed: env.SEARCH_RETENTION_CONFIRMED === 'true',
+      parallelUrl: env.SEARCH_PARALLEL_URL,
+      braveUrl: env.SEARCH_BRAVE_URL,
+    },
     setupToken: env.SETUP_TOKEN,
     allowedOrigins: env.ALLOWED_ORIGINS,
   };

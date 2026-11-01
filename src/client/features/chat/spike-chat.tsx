@@ -233,6 +233,7 @@ function AssistantMessage() {
 import type { Project } from '../../../shared/projects';
 import type { Preferences } from '../../../shared/context';
 import { RichText, CopyText } from './rich-text';
+import { WebSources } from './web-search';
 
 export function ChatSession({
   client,
@@ -409,6 +410,12 @@ export function ChatSession({
             <pre>
               {conversation.run.instructions || 'No custom instructions.'}
             </pre>
+          </details>
+        )}
+        {conversation.run?.context?.webSources && (
+          <details className="project-context">
+            <summary>Web sources used for last response</summary>
+            <WebSources value={conversation.run.context.webSources} />
           </details>
         )}
         {conversation.run?.context && (

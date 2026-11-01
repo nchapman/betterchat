@@ -7,6 +7,7 @@ import type {
   Preferences,
 } from '../../../shared/context';
 import { GenerationFields } from './generation-fields';
+import { WebSources } from './web-search';
 type Client = ReturnType<typeof createAccountChatClient>;
 
 export function GlobalDefaults({
@@ -273,6 +274,9 @@ export function ContextControls({
                   adjust the budget before sending.
                 </p>
               )}
+            {preview.context.webSources && (
+              <WebSources value={preview.context.webSources} />
+            )}
             <details>
               <summary>
                 Included messages ({preview.context.messageIds.length})

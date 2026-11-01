@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelIdSchema } from './models.js';
+import { webContextSchema } from './web-search.js';
 import {
   generationParametersSchema,
   conversationSettingsSchema,
@@ -39,6 +40,7 @@ export const conversationSchema = z.object({
   archived: z.boolean().optional(),
   projectId: z.uuid().nullable().optional(),
   settings: conversationSettingsSchema.optional(),
+  webSources: webContextSchema.nullable().optional(),
   compaction: compactionSchema.nullable().optional(),
   messages: z.array(chatMessageSchema),
   run: chatRunSchema.nullable(),

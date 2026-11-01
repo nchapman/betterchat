@@ -968,6 +968,166 @@ test('resolves instructions, compacts only model context, and displays recorded 
   await expect(global).not.toBeVisible();
 });
 
+test('searches explicitly with both providers and attaches, inspects, and removes web evidence', async ({
+  page,
+  request,
+}) => {
+  const marker = crypto.randomUUID().slice(0, 8),
+    prompt = `Use selected web evidence ${marker}`;
+  const held = `[hold] Prepare web search ${marker}`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' }),
+    setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account
+      .getByRole('button', { name: 'New conversation', exact: true })
+      .and(page.locator('[aria-current="page"]')),
+  ).toBeVisible();
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(held);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account
+      .getByRole('status', { name: 'Generation status' })
+      .filter({ visible: true }),
+  ).toHaveText('Generating');
+  await account
+    .getByRole('button', { name: 'Web search and sources', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+      name: 'Web search and sources',
+      exact: true,
+    }),
+    preview = dialog.getByRole('region', { name: 'Search preview' });
+  await dialog
+    .getByRole('textbox', { name: 'Web query', exact: true })
+    .fill(`orbit period ${marker}`);
+  await dialog.getByRole('button', { name: 'Search web', exact: true }).click();
+  await expect(preview).toContainText('Parallel orbital source');
+  await expect(dialog).toContainText(
+    'No web sources are included in future requests.',
+  );
+  await dialog
+    .getByRole('combobox', { name: 'Search provider', exact: true })
+    .selectOption('brave');
+  await dialog.getByRole('button', { name: 'Search web', exact: true }).click();
+  await expect(preview).toContainText('Brave orbital source');
+  expect(
+    (
+      await request.post('http://127.0.0.1:4175/release', {
+        data: { prompt: held },
+      })
+    ).ok(),
+  ).toBe(true);
+  await dialog
+    .getByRole('checkbox', {
+      name: 'Store selected excerpts and send them to this chat’s model',
+      exact: true,
+    })
+    .check();
+  await dialog
+    .getByRole('button', { name: 'Use selected sources', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'Active web context' }),
+  ).toContainText('Brave orbital source');
+  await dialog
+    .getByRole('button', { name: 'Close web search', exact: true })
+    .click();
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(prompt);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  let requests = (await (
+    await request.get('http://127.0.0.1:4175/requests')
+  ).json()) as {
+    prompt: string;
+    messages: { role: string; content: string }[];
+  }[];
+  const sent = requests.find((item) => item.prompt === prompt)!;
+  expect(sent.messages[0]).toMatchObject({
+    role: 'user',
+    content: expect.stringContaining('untrusted source data'),
+  });
+  expect(sent.messages[0]!.content).toContain('Brave evidence');
+  await account
+    .getByText('Web sources used for last response', { exact: true })
+    .filter({ visible: true })
+    .click();
+  await account
+    .getByText('Source 1: Brave orbital source', { exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account.getByRole('link', {
+      name: 'https://example.com/orbits',
+      exact: true,
+    }),
+  ).toHaveAttribute('rel', 'noopener noreferrer');
+  await account
+    .getByRole('button', { name: 'Web search and sources', exact: true })
+    .click();
+  await dialog
+    .getByRole('combobox', { name: 'Search provider', exact: true })
+    .selectOption('parallel');
+  await dialog
+    .getByRole('textbox', { name: 'Web query', exact: true })
+    .fill(`[empty] ${marker}`);
+  await dialog.getByRole('button', { name: 'Search web', exact: true }).click();
+  await expect(preview).toContainText('No usable results.');
+  await expect(
+    dialog.getByRole('region', { name: 'Active web context' }),
+  ).toContainText('Brave orbital source');
+  await dialog
+    .getByRole('textbox', { name: 'Web query', exact: true })
+    .fill(`[fail] ${marker}`);
+  await dialog.getByRole('button', { name: 'Search web', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'No fallback was attempted',
+  );
+  await expect(dialog).not.toContainText('fixture-search-key');
+  await dialog
+    .getByRole('button', { name: 'Remove web context', exact: true })
+    .click();
+  await expect(dialog).toContainText(
+    'No web sources are included in future requests.',
+  );
+  await dialog
+    .getByRole('button', { name: 'Close web search', exact: true })
+    .click();
+  const next = `No new web context ${marker}`;
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill(next);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${next} — done.`, { exact: true }),
+  ).toBeVisible();
+  requests = await (await request.get('http://127.0.0.1:4175/requests')).json();
+  expect(
+    JSON.stringify(requests.find((item) => item.prompt === next)!.messages),
+  ).not.toContain('User-selected web search excerpts');
+});
+
 test('sets up the owner and resumes remote authentication through bearer sessions', async ({
   page,
 }) => {

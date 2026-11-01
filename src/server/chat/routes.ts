@@ -37,6 +37,15 @@ import {
 } from '../../shared/context.js';
 import type { Conversation } from '../../shared/chat.js';
 
+import {
+  WebSearchError,
+  type WebSearchService,
+} from '../services/web-search.js';
+import {
+  webSearchInputSchema,
+  webSelectionSchema,
+} from '../../shared/web-search.js';
+
 interface Variables {
   userId: string;
   sessionToken: string;
@@ -50,6 +59,7 @@ export function chatRoutes(
   projects?: ProjectService,
   portability?: PortabilityService,
   preferences?: PreferenceService,
+  webSearch?: WebSearchService,
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -113,7 +123,8 @@ export function chatRoutes(
     if (
       error instanceof ChatError ||
       error instanceof ProviderError ||
-      error instanceof PortabilityError
+      error instanceof PortabilityError ||
+      error instanceof WebSearchError
     )
       return context.json(
         { error: { code: 'CHAT_ERROR', message: error.message } },
@@ -186,6 +197,80 @@ export function chatRoutes(
         context.req.param('id'),
         context.get('userId'),
         input.data,
+      ),
+    );
+  });
+  app.get('/web-search', (context) =>
+    context.json(
+      webSearch?.capabilities() ?? {
+        parallel: false,
+        brave: false,
+        retentionConfirmed: false,
+        urlReading: false,
+      },
+    ),
+  );
+  app.post('/web-search', async (context) => {
+    const input = webSearchInputSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_SEARCH',
+            message:
+              'Choose a provider and enter a query of at most 200 characters and 50 words.',
+          },
+        },
+        400,
+      );
+    if (!webSearch)
+      throw new WebSearchError(503, 'Web search is not configured.');
+    const result = await webSearch.search(
+      context.get('userId'),
+      input.data.provider,
+      input.data.query,
+      context.req.raw.signal,
+    );
+    if (!accounts.authenticate(context.get('sessionToken')))
+      return context.json(
+        { error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } },
+        401,
+      );
+    return context.json(result);
+  });
+  app.post('/conversations/:id/web-sources', async (context) => {
+    const input = webSelectionSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      return context.json(
+        {
+          error: {
+            code: 'INVALID_SOURCES',
+            message:
+              'Provide the current revision and a valid source selection or null.',
+          },
+        },
+        400,
+      );
+    service.snapshot(context.req.param('id'), context.get('userId'));
+    if (input.data.selection && !webSearch)
+      throw new WebSearchError(503, 'Web search is not configured.');
+    const selection = input.data.selection;
+    return context.json(
+      service.updateWebSources(
+        context.req.param('id'),
+        context.get('userId'),
+        input.data.revision,
+        selection
+          ? webSearch!.select(
+              context.get('userId'),
+              selection.searchId,
+              selection.sourceIds,
+            )
+          : null,
       ),
     );
   });

@@ -222,6 +222,32 @@ export class ConversationService {
     return this.snapshot(id, ownerId);
   }
 
+  updateWebSources(
+    id: string,
+    ownerId: string,
+    revision: number,
+    webSources: Conversation['webSources'],
+  ) {
+    const entry = this.entry(id, ownerId);
+    if (
+      entry.state.revision !== revision ||
+      entry.state.run?.status === 'running'
+    )
+      throw new ChatError(
+        409,
+        'Conversation changed or is running. Reload before changing web context.',
+      );
+    const previous = entry.state;
+    entry.state = { ...previous, webSources: structuredClone(webSources) };
+    try {
+      this.publish(entry);
+    } catch (cause) {
+      entry.state = previous;
+      throw cause;
+    }
+    return this.snapshot(id, ownerId);
+  }
+
   delete(id: string, ownerId: string) {
     const cached = this.entries.get(id);
     if (cached && cached.ownerId !== ownerId)
