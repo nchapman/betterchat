@@ -1,7 +1,8 @@
+import { CHILD_RSS_LIMIT, monitorChildRss } from './child-rss-monitor.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-/** Parser heap is bounded, not total OS RSS. No caller environment reaches the parser. */
+/** Empty environment, bounded heap, and Linux RSS watchdog; not a sandbox. */
 export async function extractDocument(
   name: string,
   bytes: Uint8Array,
@@ -17,7 +18,8 @@ export async function extractDocument(
     throw new Error('Document must be between 1 and 2,000,000 bytes.');
   if (signal.aborted) throw new Error('Document extraction cancelled.');
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
-  return new Promise((resolve, reject) => {
+  let stopRss = () => {};
+  return new Promise<{ content: string }>((resolve, reject) => {
     const child = spawn(
       process.execPath,
       [
@@ -30,15 +32,23 @@ export async function extractDocument(
       { env: {}, stdio: ['pipe', 'pipe', 'ignore'] },
     );
     let done = false;
+    let closed = false;
+    let failure: string | undefined;
     let size = 0;
     const chunks: Buffer[] = [];
     const finish = (error?: string, content?: string) => {
       if (done) return;
-      done = true;
       clearTimeout(timer);
+      stopRss();
       signal.removeEventListener('abort', cancel);
-      child.kill('SIGKILL');
-      if (error) reject(new Error(error));
+      if (error) failure ??= error;
+      if (!closed) {
+        chunks.length = 0;
+        child.kill('SIGKILL');
+        return;
+      }
+      done = true;
+      if (failure) reject(new Error(failure));
       else resolve({ content: content! });
     };
     const cancel = () => finish('Document extraction cancelled.');
@@ -51,13 +61,18 @@ export async function extractDocument(
     child.stdin.on('error', () =>
       finish('Document parser stopped unexpectedly.'),
     );
+    child.stdout.on('error', () => finish('Document parser output failed.'));
     child.stdout.on('data', (chunk: Buffer) => {
+      if (failure || done) return;
       size += chunk.length;
       if (size > 260_000)
         finish('Document extracted output exceeds the limit.');
       else chunks.push(chunk);
     });
-    child.on('close', (code) => {
+    child.once('close', (code) => {
+      closed = true;
+      stopRss();
+      if (failure) return finish(failure);
       if (done) return;
       if (code === 2)
         return finish(
@@ -87,7 +102,14 @@ export async function extractDocument(
         finish('Document parser returned invalid output.');
       }
     });
-    child.stdin.end(bytes);
+    stopRss = monitorChildRss(child, CHILD_RSS_LIMIT, (error) =>
+      finish(`Document parser: ${error.message}`),
+    );
+    try {
+      child.stdin.end(bytes);
+    } catch {
+      finish('Document parser input failed.');
+    }
     if (signal.aborted) cancel();
-  });
+  }).finally(() => stopRss());
 }

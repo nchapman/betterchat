@@ -92,19 +92,12 @@ describe('PDF export real subprocess', { concurrent: false }, () => {
     expect(
       (await results).every((result) => result.status === 'rejected'),
     ).toBe(true);
-    // Poll admission, not internal state, until OS close events release both slots.
-    await expect
-      .poll(
-        async () => {
-          const result = await Promise.allSettled([
-            exportPdf('recovered one', signal()),
-            exportPdf('recovered two', signal()),
-          ]);
-          return result.every((item) => item.status === 'fulfilled');
-        },
-        { timeout: 5000, interval: 100 },
-      )
-      .toBe(true);
+    // Both failure promises wait for close, so both slots must already be free.
+    const recovered = await Promise.all([
+      exportPdf('recovered one', signal()),
+      exportPdf('recovered two', signal()),
+    ]);
+    expect(recovered).toHaveLength(2);
   });
 
   it('rejects worker page overflow rather than returning a partial PDF', async () => {

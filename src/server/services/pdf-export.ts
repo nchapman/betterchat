@@ -1,3 +1,4 @@
+import { CHILD_RSS_LIMIT, monitorChildRss } from './child-rss-monitor.js';
 import { pdfAdmission } from './resource-admission.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +38,8 @@ export async function exportPdf(
   lease?.release();
   active++;
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
-  return new Promise((resolve, reject) => {
+  let stopRss = () => {};
+  return new Promise<Uint8Array>((resolve, reject) => {
     let child;
     try {
       child = spawn(
@@ -62,19 +64,25 @@ export async function exportPdf(
       return;
     }
     let done = false;
+    let closed = false;
+    let failure: Error | undefined;
     let size = 0;
     const chunks: Buffer[] = [];
     const cleanup = () => {
+      stopRss();
       clearTimeout(timer);
       signal.removeEventListener('abort', cancel);
     };
     const fail = (status: 400 | 503, message: string) => {
       if (done) return;
-      done = true;
+      failure ??= new PdfExportError(status, message);
       cleanup();
       chunks.length = 0;
-      child.kill('SIGKILL');
-      reject(new PdfExportError(status, message));
+      if (!closed) child.kill('SIGKILL');
+      else {
+        done = true;
+        reject(failure);
+      }
     };
     const cancel = () => fail(400, 'PDF export cancelled.');
     const timer = setTimeout(
@@ -96,15 +104,22 @@ export async function exportPdf(
       fail(503, 'PDF exporter output failed. Try Markdown/JSON.'),
     );
     child.stdout.on('data', (chunk: Buffer) => {
-      if (done) return;
+      if (done || failure) return;
       size += chunk.length;
       if (size > PDF_OUTPUT_LIMIT) fail(400, limitMessage);
       else chunks.push(chunk);
     });
     // close also occurs after a failed spawn, and only after all stdio is closed.
     child.once('close', (code) => {
+      closed = true;
+      cleanup();
       active--;
       releaseChild?.();
+      if (failure) {
+        done = true;
+        reject(failure);
+        return;
+      }
       if (done) return;
       if (code === 2) return fail(400, limitMessage);
       if (code !== 0 || !size)
@@ -116,6 +131,9 @@ export async function exportPdf(
       cleanup();
       resolve(new Uint8Array(Buffer.concat(chunks, size)));
     });
+    stopRss = monitorChildRss(child, CHILD_RSS_LIMIT, (error) =>
+      fail(503, `PDF exporter: ${error.message}`),
+    );
     if (signal.aborted) cancel();
     else {
       try {
@@ -124,5 +142,5 @@ export async function exportPdf(
         fail(503, 'PDF exporter input failed. Try Markdown/JSON.');
       }
     }
-  });
+  }).finally(() => stopRss());
 }

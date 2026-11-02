@@ -111,9 +111,10 @@ describe('real vision worker', () => {
     const work = normalizeVisionImages([input()], controller.signal, lease);
     controller.abort();
     try {
-      await expect(work).rejects.toMatchObject({ status: 400 });
       lease.release();
       expect(released).toBe(false);
+      await expect(work).rejects.toMatchObject({ status: 400 });
+      expect(released).toBe(true);
     } finally {
       lease.release();
       await closed;
@@ -144,18 +145,7 @@ describe('real vision worker', () => {
       normalizeVisionImages([input()], signal()),
     ).rejects.toMatchObject({ status: 429 });
     await Promise.all(assertions);
-    // Close is asynchronous; retry only busy responses, with a bounded deadline.
-    for (let attempt = 0; ; attempt++) {
-      try {
-        expect(await normalizeVisionImages([input()], signal())).toHaveLength(
-          1,
-        );
-        break;
-      } catch (error) {
-        if (attempt >= 50 || (error as { status: number }).status !== 429)
-          throw error;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-    }
+    // Failure promises now settle only after close: admission is already free.
+    expect(await normalizeVisionImages([input()], signal())).toHaveLength(1);
   });
 });
