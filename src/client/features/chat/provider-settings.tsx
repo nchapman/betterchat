@@ -120,9 +120,10 @@ export function ProviderSettings({
       <button
         type="button"
         className="text-button"
+        title="Connections"
         onClick={() => dialog.current?.showModal()}
       >
-        Connections
+        <span className="workspace-trigger-label">Connections</span>
       </button>
       <dialog
         ref={dialog}

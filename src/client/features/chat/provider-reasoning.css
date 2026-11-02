@@ -1,13 +1,19 @@
 .provider-reasoning {
-  margin-block: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  margin-block: 0.5rem 1rem;
+  padding: 0.25rem 0 0.25rem 0.875rem;
+  border-left: 2px solid var(--border);
   min-width: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .provider-reasoning summary {
   cursor: pointer;
-  font-weight: 600;
+  padding-block: 0.25rem;
+  font-weight: 500;
+}
+.provider-reasoning summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 .provider-reasoning pre {
   max-height: 20rem;

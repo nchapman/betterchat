@@ -1,7 +1,17 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { richDocumentFixtures } from '../fixtures/rich-documents';
 import { ocrDocumentFixtures } from '../fixtures/ocr-documents';
+
+async function openModelControls(account: Locator) {
+  const trigger = account
+    .getByRole('button', { name: 'Model and connection', exact: true })
+    .filter({ visible: true });
+  await expect(trigger).toBeVisible();
+  if (!(await trigger.evaluate((el) => el.closest('details')?.open))) {
+    await trigger.click();
+  }
+}
 
 // These browser flows share the single-owner bootstrap database.
 test.describe.configure({ mode: 'default' });
@@ -260,6 +270,7 @@ test('sends consented vision pixels and preserves frozen sources after original 
     );
     await newChat.click();
     chatId = (await (await created).json()).id;
+    await openModelControls(account);
     await account
       .getByRole('combobox', { name: 'Connection', exact: true })
       .filter({ visible: true })
@@ -522,7 +533,7 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
       })),
     )
     .toEqual({
-      background: 'rgb(24, 29, 25)',
+      background: 'rgb(33, 33, 33)',
       selected: 'dark',
       scheme: 'dark',
       media: true,
@@ -536,18 +547,18 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
   await expect(theme).toHaveValue('system');
   await expect(dialog).toContainText('device setting: on');
   await theme.selectOption('light');
-  await expect.poll(background).toBe('rgb(247, 246, 242)');
+  await expect.poll(background).toBe('rgb(255, 255, 255)');
   await theme.selectOption('dark');
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
-  await expect.poll(background).toBe('rgb(24, 29, 25)');
+  await expect.poll(background).toBe('rgb(33, 33, 33)');
   await theme.selectOption('system');
-  await expect.poll(background).toBe('rgb(247, 246, 242)');
+  await expect.poll(background).toBe('rgb(255, 255, 255)');
   await page.emulateMedia({
     colorScheme: 'dark',
     reducedMotion: 'no-preference',
   });
   await expect(dialog).toContainText('device setting: off');
-  await expect.poll(background).toBe('rgb(24, 29, 25)');
+  await expect.poll(background).toBe('rgb(33, 33, 33)');
   await theme.selectOption('light');
   await theme.press('Escape');
   await expect(dialog).not.toBeVisible();
@@ -583,7 +594,7 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
   await page.reload();
   await login();
   await expect(resize).toHaveAttribute('aria-valuenow', '325');
-  await expect.poll(background).toBe('rgb(247, 246, 242)');
+  await expect.poll(background).toBe('rgb(255, 255, 255)');
   await expect(composer).toHaveValue(draft);
   // Theme colors must remain readable, including highlighted code and primary actions.
   const contrast = () =>
@@ -620,7 +631,7 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
     .getByRole('dialog', { name: 'Appearance', exact: true })
     .getByRole('combobox', { name: 'Theme' })
     .selectOption('dark');
-  await expect.poll(background).toBe('rgb(24, 29, 25)');
+  await expect.poll(background).toBe('rgb(33, 33, 33)');
   expect(await contrast()).toBeGreaterThanOrEqual(4.5);
   await otherTab.close();
   await page.setViewportSize({ width: 760, height: 812 });
@@ -665,7 +676,7 @@ test('keeps appearance usable when browser preference storage fails', async ({
     await page.evaluate(
       () => getComputedStyle(document.documentElement).backgroundColor,
     ),
-  ).toBe('rgb(24, 29, 25)');
+  ).toBe('rgb(33, 33, 33)');
 });
 
 test('searches the full model catalog and preserves connection-scoped favorites and recents', async ({
@@ -721,6 +732,7 @@ test('searches the full model catalog and preserves connection-scoped favorites 
   await expect(
     account.getByRole('button', { name: 'New chat', exact: true }),
   ).toBeEnabled();
+  await openModelControls(account);
   const connection = account
     .getByRole('combobox', { name: 'Connection', exact: true })
     .filter({ visible: true });
@@ -805,6 +817,7 @@ test('searches the full model catalog and preserves connection-scoped favorites 
     .getByRole('status', { name: 'Generation status' })
     .filter({ visible: true });
   await expect(generation).toHaveText('Generating');
+  await openModelControls(account);
   await expect(browse).toBeDisabled();
   await expect(model).toBeDisabled();
   await expect(
@@ -833,6 +846,7 @@ test('searches the full model catalog and preserves connection-scoped favorites 
     'fixture-catalog-999',
   );
   await composer.fill('survives picker reload');
+  await openModelControls(account);
   await connection.selectOption('');
   await browse.click();
   await expect(
@@ -848,6 +862,7 @@ test('searches the full model catalog and preserves connection-scoped favorites 
   await page.reload();
   await login();
   await expect(composer).toHaveValue('survives picker reload');
+  await openModelControls(account);
   await browse.click();
   await expect(
     picker.getByRole('region', { name: 'Favorite models' }),
@@ -983,11 +998,15 @@ test('manages saved connections and preserves provider selection through reload 
   await expect(
     account.getByRole('button', { name: 'New chat', exact: true }),
   ).toBeEnabled();
+  await openModelControls(account);
   await account
     .getByRole('combobox', { name: 'Connection', exact: true })
+    .filter({ visible: true })
     .selectOption(saved.id);
   await expect(
-    account.getByRole('combobox', { name: 'Model', exact: true }),
+    account
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true }),
   ).toHaveValue('fixture-alternate');
   await account
     .getByText(/^Model info/)
@@ -1004,10 +1023,12 @@ test('manages saved connections and preserves provider selection through reload 
   await expect(modelInfo).toContainText('131,072 (owner override)');
   await account
     .getByRole('combobox', { name: 'Model', exact: true })
+    .filter({ visible: true })
     .fill('unlisted-no-override');
   await expect(modelInfo).toContainText('Image input: Unknown (unknown)');
   await account
     .getByRole('combobox', { name: 'Model', exact: true })
+    .filter({ visible: true })
     .fill('fixture-alternate');
   await expect(modelInfo).toContainText(
     'Image input: Unsupported (owner override)',
@@ -1038,11 +1059,16 @@ test('manages saved connections and preserves provider selection through reload 
   await account.getByLabel('Username').fill('browser_owner');
   await account.getByLabel('Password').fill(password);
   await account.getByRole('button', { name: 'Sign in' }).click();
+  await openModelControls(account);
   await expect(
-    account.getByRole('combobox', { name: 'Connection', exact: true }),
+    account
+      .getByRole('combobox', { name: 'Connection', exact: true })
+      .filter({ visible: true }),
   ).toHaveValue(saved.id);
   await expect(
-    account.getByRole('combobox', { name: 'Model', exact: true }),
+    account
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true }),
   ).toHaveValue('fixture-alternate');
   await page.setViewportSize({ width: 390, height: 844 });
   await account
@@ -1065,6 +1091,7 @@ test('manages saved connections and preserves provider selection through reload 
     .click();
   await expect(dialog.getByRole('status')).toContainText('Connection saved');
   await dialog.getByRole('button', { name: 'Close connections' }).click();
+  await openModelControls(account);
   await account
     .getByText(/^Model info/)
     .filter({ visible: true })
@@ -1098,8 +1125,10 @@ test('manages saved connections and preserves provider selection through reload 
   await expect(
     account.getByRole('button', { name: 'Send', exact: true }),
   ).toBeDisabled();
+  await openModelControls(account);
   await account
     .getByRole('combobox', { name: 'Connection', exact: true })
+    .filter({ visible: true })
     .selectOption('');
   await expect(
     account.getByRole('button', { name: 'Send', exact: true }),
@@ -1439,8 +1468,11 @@ test('organizes project chats and sends inspectable project instructions and mod
   await expect(
     account.getByText(`Project: ${projectName}`, { exact: true }),
   ).toBeVisible();
+  await openModelControls(account);
   await expect(
-    account.getByRole('combobox', { name: 'Model', exact: true }),
+    account
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true }),
   ).toHaveValue('fixture-alternate');
   await account.getByRole('textbox', { name: 'Message' }).fill(prompt);
   await account.getByRole('button', { name: 'Send', exact: true }).click();
@@ -2219,13 +2251,23 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   ).toHaveCount(0);
   await composer.fill('Source inspection keeps this draft 🌱');
   await page.setViewportSize({ width: 375, height: 812 });
-  await citation.scrollIntoViewIfNeeded();
+  // Keep the citation above the sticky composer before recording the reading
+  // position. A minimally scrolled element can still be behind that footer.
+  await citation.evaluate((element) => {
+    element.scrollIntoView({ block: 'start' });
+    // Leave space above the button too: fractional layout rounding in WebKit
+    // otherwise puts its top edge one pixel outside the scrollport.
+    element.closest('.chat-viewport')!.scrollBy(0, -24);
+  });
   const viewport = account.locator('.chat-viewport').filter({ visible: true });
   const position = await viewport.evaluate((element) => element.scrollTop);
   const callsBefore = (
     await (await request.get('http://127.0.0.1:4175/requests')).json()
   ).length;
   await citation.click();
+  expect(await viewport.evaluate((element) => element.scrollTop)).toBe(
+    position,
+  );
   const sources = page.getByRole('dialog', {
     name: 'Answer sources',
     exact: true,
@@ -2761,6 +2803,56 @@ test('preserves composer and edit drafts across reloads and clears only the chos
       .getByRole('textbox', { name: 'Edit last message', exact: true })
       .filter({ visible: true }),
   ).toHaveValue('Unsent edited message');
+  // A second client can start a run while this browser restores an edit draft.
+  // Stop must remain available without discarding that unsent edit.
+  const base = 'http://127.0.0.1:4176/api/v1';
+  const remoteLogin = await page.request.post(`${base}/auth/login`, {
+    headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { username: 'browser_owner', password },
+  });
+  expect(remoteLogin.ok()).toBe(true);
+  const headers = {
+    Authorization: `Bearer ${(await remoteLogin.json()).sessionToken}`,
+  };
+  const id = await account
+    .locator('.chat-thread')
+    .filter({ visible: true })
+    .getAttribute('data-conversation-id');
+  const current = await (
+    await page.request.get(`${base}/chat/conversations/${id}`, { headers })
+  ).json();
+  const started = await page.request.post(
+    `${base}/chat/conversations/${id}/commands`,
+    {
+      headers,
+      data: {
+        action: 'send',
+        text: '[hold] another client started this run',
+        requestId: crypto.randomUUID(),
+        revision: current.revision,
+      },
+    },
+  );
+  expect(started.ok()).toBe(true);
+  await account
+    .getByRole('button', { name: 'Reconnect', exact: true })
+    .filter({ visible: true })
+    .click();
+  const status = account
+    .getByRole('status', { name: 'Generation status' })
+    .filter({ visible: true });
+  await expect(status).toHaveText('Generating');
+  const stop = account
+    .getByRole('button', { name: 'Stop', exact: true })
+    .filter({ visible: true });
+  await expect(stop).toBeInViewport();
+  await stop.click();
+  await expect(status).toHaveText('Stopped');
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Edit last message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue('Unsent edited message');
   await account
     .getByRole('button', { name: 'Cancel edit', exact: true })
     .filter({ visible: true })
@@ -3059,11 +3151,15 @@ test('sets up the owner and resumes remote authentication through bearer session
   );
   await reloadedAccount.getByRole('button', { name: 'New chat' }).click();
   expect((await createResponse).status()).toBe(201);
+  await openModelControls(reloadedAccount);
   await expect(
-    reloadedAccount.getByRole('combobox', { name: 'Model', exact: true }),
+    reloadedAccount
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true }),
   ).toHaveValue('fixture-model');
   await reloadedAccount
     .getByRole('combobox', { name: 'Model', exact: true })
+    .filter({ visible: true })
     .fill('fixture-alternate');
   await reloadedAccount
     .getByRole('textbox', { name: 'Message' })
@@ -3100,8 +3196,10 @@ test('sets up the owner and resumes remote authentication through bearer session
   await reloadedAccount
     .getByRole('textbox', { name: 'Message' })
     .fill('unsent draft survives navigation');
+  await openModelControls(reloadedAccount);
   await reloadedAccount
     .getByRole('combobox', { name: 'Model', exact: true })
+    .filter({ visible: true })
     .fill('');
   await expect(
     reloadedAccount.getByRole('button', { name: 'Send', exact: true }),
@@ -3149,8 +3247,11 @@ test('sets up the owner and resumes remote authentication through bearer session
     ),
   ).toBeVisible();
 
+  await openModelControls(historyAccount);
   await expect(
-    historyAccount.getByRole('combobox', { name: 'Model', exact: true }),
+    historyAccount
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true }),
   ).toHaveValue('fixture-alternate');
   // The signed-in experience is a viewport-sized chat workspace, not a setup card.
   await expect(
@@ -4311,6 +4412,7 @@ test('model tools require inspected selection and per-call approval, preserve dr
       response.request().method() === 'GET' &&
       response.url() === `${base}/chat/models?providerId=${provider.id}`,
   );
+  await openModelControls(account);
   await account
     .getByRole('combobox', { name: 'Connection', exact: true })
     .filter({ visible: true })
@@ -4329,6 +4431,10 @@ test('model tools require inspected selection and per-call approval, preserve dr
     .getByRole('textbox', { name: 'Message', exact: true })
     .filter({ visible: true });
   const prompt = `[model-tools] approved ${marker}`;
+  await account
+    .getByRole('combobox', { name: 'Connection', exact: true })
+    .filter({ visible: true })
+    .press('Escape');
   await composer.fill(prompt);
   await account
     .getByRole('button', { name: 'Tools', exact: true })
@@ -4381,7 +4487,23 @@ test('model tools require inspected selection and per-call approval, preserve dr
   await expect(activity).toContainText('Waiting for approval');
   await expect(activity).toContainText('19');
   expect(await ledger()).toHaveLength(0);
-  await activity.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.setViewportSize({ width: 375, height: 812 });
+  // Tool selection and pending activity must not push the composer out of the
+  // clipped thread. Approval remains reachable through the panel's scrolling.
+  await expect(composer).toBeInViewport({ ratio: 1 });
+  await expect(
+    account
+      .getByRole('button', { name: 'Stop', exact: true })
+      .filter({ visible: true }),
+  ).toBeInViewport();
+  const approve = activity.getByRole('button', {
+    name: 'Approve',
+    exact: true,
+  });
+  await approve.scrollIntoViewIfNeeded();
+  await expect(approve).toBeInViewport();
+  await approve.click();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(
     account.getByText(/^Model tool answer:[\s\S]*Fixture sum: 42$/),
   ).toBeVisible();
@@ -4463,4 +4585,124 @@ test('model tools require inspected selection and per-call approval, preserve dr
       (entry: { call: { status: string } }) => entry.call.status,
     ),
   ).toEqual(['completed', 'denied', 'cancelled']);
+});
+
+test('progressive workspace keeps model controls keyboard accessible and preserves a mobile draft', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account', exact: true });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith('/chat/conversations'),
+  );
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  const newConversation = await (await created).json();
+  await expect(
+    account.locator('.chat-thread').filter({ visible: true }),
+  ).toHaveAttribute('data-conversation-id', newConversation.id);
+
+  const trigger = account
+    .getByRole('button', { name: 'Model and connection', exact: true })
+    .filter({ visible: true });
+  const controls = trigger.locator('..');
+  const connection = controls.getByRole('combobox', {
+    name: 'Connection',
+    exact: true,
+    includeHidden: true,
+  });
+  const model = controls.getByRole('combobox', {
+    name: 'Model',
+    exact: true,
+    includeHidden: true,
+  });
+  const composer = account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true });
+  const draft = 'A draft stays here while I explore settings 🌱';
+  await expect(trigger).toBeVisible();
+  await expect(connection).toBeHidden();
+  await expect(model).toBeHidden();
+  await composer.fill(draft);
+  await trigger.focus();
+  await trigger.press('Enter');
+  await expect(connection).toBeVisible();
+  await expect(model).toBeVisible();
+  await model.focus();
+  await model.press('Escape');
+  await expect(model).toBeHidden();
+  await expect(connection).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(composer).toHaveValue(draft);
+
+  await openModelControls(account);
+  await trigger.click();
+  await expect(model).toBeHidden();
+  const tools = account
+    .getByRole('button', { name: 'Tools', exact: true })
+    .filter({ visible: true });
+  await tools.click();
+  await expect(
+    account
+      .getByRole('region', { name: 'Model tool selection', exact: true })
+      .filter({ visible: true }),
+  ).toBeVisible();
+  await tools.click();
+  await expect(composer).toHaveValue(draft);
+
+  await page.setViewportSize({ width: 768, height: 568 });
+  await page
+    .getByRole('separator', { name: 'Resize chat sidebar' })
+    .press('End');
+  await openModelControls(account);
+  const threadBox = (await account
+    .locator('.chat-thread')
+    .filter({ visible: true })
+    .boundingBox())!;
+  const panelBox = (await account
+    .locator('.model-switcher-panel')
+    .filter({ visible: true })
+    .boundingBox())!;
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(
+    threadBox.x + threadBox.width,
+  );
+  expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(
+    threadBox.y + threadBox.height,
+  );
+  await model.press('Escape');
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(composer).toBeInViewport();
+  await expect(trigger).toBeInViewport();
+  await expect(
+    account
+      .getByRole('button', { name: 'Send', exact: true })
+      .filter({ visible: true }),
+  ).toBeInViewport();
+  for (const element of [
+    trigger,
+    account.locator('.chat-composer').filter({ visible: true }),
+  ]) {
+    const box = await element.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+  }
+  await expect(composer).toHaveValue(draft);
 });

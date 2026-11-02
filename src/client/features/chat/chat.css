@@ -6,13 +6,13 @@
 .thread-details,
 .draft-privacy {
   flex-shrink: 0;
-  width: min(100% - 3rem, 48rem);
-  margin: 0.25rem auto;
+  min-width: 0;
+  margin: 0;
   font-size: 0.8rem;
   color: var(--muted);
 }
 .thread-details {
-  max-height: min(30dvh, 18rem);
+  max-height: min(20dvh, 14rem);
   overflow-y: auto;
 }
 .thread-details > summary,
@@ -45,11 +45,111 @@
   font-size: 0.8rem;
   color: var(--muted);
 }
+.chat-thread {
+  --thread-max-width: 48rem;
+  --thread-gutter: 24px;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: min(44rem, 80dvh);
+}
 .chat-viewport {
-  height: 24rem;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
   overflow-y: auto;
-  padding: 0.5rem;
+  overflow-x: hidden;
+  padding: 1.5rem var(--thread-gutter) 0;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+.chat-viewport-empty {
+  justify-content: safe center;
+}
+.thread-messages,
+.chat-welcome,
+.thread-viewport-footer {
+  width: 100%;
+  max-width: var(--thread-max-width);
+  margin-inline: auto;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.thread-messages {
+  margin-bottom: 2rem;
+}
+.thread-messages:empty {
+  display: none;
+}
+.thread-viewport-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding: 0.5rem 0 1rem;
+  background: var(--surface);
+}
+.chat-viewport-empty .thread-viewport-footer {
+  position: relative;
+  margin-top: 0;
+}
+.thread-safety-controls {
+  max-height: min(26dvh, 16rem);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+.thread-safety-controls > :first-child {
+  margin-top: 0;
+}
+.thread-safety-controls .chat-actions:empty,
+.thread-footer-details:empty {
+  display: none;
+}
+.thread-footer-details {
+  display: flex;
+  flex-wrap: wrap;
+  max-height: min(22dvh, 16rem);
+  overflow-y: auto;
+  justify-content: center;
+  gap: 0.25rem 1rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.thread-footer-details > details {
+  padding: 0;
+  font-size: inherit;
+  max-height: min(20dvh, 14rem);
+  overflow-y: auto;
+}
+.thread-footer-details > details[open] {
+  flex-basis: 100%;
+}
+.thread-footer-details > details > summary {
+  cursor: pointer;
+  padding-block: 0.25rem;
+}
+.thread-scroll-to-bottom.icon-button {
+  position: absolute;
+  top: -2.75rem;
+  align-self: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 2px 8px #0000000a;
+}
+.thread-scroll-to-bottom:disabled {
+  visibility: hidden;
 }
 .chat-message {
   margin: 0.8rem 0;
@@ -61,7 +161,26 @@
   font-size: 0.9rem;
 }
 .user-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  background: transparent;
+}
+.user-message-content {
+  max-width: 85%;
+  padding: 0.7rem 1.1rem;
+  border-radius: 1.35rem;
   background: var(--tint);
+}
+.message-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 0.35rem;
+  color: var(--muted);
+  white-space: normal;
+}
+.message-label.sr-only {
+  margin: 0;
 }
 .message-label {
   display: block;
@@ -79,9 +198,9 @@
 }
 .chat-composer textarea {
   width: 100%;
-  min-height: 5rem;
-  max-height: 15rem;
-  resize: vertical;
+  min-height: 2.5rem;
+  max-height: min(20dvh, 12rem);
+  resize: none;
   border: 1px solid var(--border);
   border-radius: 0.7rem;
   padding: 0.8rem;
@@ -215,17 +334,91 @@ textarea:focus-visible {
   flex-direction: column;
   min-height: 0;
 }
-.account-chat .chat-toolbar {
-  width: min(100% - 3rem, 48rem);
+.chat-thread > .chat-toolbar {
+  position: relative;
+  z-index: 4;
+  width: calc(100% - 2 * var(--thread-gutter));
   margin: 0 auto;
-  min-height: 2rem;
+  min-height: 2.75rem;
   flex-shrink: 0;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+}
+.thread-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-left: auto;
+  font-size: 0.6875rem;
+}
+.model-switcher {
+  position: relative;
+  min-width: 0;
+  max-width: 65%;
+  color: var(--text);
+}
+.model-switcher > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.6rem;
+  cursor: pointer;
+  font-size: 0.9375rem;
+  font-weight: 550;
+}
+.model-switcher > summary::-webkit-details-marker {
+  display: none;
+}
+.model-switcher > summary > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.model-switcher > summary > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.model-switcher > summary:hover,
+.model-switcher[open] > summary {
+  background: var(--tint);
+}
+.model-switcher .model-switcher-panel {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 5;
+  display: grid;
+  gap: 0.5rem;
+  width: min(26rem, calc(100cqw - 2 * var(--thread-gutter)));
+  max-height: min(36rem, calc(100cqh - 4rem));
+  overflow-y: auto;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--surface);
+  box-shadow: 0 12px 36px #00000014;
+  font-size: 0.8125rem;
+}
+.model-switcher-panel > label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.chat-thread summary:focus-visible,
+.chat-thread button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 .account-chat .chat-viewport {
   height: auto;
   min-height: 0;
   flex: 1;
-  padding: 1rem max(1.5rem, calc((100% - 48rem) / 2));
+  padding: 1.5rem var(--thread-gutter) 0;
 }
 .account-chat .chat-message {
   padding: 0;
@@ -233,14 +426,7 @@ textarea:focus-visible {
   font-size: 1rem;
 }
 .account-chat .user-message {
-  width: fit-content;
-  max-width: 85%;
-  margin-left: auto;
-  border-radius: 1.3rem;
-  padding: 0.7rem 1.2rem;
-}
-.account-chat .user-message .message-label {
-  display: none;
+  padding: 0;
 }
 .account-chat .chat-thread > .chat-actions,
 .account-chat .chat-thread > .field-help,
@@ -250,24 +436,57 @@ textarea:focus-visible {
   margin: 0.3rem auto;
   flex-shrink: 0;
 }
-.account-chat .chat-composer {
-  width: min(100% - 3rem, 48rem);
-  margin: 0.75rem auto 0;
+.chat-thread .chat-composer {
+  width: 100%;
+  margin: 0;
   flex-shrink: 0;
   background: var(--tint);
   border: 1px solid var(--border);
   border-radius: 1.5rem;
   padding: 0.8rem;
 }
-.account-chat .chat-composer textarea {
-  min-height: 3rem;
+.chat-thread .chat-composer textarea {
+  min-height: 2.5rem;
   max-height: 20dvh;
   border: 0;
   background: transparent;
   padding: 0.5rem;
 }
-.account-chat .chat-composer button {
-  border-radius: 1.25rem;
+.composer-actions {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 0.5rem;
+}
+.chat-composer .composer-submit {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-width: 2.25rem;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--surface);
+}
+.chat-composer .composer-submit:hover:not(:disabled) {
+  background: var(--text);
+  color: var(--surface);
+  opacity: 0.85;
+}
+.chat-composer:focus-within {
+  border-color: var(--muted);
+}
+.chat-thread .thread-safety-controls .pending-command {
+  width: 100%;
+  margin: 0;
+}
+.thread-safety-controls .pending-command button {
+  margin: 0.25rem 0.5rem 0.25rem 0;
+}
+.chat-thread > .field-help,
+.chat-thread > .error-message {
+  flex-shrink: 0;
+  max-height: 20dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 .chat-disclaimer {
   text-align: center;
@@ -280,16 +499,18 @@ textarea:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 2rem;
+  padding: 1.5rem 0 2rem;
   text-align: center;
 }
 .chat-welcome h1 {
+  margin: 0 0 0.75rem;
   font-family: inherit;
   font-size: clamp(1.8rem, 4vw, 2.6rem);
   font-weight: 550;
   letter-spacing: -0.04em;
 }
 .chat-welcome p {
+  margin: 0;
   color: var(--muted);
   line-height: 1.6;
 }
@@ -446,13 +667,23 @@ textarea:focus-visible {
   .workspace-preview {
     display: none;
   }
-  .account-chat .chat-toolbar,
-  .account-chat .chat-composer,
+  .chat-thread {
+    --thread-gutter: 16px;
+  }
   .account-chat .chat-thread > .chat-actions {
     width: calc(100% - 1.5rem);
   }
   .account-chat .chat-viewport {
-    padding: 1rem;
+    padding: 1rem var(--thread-gutter) 0;
+  }
+  .model-switcher {
+    max-width: 60%;
+  }
+  .thread-status {
+    gap: 0.25rem;
+  }
+  .chat-welcome h1 {
+    font-size: 1.75rem;
   }
 }
 

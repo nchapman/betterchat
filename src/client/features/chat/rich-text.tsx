@@ -12,13 +12,22 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
 import { copyText, downloadText } from '../../platform/text-actions';
+import { UiIcon } from '../../components/ui-icon';
 import 'katex/dist/katex.min.css';
 import './rich-text.css';
 import { DiagramPreview } from './diagram-preview';
 import { AnswerSourcesContext } from './answer-sources-context';
 import { resolveAnswerSource } from './answer-source-entries';
 
-export function CopyText({ text, label }: { text: string; label: string }) {
+export function CopyText({
+  text,
+  label,
+  iconOnly = false,
+}: {
+  text: string;
+  label: string;
+  iconOnly?: boolean;
+}) {
   const [feedback, setFeedback] = useState('');
   async function copy() {
     try {
@@ -30,8 +39,18 @@ export function CopyText({ text, label }: { text: string; label: string }) {
   }
   return (
     <span className="copy-action">
-      <button type="button" className="text-button" onClick={() => void copy()}>
-        {label}
+      <button
+        type="button"
+        className={iconOnly ? 'icon-button' : 'text-button'}
+        aria-label={label}
+        title={label}
+        onClick={() => void copy()}
+      >
+        {iconOnly ? (
+          <UiIcon name={feedback === 'Copied.' ? 'check' : 'copy'} size={16} />
+        ) : (
+          label
+        )}
       </button>
       <span role="status">{feedback}</span>
     </span>

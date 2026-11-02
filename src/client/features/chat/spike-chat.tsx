@@ -1,4 +1,6 @@
 import { ImageAccounting } from './vision-images';
+import { UiIcon } from '../../components/ui-icon';
+import { ResponseDetails } from './response-details';
 import {
   useEffect,
   useRef,
@@ -8,6 +10,7 @@ import {
   type SubmitEvent,
 } from 'react';
 import {
+  ActionBarPrimitive,
   AssistantRuntimeProvider,
   ComposerPrimitive,
   MessagePrimitive,
@@ -210,7 +213,11 @@ function MessageCopy() {
       .map((part) => part.text)
       .join('\n'),
   );
-  return <CopyText text={text} label="Copy message" />;
+  return (
+    <ActionBarPrimitive.Root className="message-actions">
+      <CopyText text={text} label="Copy message" iconOnly />
+    </ActionBarPrimitive.Root>
+  );
 }
 
 function UserMessage() {
@@ -221,8 +228,10 @@ function UserMessage() {
       tabIndex={-1}
       className="chat-message user-message"
     >
-      <span className="message-label">You</span>
-      <MessagePrimitive.Parts />
+      <span className="message-label sr-only">You</span>
+      <div className="user-message-content">
+        <MessagePrimitive.Parts />
+      </div>
       <MessageCopy />
     </MessagePrimitive.Root>
   );
@@ -238,7 +247,7 @@ function AssistantMessage() {
       tabIndex={-1}
       className="chat-message assistant-message"
     >
-      <span className="message-label">Assistant</span>
+      <span className="message-label sr-only">Assistant</span>
       <AnswerSources evidence={evidence}>
         <MessagePrimitive.Parts
           components={{ Text: RichText, Reasoning: ProviderReasoning }}
@@ -252,9 +261,6 @@ function AssistantMessage() {
 import type { Project } from '../../../shared/projects';
 import { resolveDefaults, type Preferences } from '../../../shared/context';
 import { RichText, CopyText } from './rich-text';
-import { WebSources } from './web-search';
-import { DocumentSources } from './documents';
-import { McpEvidence } from './mcp';
 
 export function ChatSession({
   client,
@@ -349,6 +355,37 @@ export function ChatSession({
     provider?.model ??
     modelCatalog?.defaultModel ??
     '';
+  const modelSwitcher = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function closeOnOutsidePointer(event: PointerEvent) {
+      const details = modelSwitcher.current;
+      if (!details?.open || document.querySelector('dialog:modal')) return;
+      if (event.target instanceof Node && !details.contains(event.target)) {
+        const restoreFocus = details.contains(document.activeElement);
+        details.open = false;
+        if (restoreFocus) details.querySelector('summary')?.focus();
+      }
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      const details = modelSwitcher.current;
+      if (
+        event.key !== 'Escape' ||
+        !details?.open ||
+        event.defaultPrevented ||
+        document.querySelector('dialog:modal')
+      )
+        return;
+      event.preventDefault();
+      details.open = false;
+      details.querySelector('summary')?.focus();
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, []);
   const modelOptionsId = useId();
   const modelMetadata = modelCatalog?.models.find((item) => item.id === model);
   // Leave provider fallback resolution to the server when defaults have not loaded.
@@ -468,145 +505,113 @@ export function ChatSession({
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadPrimitive.Root className="chat-thread">
-        {conversation.projectId && (
-          <details className="project-context">
-            <summary>
-              Project: {project?.name ?? 'Unavailable — reload projects'}
-            </summary>
-            <p>
-              Project defaults (conversation overrides may replace these;
-              inspect Context and instructions for resolved settings):
-            </p>
-            <pre>{project?.instructions || 'No project instructions.'}</pre>
-            <p>
-              Project model default:{' '}
-              {project?.model || 'Selected connection default'}. An explicit
-              model selection takes priority.
-            </p>
-          </details>
-        )}
-        {conversation.run && (
-          <details className="thread-details">
-            <summary>Response details</summary>
-            <div>
-              {conversation.run && (
-                <details className="project-context">
-                  <summary>Instructions used for last response</summary>
-                  <pre>
-                    {conversation.run.instructions || 'No custom instructions.'}
-                  </pre>
-                </details>
-              )}
-              {conversation.run?.context?.mcpContext && (
-                <details className="project-context">
-                  <summary>MCP result used for last response</summary>
-                  <McpEvidence value={conversation.run.context.mcpContext} />
-                </details>
-              )}
-              {conversation.run?.context?.documentSources && (
-                <details className="project-context">
-                  <summary>Documents used for last response</summary>
-                  <DocumentSources
-                    value={conversation.run.context.documentSources}
-                  />
-                </details>
-              )}
-              {conversation.run?.context?.webSources && (
-                <details className="project-context">
-                  <summary>Web sources used for last response</summary>
-                  <WebSources value={conversation.run.context.webSources} />
-                </details>
-              )}
-              {conversation.run?.context && (
-                <details className="project-context">
-                  <summary>Run context and usage</summary>
-                  <p>
-                    Estimated input:{' '}
-                    {conversation.run.context.estimatedInputTokens} tokens
-                    (UTF-8 text heuristic plus image reserve, not measured).
+      <ThreadPrimitive.Root
+        className="chat-thread"
+        data-conversation-id={conversation.id}
+      >
+        <div className="chat-toolbar">
+          {allowModelSelection && (
+            <details className="model-switcher" ref={modelSwitcher}>
+              <summary
+                role="button"
+                aria-label="Model and connection"
+                title={model || 'Choose a model'}
+              >
+                <span>
+                  {modelMetadata?.name ??
+                    (model.split('/').at(-1) || 'Choose a model')}
+                </span>
+                <UiIcon name="chevron-down" size={16} />
+              </summary>
+              <div className="model-picker model-switcher-panel">
+                <label htmlFor={`${modelOptionsId}-provider`}>Connection</label>
+                <select
+                  id={`${modelOptionsId}-provider`}
+                  value={providerId}
+                  disabled={busy || running || Boolean(pending)}
+                  onChange={(event) => {
+                    setProviderOverride(event.target.value);
+                    setModelOverride(
+                      event.target.value
+                        ? (providers?.find(
+                            (item) => item.id === event.target.value,
+                          )?.model ?? '')
+                        : null,
+                    );
+                  }}
+                >
+                  <option value="">Server default (if configured)</option>
+                  {providerId && !provider && (
+                    <option value={providerId}>
+                      {providers
+                        ? 'Unavailable saved connection'
+                        : 'Saved connection (details not loaded)'}
+                    </option>
+                  )}
+                  {providers?.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · {item.scope}
+                    </option>
+                  ))}
+                </select>
+                <ModelPicker
+                  key={
+                    draftScope
+                      ? modelPreferenceKey({ ...draftScope, providerId })
+                      : providerId
+                  }
+                  scope={draftScope ? { ...draftScope, providerId } : undefined}
+                  model={model}
+                  onChange={setModelOverride}
+                  catalog={modelCatalog}
+                  disabled={busy || running || Boolean(pending)}
+                />
+                <ModelInfo model={modelMetadata} />
+                {(modelCatalog?.discoveryWarning || modelDiscoveryError) && (
+                  <p className="field-help">
+                    {modelCatalog?.discoveryWarning || modelDiscoveryError}
                   </p>
-                  <ImageAccounting
-                    sources={conversation.run.context.imageSources}
-                    reserve={conversation.run.context.estimatedImageTokens}
-                  />
-                  <p>
-                    Instruction source:{' '}
-                    {conversation.run.context.instructionSource}; included
-                    messages: {conversation.run.context.messageIds.length};
-                    compacted:{' '}
-                    {conversation.run.context.compaction ? 'yes' : 'no'}.
-                  </p>
-                  <pre>
-                    Settings: {JSON.stringify(conversation.run.parameters)}
-                  </pre>
-                  <pre>
-                    Provider-reported usage:{' '}
-                    {conversation.run.usage
-                      ? JSON.stringify(conversation.run.usage)
-                      : 'not available'}
-                  </pre>
-                </details>
-              )}
-            </div>
-          </details>
-        )}
-        {allowModelSelection && (
-          <div className="model-picker">
-            <label htmlFor={`${modelOptionsId}-provider`}>Connection</label>
-            <select
-              id={`${modelOptionsId}-provider`}
-              value={providerId}
-              disabled={busy || running || Boolean(pending)}
-              onChange={(event) => {
-                setProviderOverride(event.target.value);
-                setModelOverride(
-                  event.target.value
-                    ? (providers?.find((item) => item.id === event.target.value)
-                        ?.model ?? '')
-                    : null,
-                );
+                )}
+              </div>
+            </details>
+          )}
+          <div className="thread-status">
+            <span role="status" aria-label="Generation status">
+              {disconnected
+                ? 'Disconnected'
+                : busy
+                  ? 'Working'
+                  : running
+                    ? awaitingToolApproval
+                      ? 'Waiting for tool approval'
+                      : conversation.run?.reasoning
+                        ? 'Receiving reasoning'
+                        : 'Generating'
+                    : conversation.run?.status === 'failed'
+                      ? 'Failed'
+                      : conversation.run?.status === 'cancelled'
+                        ? 'Stopped'
+                        : 'Ready'}
+            </span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Reconnect"
+              title="Reconnect"
+              onClick={() => {
+                void store.connect();
               }}
+              disabled={busy}
             >
-              <option value="">Server default (if configured)</option>
-              {providerId && !provider && (
-                <option value={providerId}>
-                  {providers
-                    ? 'Unavailable saved connection'
-                    : 'Saved connection (details not loaded)'}
-                </option>
-              )}
-              {providers?.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.scope}
-                </option>
-              ))}
-            </select>
-            {missingProvider && (
-              <p role="alert" className="error-message">
-                This connection was removed or is no longer accessible. Choose
-                another connection before sending.
-              </p>
-            )}
-            <ModelPicker
-              key={
-                draftScope
-                  ? modelPreferenceKey({ ...draftScope, providerId })
-                  : providerId
-              }
-              scope={draftScope ? { ...draftScope, providerId } : undefined}
-              model={model}
-              onChange={setModelOverride}
-              catalog={modelCatalog}
-              disabled={busy || running || Boolean(pending)}
-            />
-            <ModelInfo model={modelMetadata} />
-            {(modelCatalog?.discoveryWarning || modelDiscoveryError) && (
-              <p className="field-help">
-                {modelCatalog?.discoveryWarning || modelDiscoveryError}
-              </p>
-            )}
+              <UiIcon name="refresh" size={16} />
+            </button>
           </div>
+        </div>
+        {missingProvider && (
+          <p role="alert" className="error-message">
+            This connection was removed or is no longer accessible. Choose
+            another connection before sending.
+          </p>
         )}
         {!!conversation.imageSources?.length && (
           <div className="field-help" aria-label="Selected vision images">
@@ -624,35 +629,6 @@ export function ChatSession({
             )}
           </div>
         )}
-        <div className="chat-toolbar">
-          <span role="status" aria-label="Generation status">
-            {disconnected
-              ? 'Disconnected'
-              : busy
-                ? 'Working'
-                : running
-                  ? awaitingToolApproval
-                    ? 'Waiting for tool approval'
-                    : conversation.run?.reasoning
-                      ? 'Receiving reasoning'
-                      : 'Generating'
-                  : conversation.run?.status === 'failed'
-                    ? 'Failed'
-                    : conversation.run?.status === 'cancelled'
-                      ? 'Stopped'
-                      : 'Ready'}
-          </span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => {
-              void store.connect();
-            }}
-            disabled={busy}
-          >
-            Reconnect
-          </button>
-        </div>
         {client.getModelToolCatalog &&
           client.setToolPolicy &&
           client.approveToolCall && (
@@ -681,202 +657,236 @@ export function ChatSession({
             fallback.
           </p>
         )}
-        <ThreadPrimitive.Viewport className="chat-viewport">
+        <ThreadPrimitive.Viewport
+          className={`chat-viewport${conversation.messages.length === 0 ? ' chat-viewport-empty' : ''}`}
+        >
           {conversation.messages.length === 0 && (
-            <p className="muted">
-              Send a message to test your configured model.
-            </p>
-          )}
-          <ThreadPrimitive.Messages
-            components={{ UserMessage, AssistantMessage }}
-          />
-          {conversation.run?.reasoning && (
-            <section aria-label="Pending provider reasoning">
-              <ProviderReasoning
-                text={conversation.run.reasoning}
-                label="Provider reasoning (no answer yet)"
-              />
-            </section>
-          )}
-          <ThreadPrimitive.ScrollToBottom
-            className="text-button"
-            behavior={reducedMotion ? 'instant' : 'auto'}
-          >
-            Jump to latest
-          </ThreadPrimitive.ScrollToBottom>
-        </ThreadPrimitive.Viewport>
-        {conversation.run?.awaitingFirstToken &&
-          conversation.run.replacesResponse && (
-            <p className="field-help">
-              The previous answer is shown until replacement answer text
-              arrives. It does not answer the edited message.
-            </p>
-          )}
-        {conversation.run?.error && (
-          <p role="alert" className="error-message">
-            {conversation.run.error}
-          </p>
-        )}
-        {conversation.run?.finishReason === 'length' && (
-          <p className="field-help">
-            The response reached the spike output limit.
-          </p>
-        )}
-        {state.error && (
-          <p role="alert" className="error-message">
-            {state.error}
-          </p>
-        )}
-        {pending && !busy && (
-          <div className="pending-command">
-            <p>
-              A submission is retained for safe retry and may already have
-              completed. Retrying uses the same request ID. Inspect the
-              transcript before dismissing it or sending again.
-            </p>
-            {'text' in pending && (
-              <>
-                <pre>{pending.text}</pre>
-                <CopyText
-                  text={pending.text}
-                  label="Copy retained submission"
-                />
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'The remote action may already have completed. Dismissing removes its retry ID from this browser, not its server result. Check the transcript before sending again.',
-                  )
-                )
-                  store.dismissSubmission();
-              }}
-            >
-              Dismiss retained submission
-            </button>
-            <button
-              disabled={disconnected}
-              onClick={() => {
-                void store.retrySubmission();
-              }}
-            >
-              Retry submission
-            </button>
-          </div>
-        )}
-        <div className="chat-actions">
-          {running && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                void store.stop();
-              }}
-            >
-              Stop
-            </button>
-          )}
-          {!running && conversation.run?.status === 'failed' && (
-            <button
-              type="button"
-              disabled={blocked}
-              onClick={() => {
-                void store.submit(
-                  'retry',
-                  undefined,
-                  selectedModel,
-                  providerId || undefined,
-                );
-              }}
-            >
-              Retry failed response
-            </button>
-          )}
-          {!running && lastUser && edit === null && (
-            <button
-              type="button"
-              className="text-button"
-              disabled={blocked}
-              onClick={() =>
-                setEdit({
-                  text: lastUser.text,
-                  messageId: lastUser.id,
-                  originalText: lastUser.text,
-                })
-              }
-            >
-              Edit last message
-            </button>
-          )}
-        </div>
-        {state.draftError && (
-          <p role="alert" className="error-message">
-            {state.draftError}
-          </p>
-        )}
-        {draftScope && (
-          <details className="draft-privacy">
-            <summary>Drafts stay on this browser</summary>
-            <p>
-              Drafts are scoped to this server and account. They are not
-              encrypted; use a private browser profile on shared devices.
-            </p>
-          </details>
-        )}
-        {staleEdit && (
-          <p role="alert">
-            The message changed while this edit was saved. Copy your draft
-            before cancelling; start a new edit from the current message.
-          </p>
-        )}
-        {edit !== null ? (
-          <form onSubmit={saveEdit} className="chat-composer">
-            <label htmlFor="edit-message">Edit last message</label>
-            <textarea
-              id="edit-message"
-              value={edit.text}
-              onChange={(event) =>
-                setEdit({ ...edit, text: event.target.value })
-              }
-              maxLength={8_000}
-              required
-            />
-            <div className="chat-actions">
-              <button
-                disabled={blocked || running || staleEdit || !edit.text.trim()}
-              >
-                Save and send
-              </button>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setEdit(null)}
-              >
-                Cancel edit
-              </button>
+            <div className="chat-welcome">
+              <h1>What can I help with?</h1>
+              <p>Ask a question, explore an idea, or work through a problem.</p>
             </div>
-          </form>
-        ) : (
-          <ComposerPrimitive.Root className="chat-composer">
-            <ComposerPrimitive.Input
-              aria-label="Message"
-              placeholder="Message your model…"
-              maxLength={8_000}
+          )}
+          <div className="thread-messages">
+            <ThreadPrimitive.Messages
+              components={{ UserMessage, AssistantMessage }}
             />
-            <ComposerPrimitive.Send>Send</ComposerPrimitive.Send>
-            {state.draft && (
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => runtime.thread.composer.setText('')}
-              >
-                Clear draft
-              </button>
+            {conversation.run?.reasoning && (
+              <section aria-label="Pending provider reasoning">
+                <ProviderReasoning
+                  text={conversation.run.reasoning}
+                  label="Provider reasoning (no answer yet)"
+                />
+              </section>
             )}
-          </ComposerPrimitive.Root>
-        )}
+          </div>
+          <ThreadPrimitive.ViewportFooter className="thread-viewport-footer">
+            <ThreadPrimitive.ScrollToBottom
+              className="icon-button thread-scroll-to-bottom"
+              aria-label="Jump to latest"
+              title="Jump to latest"
+              behavior={reducedMotion ? 'instant' : 'auto'}
+            >
+              <UiIcon name="arrow-down" size={18} />
+            </ThreadPrimitive.ScrollToBottom>
+            <div className="thread-safety-controls">
+              {conversation.run?.awaitingFirstToken &&
+                conversation.run.replacesResponse && (
+                  <p className="field-help">
+                    The previous answer is shown until replacement answer text
+                    arrives. It does not answer the edited message.
+                  </p>
+                )}
+              {conversation.run?.error && (
+                <p role="alert" className="error-message">
+                  {conversation.run.error}
+                </p>
+              )}
+              {conversation.run?.finishReason === 'length' && (
+                <p className="field-help">
+                  The response reached the spike output limit.
+                </p>
+              )}
+              {state.error && (
+                <p role="alert" className="error-message">
+                  {state.error}
+                </p>
+              )}
+              {pending && !busy && (
+                <div className="pending-command">
+                  <p>
+                    A submission is retained for safe retry and may already have
+                    completed. Retrying uses the same request ID. Inspect the
+                    transcript before dismissing it or sending again.
+                  </p>
+                  {'text' in pending && (
+                    <>
+                      <pre>{pending.text}</pre>
+                      <CopyText
+                        text={pending.text}
+                        label="Copy retained submission"
+                      />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          'The remote action may already have completed. Dismissing removes its retry ID from this browser, not its server result. Check the transcript before sending again.',
+                        )
+                      )
+                        store.dismissSubmission();
+                    }}
+                  >
+                    Dismiss retained submission
+                  </button>
+                  <button
+                    disabled={disconnected}
+                    onClick={() => {
+                      void store.retrySubmission();
+                    }}
+                  >
+                    Retry submission
+                  </button>
+                </div>
+              )}
+              <div className="chat-actions">
+                {!running && conversation.run?.status === 'failed' && (
+                  <button
+                    type="button"
+                    disabled={blocked}
+                    onClick={() => {
+                      void store.submit(
+                        'retry',
+                        undefined,
+                        selectedModel,
+                        providerId || undefined,
+                      );
+                    }}
+                  >
+                    Retry failed response
+                  </button>
+                )}
+                {!running && lastUser && edit === null && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={blocked}
+                    onClick={() =>
+                      setEdit({
+                        text: lastUser.text,
+                        messageId: lastUser.id,
+                        originalText: lastUser.text,
+                      })
+                    }
+                  >
+                    Edit last message
+                  </button>
+                )}
+              </div>
+              {state.draftError && (
+                <p role="alert" className="error-message">
+                  {state.draftError}
+                </p>
+              )}
+              {staleEdit && (
+                <p role="alert">
+                  The message changed while this edit was saved. Copy your draft
+                  before cancelling; start a new edit from the current message.
+                </p>
+              )}
+            </div>
+            {edit !== null ? (
+              <form onSubmit={saveEdit} className="chat-composer">
+                <label htmlFor="edit-message">Edit last message</label>
+                <textarea
+                  id="edit-message"
+                  value={edit.text}
+                  onChange={(event) =>
+                    setEdit({ ...edit, text: event.target.value })
+                  }
+                  maxLength={8_000}
+                  required
+                />
+                <div className="chat-actions">
+                  <button
+                    disabled={
+                      blocked || running || staleEdit || !edit.text.trim()
+                    }
+                  >
+                    Save and send
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setEdit(null)}
+                  >
+                    Cancel edit
+                  </button>
+                  {running && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void store.stop()}
+                    >
+                      Stop
+                    </button>
+                  )}
+                </div>
+              </form>
+            ) : (
+              <ComposerPrimitive.Root className="chat-composer">
+                <ComposerPrimitive.Input
+                  aria-label="Message"
+                  placeholder="Ask anything…"
+                  rows={1}
+                  maxLength={8_000}
+                />
+                <div className="composer-actions">
+                  {running ? (
+                    <ComposerPrimitive.Cancel
+                      className="icon-button composer-submit"
+                      aria-label="Stop"
+                      title="Stop generating"
+                      disabled={busy}
+                    >
+                      <UiIcon name="stop" size={18} />
+                    </ComposerPrimitive.Cancel>
+                  ) : (
+                    <ComposerPrimitive.Send
+                      className="icon-button composer-submit"
+                      aria-label="Send"
+                      title="Send message"
+                    >
+                      <UiIcon name="arrow-up" size={20} />
+                    </ComposerPrimitive.Send>
+                  )}
+                  {state.draft && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => runtime.thread.composer.setText('')}
+                    >
+                      Clear draft
+                    </button>
+                  )}
+                </div>
+              </ComposerPrimitive.Root>
+            )}
+            <div className="thread-footer-details">
+              <ResponseDetails conversation={conversation} project={project} />
+              {draftScope && (
+                <details className="draft-privacy">
+                  <summary>Drafts stay on this browser</summary>
+                  <p>
+                    Drafts are scoped to this server and account. They are not
+                    encrypted; use a private browser profile on shared devices.
+                  </p>
+                </details>
+              )}
+            </div>
+          </ThreadPrimitive.ViewportFooter>
+        </ThreadPrimitive.Viewport>
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
   );

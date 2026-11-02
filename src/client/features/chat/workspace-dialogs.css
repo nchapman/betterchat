@@ -5,6 +5,25 @@
   overscroll-behavior: contain;
   scroll-padding-block: 5rem 1rem;
   line-height: 1.5;
+  box-shadow: var(--shadow);
+  scrollbar-width: thin;
+}
+.provider-dialog::backdrop,
+.settings-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+  backdrop-filter: blur(3px);
+}
+.provider-dialog > header > h2 {
+  font-size: 1.125rem;
+  letter-spacing: -0.025em;
+}
+.provider-dialog
+  :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  font-size: 0.875rem;
 }
 .provider-dialog > header {
   position: sticky;

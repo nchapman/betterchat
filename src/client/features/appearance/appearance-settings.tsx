@@ -14,9 +14,10 @@ export function AppearanceSettings() {
         type="button"
         className="text-button"
         ref={trigger}
+        title="Appearance"
         onClick={() => dialog.current?.showModal()}
       >
-        Appearance
+        <span className="workspace-trigger-label">Appearance</span>
       </button>
       <dialog
         ref={dialog}

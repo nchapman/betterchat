@@ -6,7 +6,9 @@ import {
   useState,
   type ReactNode,
   type CSSProperties,
+  type ComponentProps,
 } from 'react';
+import { UiIcon } from '../../components/ui-icon';
 import { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
 import type { ProviderSummary } from '../../../shared/providers';
@@ -39,6 +41,23 @@ import { restoreDialogFocus } from '../../platform/dialog';
 import './chat.css';
 import './workspace-dialogs.css';
 import './workspace-layout.css';
+
+// Icons sit beside existing component triggers so their names and dialog behavior
+// remain owned by those components.
+function WorkspaceControl({
+  icon,
+  children,
+}: {
+  icon: ComponentProps<typeof UiIcon>['name'];
+  children: ReactNode;
+}) {
+  return (
+    <div className="workspace-control">
+      <UiIcon name={icon} size={16} className="workspace-control-icon" />
+      {children}
+    </div>
+  );
+}
 
 type Auth = { csrfToken: string; sessionToken?: string };
 
@@ -125,6 +144,27 @@ export function AccountChat({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyToggle = useRef<HTMLButtonElement>(null);
+  const dismissHistory = useCallback(() => {
+    setHistoryOpen(false);
+    historyToggle.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        window.matchMedia('(max-width: 759px)').matches &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault();
+        dismissHistory();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [historyOpen, dismissHistory]);
   const [showArchived, setShowArchived] = useState(false);
   const [focusMessage, setFocusMessage] = useState<{
     id: string;
@@ -475,7 +515,6 @@ export function AccountChat({
         aria-label="Chat sidebar"
       >
         <a className="wordmark sidebar-brand" href="./">
-          {' '}
           <span className="brand-mark" aria-hidden="true">
             b
           </span>
@@ -487,53 +526,60 @@ export function AccountChat({
             onClick={() => void createConversation()}
             disabled={busy || loading || historyFailed}
           >
+            <UiIcon name="plus" size={18} />
             New chat
           </button>
         </div>
         <div className="workspace-tools" role="group" aria-label="Workspace">
           <span className="workspace-group-label">Workspace</span>
-          <GlobalDefaults
-            client={client}
-            value={preferences}
-            error={preferencesError}
-            onReload={() => {
-              setPreferences(undefined);
-              setPreferencesRevision((value) => value + 1);
-            }}
-            onSaved={setPreferences}
-          />
-          <ProjectSettings
-            client={client}
-            projects={projectList}
-            error={projectsError}
-            onReload={() => setProjectsRevision((value) => value + 1)}
-            onSaved={(project) => {
-              setProjectList((items) => [
-                ...(items ?? []).filter((item) => item.id !== project.id),
-                project,
-              ]);
-              setProjectsRevision((value) => value + 1);
-            }}
-            onDeleted={(id) => {
-              setProjectList((items) =>
-                items?.filter((item) => item.id !== id),
-              );
-              setProjectFilter((value) => (value === id ? 'all' : value));
-              refreshHistory();
-              setProjectsRevision((value) => value + 1);
-            }}
-          />
-          <BackupSettings
-            client={client}
-            onImported={async () => {
-              refreshHistory();
-              setProjectsRevision((value) => value + 1);
-              setProjectFilter('all');
-            }}
-          />
+          <WorkspaceControl icon="sliders">
+            <GlobalDefaults
+              client={client}
+              value={preferences}
+              error={preferencesError}
+              onReload={() => {
+                setPreferences(undefined);
+                setPreferencesRevision((value) => value + 1);
+              }}
+              onSaved={setPreferences}
+            />
+          </WorkspaceControl>
+          <WorkspaceControl icon="folder">
+            <ProjectSettings
+              client={client}
+              projects={projectList}
+              error={projectsError}
+              onReload={() => setProjectsRevision((value) => value + 1)}
+              onSaved={(project) => {
+                setProjectList((items) => [
+                  ...(items ?? []).filter((item) => item.id !== project.id),
+                  project,
+                ]);
+                setProjectsRevision((value) => value + 1);
+              }}
+              onDeleted={(id) => {
+                setProjectList((items) =>
+                  items?.filter((item) => item.id !== id),
+                );
+                setProjectFilter((value) => (value === id ? 'all' : value));
+                refreshHistory();
+                setProjectsRevision((value) => value + 1);
+              }}
+            />
+          </WorkspaceControl>
+          <WorkspaceControl icon="layers">
+            <BackupSettings
+              client={client}
+              onImported={async () => {
+                refreshHistory();
+                setProjectsRevision((value) => value + 1);
+                setProjectFilter('all');
+              }}
+            />
+          </WorkspaceControl>
         </div>
-        <label>
-          Project view
+        <label className="sidebar-project-filter">
+          <span>Project view</span>
           <select
             value={projectFilter}
             onChange={(event) => {
@@ -551,23 +597,28 @@ export function AccountChat({
           </select>
         </label>
         {projectsError && <p role="alert">{projectsError}</p>}
-        <HistorySearch
-          client={client}
-          onOpen={(result) => void openSearchResult(result)}
-        />
-        <h2 className="history-heading">
-          {showArchived ? 'Archived chats' : 'Your chats'}
-        </h2>
-        <button
-          type="button"
-          className="text-button"
-          onClick={() => {
-            setCursors([]);
-            setShowArchived((value) => !value);
-          }}
-        >
-          {showArchived ? 'Show active chats' : 'Show archived chats'}
-        </button>
+        <div className="sidebar-search">
+          <UiIcon name="search" size={16} className="sidebar-search-icon" />
+          <HistorySearch
+            client={client}
+            onOpen={(result) => void openSearchResult(result)}
+          />
+        </div>
+        <div className="history-section-heading">
+          <h2 className="history-heading">
+            {showArchived ? 'Archived chats' : 'Your chats'}
+          </h2>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setCursors([]);
+              setShowArchived((value) => !value);
+            }}
+          >
+            {showArchived ? 'Show active chats' : 'Show archived chats'}
+          </button>
+        </div>
         {loading ? (
           <p className="field-help">Loading conversation history…</p>
         ) : historyFailed ? (
@@ -639,10 +690,11 @@ export function AccountChat({
                     type="button"
                     className="text-button history-delete"
                     aria-label={`Delete ${conversation.title}`}
+                    title={`Delete ${conversation.title}`}
                     disabled={busy || conversation.runStatus === 'running'}
                     onClick={() => setConfirmDelete(conversation.id)}
                   >
-                    Delete
+                    <UiIcon name="trash" size={15} />
                   </button>
                 )}
               </div>
@@ -661,6 +713,7 @@ export function AccountChat({
             disabled={loading || !cursors.length}
             onClick={() => setCursors((values) => values.slice(0, -1))}
           >
+            <UiIcon name="chevron-left" size={14} />
             Previous
           </button>
           <button
@@ -671,13 +724,27 @@ export function AccountChat({
             }}
           >
             Next
+            <UiIcon name="chevron-right" size={14} />
           </button>
-          <button type="button" onClick={refreshHistory}>
-            Refresh history
+          <button
+            type="button"
+            onClick={refreshHistory}
+            aria-label="Refresh history"
+            title="Refresh history"
+          >
+            <UiIcon name="refresh" size={14} />
           </button>
         </div>
         <div className="sidebar-account">{accountControls}</div>
       </aside>
+      {historyOpen && (
+        <button
+          type="button"
+          className="history-backdrop"
+          aria-label="Dismiss history"
+          onClick={dismissHistory}
+        />
+      )}
       <SidebarResize
         width={sidebarPreference.width}
         onChange={(width) =>
@@ -696,148 +763,173 @@ export function AccountChat({
         <div className="workspace-controls" ref={workspaceControls}>
           <header className="workspace-header">
             <button
+              ref={historyToggle}
               className="text-button history-toggle"
+              aria-label={historyOpen ? 'Close history' : 'Open history'}
+              title={historyOpen ? 'Close history' : 'Open history'}
               type="button"
               aria-controls="chat-sidebar"
               aria-expanded={historyOpen}
               onClick={() => setHistoryOpen((open) => !open)}
             >
-              {historyOpen ? 'Close history' : 'Open history'}
+              <UiIcon name={historyOpen ? 'close' : 'panel'} size={20} />
             </button>
-            <span>
-              BetterChat <span className="model-label">OpenAI-compatible</span>
-            </span>
-            <CommandPalette
-              client={client}
-              conversations={paletteSummaries}
-              disabled={busy || loading || historyFailed}
-              onNew={() => void createConversation()}
-              onOpen={(result) => void openSearchResult(result)}
-            />
-            <button
-              ref={openChatsTrigger}
-              type="button"
-              className="text-button"
-              onClick={() => openChatsDialog.current?.showModal()}
+            <span className="workspace-title">BetterChat</span>
+            <div
+              className="workspace-header-actions"
+              role="group"
+              aria-label="Workspace actions"
             >
-              Open chats
-            </button>
-            <dialog
-              ref={openChatsDialog}
-              className="provider-dialog"
-              aria-label="Open chats"
-              onClose={() =>
-                restoreDialogFocus(
-                  openChatsDialog.current,
-                  openChatsTrigger.current,
-                )
-              }
-            >
-              <header>
-                <h2>Open chats ({conversations.length}/20)</h2>
-                <button
-                  type="button"
-                  aria-label="Close Open chats"
-                  onClick={() => openChatsDialog.current?.close()}
-                >
-                  Close
-                </button>
-              </header>
-              <p>
-                Closing a session frees its view, not the stored chat.
-                Browser-saved composer and edit drafts return when you reopen
-                it. Scroll position and unsent model and connection choices
-                reset.
-              </p>
-              <p>
-                Busy, pending, running, disconnected, or unsaved-draft sessions
-                cannot be closed. No chats are closed automatically.
-              </p>
-              <ul>
-                {conversations.map((conversation) => (
-                  <li key={conversation.id}>
-                    <span>{summarize(conversation).title}</span>{' '}
-                    <button
-                      type="button"
-                      aria-label={`Close session: ${summarize(conversation).title}`}
-                      disabled={sessionProtected(conversation)}
-                      onClick={() => closeSession(conversation)}
-                    >
-                      Close session
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {!conversations.length && <p>No chats are open.</p>}
-            </dialog>
-            <AppearanceSettings />
-            <ProviderSettings
-              client={client}
-              providers={providers}
-              error={providersError}
-              canManage={canManageProviders}
-              onReload={() => setProvidersRevision((value) => value + 1)}
-              onSaved={(provider) => {
-                setProviders((items) => [
-                  ...(items ?? []).filter((item) => item.id !== provider.id),
-                  provider,
-                ]);
-                setProvidersRevision((value) => value + 1);
-              }}
-              onDeleted={(id) => {
-                setProviders((items) =>
-                  items?.filter((item) => item.id !== id),
-                );
-                setProvidersRevision((value) => value + 1);
-              }}
-            />
+              <CommandPalette
+                client={client}
+                conversations={paletteSummaries}
+                disabled={busy || loading || historyFailed}
+                onNew={() => void createConversation()}
+                onOpen={(result) => void openSearchResult(result)}
+              />
+              <button
+                ref={openChatsTrigger}
+                title="Open chats"
+                type="button"
+                className="text-button"
+                onClick={() => openChatsDialog.current?.showModal()}
+              >
+                <UiIcon name="layers" size={16} />
+                <span className="workspace-trigger-label">Open chats</span>
+              </button>
+              <dialog
+                ref={openChatsDialog}
+                className="provider-dialog"
+                aria-label="Open chats"
+                onClose={() =>
+                  restoreDialogFocus(
+                    openChatsDialog.current,
+                    openChatsTrigger.current,
+                  )
+                }
+              >
+                <header>
+                  <h2>Open chats ({conversations.length}/20)</h2>
+                  <button
+                    type="button"
+                    aria-label="Close Open chats"
+                    onClick={() => openChatsDialog.current?.close()}
+                  >
+                    Close
+                  </button>
+                </header>
+                <p>
+                  Closing a session frees its view, not the stored chat.
+                  Browser-saved composer and edit drafts return when you reopen
+                  it. Scroll position and unsent model and connection choices
+                  reset.
+                </p>
+                <p>
+                  Busy, pending, running, disconnected, or unsaved-draft
+                  sessions cannot be closed. No chats are closed automatically.
+                </p>
+                <ul>
+                  {conversations.map((conversation) => (
+                    <li key={conversation.id}>
+                      <span>{summarize(conversation).title}</span>{' '}
+                      <button
+                        type="button"
+                        aria-label={`Close session: ${summarize(conversation).title}`}
+                        disabled={sessionProtected(conversation)}
+                        onClick={() => closeSession(conversation)}
+                      >
+                        Close session
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!conversations.length && <p>No chats are open.</p>}
+              </dialog>
+              <WorkspaceControl icon="sun">
+                <AppearanceSettings />
+              </WorkspaceControl>
+              <WorkspaceControl icon="plug">
+                <ProviderSettings
+                  client={client}
+                  providers={providers}
+                  error={providersError}
+                  canManage={canManageProviders}
+                  onReload={() => setProvidersRevision((value) => value + 1)}
+                  onSaved={(provider) => {
+                    setProviders((items) => [
+                      ...(items ?? []).filter(
+                        (item) => item.id !== provider.id,
+                      ),
+                      provider,
+                    ]);
+                    setProvidersRevision((value) => value + 1);
+                  }}
+                  onDeleted={(id) => {
+                    setProviders((items) =>
+                      items?.filter((item) => item.id !== id),
+                    );
+                    setProvidersRevision((value) => value + 1);
+                  }}
+                />
+              </WorkspaceControl>
+            </div>
           </header>
           <div className="this-chat-tools" role="group" aria-label="This chat">
             <span className="workspace-group-label">This chat</span>
             {activeConversation && (
-              <HistoryActions
-                key={`history-${activeConversation.id}`}
-                client={client}
-                conversation={activeConversation}
-                onChange={(snapshot) => {
-                  updateConversation(snapshot);
-                  refreshHistory();
-                }}
-                projects={projectList}
-              />
+              <WorkspaceControl icon="message">
+                <HistoryActions
+                  key={`history-${activeConversation.id}`}
+                  client={client}
+                  conversation={activeConversation}
+                  onChange={(snapshot) => {
+                    updateConversation(snapshot);
+                    refreshHistory();
+                  }}
+                  projects={projectList}
+                />
+              </WorkspaceControl>
             )}
             {activeConversation && (
-              <ContextControls
-                key={`context-${activeConversation.id}`}
-                client={client}
-                conversation={activeConversation}
-                onChange={updateConversation}
-              />
+              <WorkspaceControl icon="sliders">
+                <ContextControls
+                  key={`context-${activeConversation.id}`}
+                  client={client}
+                  conversation={activeConversation}
+                  onChange={updateConversation}
+                />
+              </WorkspaceControl>
             )}
             {activeConversation && (
-              <WebSearch
-                key={`web-search-${activeConversation.id}`}
-                client={client}
-                conversation={activeConversation}
-                onChange={updateConversation}
-              />
+              <WorkspaceControl icon="globe">
+                <WebSearch
+                  key={`web-search-${activeConversation.id}`}
+                  client={client}
+                  conversation={activeConversation}
+                  onChange={updateConversation}
+                />
+              </WorkspaceControl>
             )}
             {activeConversation && (
-              <Documents
-                key={`documents-${activeConversation.id}`}
-                client={client}
-                conversation={activeConversation}
-                onChange={updateConversation}
-              />
+              <WorkspaceControl icon="file">
+                <Documents
+                  key={`documents-${activeConversation.id}`}
+                  client={client}
+                  conversation={activeConversation}
+                  onChange={updateConversation}
+                />
+              </WorkspaceControl>
             )}
             {activeConversation && (
-              <McpPanel
-                key={`mcp-${activeConversation.id}`}
-                client={client}
-                conversation={activeConversation}
-                onChange={updateConversation}
-                canManage={canManageProviders}
-              />
+              <WorkspaceControl icon="plug">
+                <McpPanel
+                  key={`mcp-${activeConversation.id}`}
+                  client={client}
+                  conversation={activeConversation}
+                  onChange={updateConversation}
+                  canManage={canManageProviders}
+                />
+              </WorkspaceControl>
             )}
           </div>
         </div>

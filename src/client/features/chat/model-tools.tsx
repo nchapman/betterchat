@@ -8,6 +8,7 @@ import {
   type ToolPolicy,
 } from '../../../shared/model-tools';
 import type { McpConnection } from '../../../shared/mcp';
+import { UiIcon } from '../../components/ui-icon';
 import { AnswerSources } from './answer-sources';
 import './model-tools.css';
 
@@ -165,6 +166,8 @@ export function ModelTools({
     )
       history.push({ runId: state.run!.id, call });
   }
+  const activityNeedsAttention =
+    activeCalls.length > 0 || !!error || mustReload;
   const blocked = disabled || busy || mustReload;
   const uninspected = policy.toolIds.some((id) => !inspected.has(id));
   const invalidSelection =
@@ -172,40 +175,192 @@ export function ModelTools({
     serverIds(policy.toolIds).size > 2;
 
   return (
-    <div className="model-tools">
+    <div className="model-tools" data-active={activeCalls.length > 0}>
       <button
         type="button"
-        className="text-button"
+        className="model-tools-toggle"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={toggleOpen}
         disabled={busy}
       >
+        <UiIcon name="sliders" size={16} />
         Tools{state.toolPolicy?.enabled ? ' · enabled' : ''}
+        <UiIcon name="chevron-down" size={14} />
       </button>
+      {(activeCalls.length > 0 ||
+        history.length > 0 ||
+        error ||
+        notice ||
+        mustReload) && (
+        <section
+          aria-label="Model tool activity"
+          className="model-tool-activity"
+          data-idle={!activityNeedsAttention}
+        >
+          {activityNeedsAttention && <h3>Model tool activity</h3>}
+          {activeCalls.map((call) => (
+            <section
+              className="model-tool-proposal"
+              data-status={call.status}
+              key={call.id}
+              aria-label={`Tool proposal: ${call.title}`}
+            >
+              <p role="status" className="model-tool-call-status">
+                <UiIcon name="sparkles" size={16} />
+                {call.status === 'awaiting-approval'
+                  ? 'Waiting for approval'
+                  : call.status === 'approved'
+                    ? 'Approved — waiting to execute'
+                    : 'Tool running'}
+                {!running && ' · Response is no longer running; reload status.'}
+              </p>
+              <CallText call={call} />
+              <p className="model-tool-warning">
+                Model and tool annotations are untrusted. This operation may
+                have side effects. Its result will be sent to{' '}
+                {state.run?.model ?? modelLabel} and stored privately in this
+                chat.
+              </p>
+              {call.status === 'awaiting-approval' && (
+                <div className="model-tools-actions">
+                  {[true, false].map((approved) => (
+                    <button
+                      type="button"
+                      key={String(approved)}
+                      className={
+                        approved ? 'model-tool-approve' : 'model-tool-deny'
+                      }
+                      disabled={blocked || !running || executing}
+                      onClick={() => {
+                        const run = state.run;
+                        if (
+                          !run ||
+                          run.status !== 'running' ||
+                          !run.toolCalls?.some(
+                            (item) =>
+                              item.id === call.id &&
+                              item.status === 'awaiting-approval',
+                          )
+                        )
+                          return;
+                        void work(async (signal) => {
+                          const snapshot = await client.approveToolCall(
+                            state.id,
+                            { runId: run.id, callId: call.id, approved },
+                            signal,
+                          );
+                          if (!signal.aborted) onUpdate(snapshot);
+                        }, true);
+                      }}
+                    >
+                      {approved ? 'Approve' : 'Deny'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          ))}
+          {error && (
+            <p role="alert" className="error-message">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="model-tool-notice">
+              {notice}
+            </p>
+          )}
+          {mustReload && (
+            <p className="model-tool-lock" role="alert">
+              Further tool actions are locked until you explicitly reload tool
+              status. A previous request may already have taken effect; do not
+              resubmit it without reviewing the authoritative state.
+            </p>
+          )}
+          <div className="model-tool-history-row">
+            {history.length > 0 && (
+              <details className="model-tool-history">
+                <summary>
+                  Tool history (last {Math.min(history.length, 100)} calls)
+                </summary>
+                <div className="model-tool-history-content">
+                  {history
+                    .slice(-100)
+                    .reverse()
+                    .map(({ runId, call }) => (
+                      <details key={call.id}>
+                        <summary>
+                          {call.title} · {call.status}
+                        </summary>
+                        <p>Run: {runId}</p>
+                        <CallText call={call} />
+                      </details>
+                    ))}
+                </div>
+              </details>
+            )}
+            <button
+              type="button"
+              className="model-tool-reload"
+              aria-label="Reload tool status"
+              title="Reload tool status"
+              disabled={busy}
+              onClick={() =>
+                void work(async (signal) => {
+                  const snapshot = await client.get(state.id, signal);
+                  if (signal.aborted) return;
+                  onUpdate(snapshot);
+                  setMustReload(false);
+                  setPolicy(
+                    snapshot.toolPolicy ?? { enabled: false, toolIds: [] },
+                  );
+                  setNotice(
+                    'Tool status reloaded. Review the current proposal before acting.',
+                  );
+                })
+              }
+            >
+              <UiIcon name="refresh" size={16} />
+              {mustReload && <span>Reload tool status</span>}
+            </button>
+          </div>
+        </section>
+      )}
       <section
         id={panelId}
         hidden={!open}
         aria-label="Model tool selection"
         className="model-tools-selection"
       >
-        <h3>Tools for this chat</h3>
+        <h3>
+          <UiIcon name="plug" size={16} /> Tools for this chat
+        </h3>
         <p>
-          Disabled by default. Save an explicit selection to let Send offer only
-          these tools to the model. Enabling does not authorize execution: every
-          call, including search and URL reading, needs a separate approval.
+          Only selected tools are offered to the model. Every call needs your
+          approval. Tools may have side effects; approved results are sent to
+          the model and stored privately in this chat.
         </p>
-        <p>
-          At most 6 tools from at most 2 MCP connections; at most 3 calls per
-          response, one at a time. The 120-second overall deadline includes
-          approval waits and the final model answer. No hidden fallback.
-        </p>
-        <p>
-          Descriptions, schemas, model arguments and tool annotations are
-          untrusted. Operations may have side effects. Approved results leave
-          this server for the selected model and are stored privately in this
-          chat; connection credentials are not sent to the model.
-        </p>
+        <details className="model-tools-guidance">
+          <summary>How tool approvals work</summary>
+          <p>
+            Disabled by default. Save an explicit selection to let Send offer
+            only these tools to the model. Enabling does not authorize
+            execution: every call, including search and URL reading, needs a
+            separate approval.
+          </p>
+          <p>
+            At most 6 tools from at most 2 MCP connections; at most 3 calls per
+            response, one at a time. The 120-second overall deadline includes
+            approval waits and the final model answer. No hidden fallback.
+          </p>
+          <p>
+            Descriptions, schemas, model arguments and tool annotations are
+            untrusted. Operations may have side effects. Approved results leave
+            this server for the selected model and are stored privately in this
+            chat; connection credentials are not sent to the model.
+          </p>
+        </details>
         {!modelReady && (
           <p role="alert" className="field-help">
             Tools require an explicit saved provider connection, declared
@@ -357,6 +512,7 @@ export function ModelTools({
             }, true)
           }
         >
+          <UiIcon name="check" size={16} />
           Save tool policy
         </button>
         <button
@@ -364,126 +520,10 @@ export function ModelTools({
           className="text-button"
           onClick={() => setOpen(false)}
         >
+          <UiIcon name="close" size={16} />
           Close tools
         </button>
       </section>
-      {(activeCalls.length > 0 ||
-        history.length > 0 ||
-        error ||
-        notice ||
-        mustReload) && (
-        <section
-          aria-label="Model tool activity"
-          className="model-tool-activity"
-        >
-          <h3>Model tool activity</h3>
-          {activeCalls.map((call) => (
-            <section key={call.id} aria-label={`Tool proposal: ${call.title}`}>
-              <p role="status">
-                {call.status === 'awaiting-approval'
-                  ? 'Waiting for approval'
-                  : call.status === 'approved'
-                    ? 'Approved — waiting to execute'
-                    : 'Tool running'}
-                {!running && ' · Response is no longer running; reload status.'}
-              </p>
-              <CallText call={call} />
-              <p>
-                Model and tool annotations are untrusted. This operation may
-                have side effects. Its result will be sent to{' '}
-                {state.run?.model ?? modelLabel} and stored privately in this
-                chat.
-              </p>
-              {call.status === 'awaiting-approval' && (
-                <div className="model-tools-actions">
-                  {[true, false].map((approved) => (
-                    <button
-                      type="button"
-                      key={String(approved)}
-                      disabled={blocked || !running || executing}
-                      onClick={() => {
-                        const run = state.run;
-                        if (
-                          !run ||
-                          run.status !== 'running' ||
-                          !run.toolCalls?.some(
-                            (item) =>
-                              item.id === call.id &&
-                              item.status === 'awaiting-approval',
-                          )
-                        )
-                          return;
-                        void work(async (signal) => {
-                          const snapshot = await client.approveToolCall(
-                            state.id,
-                            { runId: run.id, callId: call.id, approved },
-                            signal,
-                          );
-                          if (!signal.aborted) onUpdate(snapshot);
-                        }, true);
-                      }}
-                    >
-                      {approved ? 'Approve' : 'Deny'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
-          {error && (
-            <p role="alert" className="error-message">
-              {error}
-            </p>
-          )}
-          {notice && <p role="status">{notice}</p>}
-          {mustReload && (
-            <p>
-              Further tool actions are locked until you explicitly reload tool
-              status. A previous request may already have taken effect; do not
-              resubmit it without reviewing the authoritative state.
-            </p>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void work(async (signal) => {
-                const snapshot = await client.get(state.id, signal);
-                if (signal.aborted) return;
-                onUpdate(snapshot);
-                setMustReload(false);
-                setPolicy(
-                  snapshot.toolPolicy ?? { enabled: false, toolIds: [] },
-                );
-                setNotice(
-                  'Tool status reloaded. Review the current proposal before acting.',
-                );
-              })
-            }
-          >
-            Reload tool status
-          </button>
-          {history.length > 0 && (
-            <details>
-              <summary>
-                Tool history (last {Math.min(history.length, 100)} calls)
-              </summary>
-              {history
-                .slice(-100)
-                .reverse()
-                .map(({ runId, call }) => (
-                  <details key={call.id}>
-                    <summary>
-                      {call.title} · {call.status}
-                    </summary>
-                    <p>Run: {runId}</p>
-                    <CallText call={call} />
-                  </details>
-                ))}
-            </details>
-          )}
-        </section>
-      )}
     </div>
   );
 }
