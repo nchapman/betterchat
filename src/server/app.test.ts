@@ -44,6 +44,31 @@ describe('application API', () => {
     },
   );
 
+  it('allows an approved remote frontend to preflight tool-policy updates', async () => {
+    const app = createApp({
+      serverId,
+      allowedOrigins: ['https://chat.example.com'],
+    });
+    const response = await app.request(
+      '/api/v1/chat/conversations/example/tool-policy',
+      {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://chat.example.com',
+          'Access-Control-Request-Method': 'PUT',
+          'Access-Control-Request-Headers': 'authorization,content-type',
+        },
+      },
+    );
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(
+      'https://chat.example.com',
+    );
+    expect(
+      response.headers.get('Access-Control-Allow-Methods')?.split(','),
+    ).toContain('PUT');
+  });
+
   it('allows only explicitly configured CORS origins', async () => {
     const app = createApp({
       serverId,

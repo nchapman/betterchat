@@ -12,24 +12,49 @@ const requestSchema = z.object({
   stream: z.literal(true),
   max_tokens: z.number().int().positive().optional(),
   temperature: z.number().optional(),
+  tools: z
+    .array(
+      z.object({
+        type: z.literal('function'),
+        function: z.object({
+          name: z.string(),
+          description: z.string().optional(),
+          parameters: z.record(z.string(), z.unknown()),
+        }),
+      }),
+    )
+    .optional(),
   messages: z.array(
     z.object({
-      role: z.enum(['system', 'user', 'assistant']),
-      content: z.union([
-        z.string(),
-        z.array(
-          z.discriminatedUnion('type', [
-            z.object({ type: z.literal('text'), text: z.string() }),
-            z.object({
-              type: z.literal('image_url'),
-              image_url: z.object({
-                url: z.string().regex(/^data:image\/jpeg;base64,/),
-                detail: z.enum(['auto', 'low', 'high']).optional(),
+      role: z.enum(['system', 'user', 'assistant', 'tool']),
+      tool_call_id: z.string().optional(),
+      tool_calls: z
+        .array(
+          z.object({
+            id: z.string(),
+            type: z.literal('function'),
+            function: z.object({ name: z.string(), arguments: z.string() }),
+          }),
+        )
+        .optional(),
+      content: z.preprocess(
+        (value) => value ?? '',
+        z.union([
+          z.string(),
+          z.array(
+            z.discriminatedUnion('type', [
+              z.object({ type: z.literal('text'), text: z.string() }),
+              z.object({
+                type: z.literal('image_url'),
+                image_url: z.object({
+                  url: z.string().regex(/^data:image\/jpeg;base64,/),
+                  detail: z.enum(['auto', 'low', 'high']).optional(),
+                }),
               }),
-            }),
-          ]),
-        ),
-      ]),
+            ]),
+          ),
+        ]),
+      ),
     }),
   ),
 });
@@ -42,6 +67,7 @@ export function createOpenAIFixture() {
     prompt: string;
     messages: z.infer<typeof requestSchema>['messages'];
     aborted: boolean;
+    tools?: z.infer<typeof requestSchema>['tools'];
     maxTokens?: number | undefined;
     temperature?: number | undefined;
   }[] = [];
@@ -89,7 +115,8 @@ export function createOpenAIFixture() {
           400,
         );
       const { messages } = parsed.data;
-      const content = messages.at(-1)?.content ?? '';
+      const content =
+        messages.findLast((message) => message.role === 'user')?.content ?? '';
       const prompt =
         typeof content === 'string'
           ? content
@@ -111,6 +138,7 @@ export function createOpenAIFixture() {
         model: parsed.data.model,
         maxTokens: parsed.data.max_tokens,
         temperature: parsed.data.temperature,
+        tools: parsed.data.tools,
         aborted: false,
       };
       requests.push(record);
@@ -187,6 +215,69 @@ export function createOpenAIFixture() {
               ],
             });
           try {
+            const lastToolResult = messages.findLast(
+              (message) => message.role === 'tool',
+            );
+            const proposedTool = parsed.data.tools?.[0];
+            if (
+              prompt.includes('[model-tools]') &&
+              proposedTool &&
+              !lastToolResult
+            ) {
+              await stream.writeSSE({
+                data: JSON.stringify({
+                  id: 'chatcmpl-model-tool',
+                  object: 'chat.completion.chunk',
+                  created: 1,
+                  model: parsed.data.model,
+                  choices: [
+                    {
+                      index: 0,
+                      delta: {
+                        role: 'assistant',
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: 'call_fixture_1',
+                            type: 'function',
+                            function: {
+                              name: proposedTool.function.name,
+                              arguments: JSON.stringify({ a: 19, b: 23 }),
+                            },
+                          },
+                        ],
+                      },
+                      finish_reason: null,
+                    },
+                  ],
+                }),
+              });
+              await stream.writeSSE({
+                data: JSON.stringify({
+                  id: 'chatcmpl-model-tool',
+                  object: 'chat.completion.chunk',
+                  created: 1,
+                  model: parsed.data.model,
+                  choices: [
+                    { index: 0, delta: {}, finish_reason: 'tool_calls' },
+                  ],
+                }),
+              });
+              await stream.writeSSE({ data: '[DONE]' });
+              finished = true;
+              return;
+            }
+            if (prompt.includes('[model-tools]') && lastToolResult) {
+              await stream.writeSSE({
+                data: chunk(
+                  `Model tool answer: ${String(lastToolResult.content)}`,
+                  'stop',
+                ),
+              });
+              await stream.writeSSE({ data: '[DONE]' });
+              finished = true;
+              return;
+            }
             await stream.writeSSE({
               data: exposedReasoning
                 ? chunk(FIXTURE_REASONING, null, true)

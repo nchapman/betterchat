@@ -60,7 +60,7 @@ export function createApp({
     cors({
       origin: (origin) =>
         allowedOrigins.includes(origin) ? origin : undefined,
-      allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+      allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
       maxAge: 600,
     }),

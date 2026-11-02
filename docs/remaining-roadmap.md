@@ -14,7 +14,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
   previews, PDF/DOCX/XLSX extraction, and exact-original backups with fresh OCR
   are implemented; see [OCR](ocr.md). Mixed PDF-page and Office embedded images
   are not OCRed.
-- Stronger OS sandbox/RSS controls and broader complex-format fixtures. Originals
+- Stronger OS sandboxing/instantaneous per-process memory controls and broader
+  complex-format fixtures. Linux children now have a 512 MiB polling RSS watchdog,
+  close-before-release admission, and Compose 3 GiB/128-PID aggregate limits;
+  see `parser-isolation.md`. This is not a native-code sandbox. Originals
   and derived text now use private UUID-keyed filesystem artifacts, versioned
   metadata, resumable legacy migration, and durable deletion/orphan recovery;
   see `file-storage.md`. Managed subprocess jobs provide persisted states, FIFO
@@ -42,16 +45,20 @@ rendering, search, document, and Docker evidence remains in their feature guides
   and cross-server token isolation, with cookie/remote-bearer fixtures and manual
   production-app/live-model proof (`mcp-oauth.md`). Third-party interoperability
   and broader provider profiles remain unverified.
-- Shared built-in/MCP execution/approval infrastructure and bounded model-driven
-  tool loops. Current MCP is one explicitly approved human-selected invocation.
+- Shared built-in/MCP execution/approval and bounded model-driven tool loops are
+  now implemented: per-chat selected definitions, per-call durable approval,
+  session/configuration-bound dispatch, three-call/four-pass bounds and persisted
+  history. See `model-tools.md` for final acceptance evidence and exact limits.
 - Broader project/chat capability selection and policy beyond explicit result
   selection and connection-level tool allowlists.
 - Non-text capabilities where supported and more representative third-party server
   interoperability. Approved scalar resource templates and frozen expanded-URI
   evidence are implemented (`mcp-resource-templates.md`); broader RFC6570
   operators are explicitly unsupported. No stdio/apps/legacy SSE are implied.
-- Full edit/retry/disconnect/restart semantics around automatic side-effecting
-  model tools; current explicit MCP ledger prevents same-ID replay.
+- Bounded model-tool edit/retry/Stop/restart semantics now preserve prior history
+  and require fresh approval, never automatically replaying uncertain effects.
+  Broader third-party side-effect interoperability remains a release gate; the
+  existing explicit MCP ledger also prevents same-ID replay.
 
 ## Web
 
@@ -74,7 +81,9 @@ rendering, search, document, and Docker evidence remains in their feature guides
 - Broader tool/reasoning/parameter runtime policies and member endpoint configuration.
   Exact-model image/tool/reasoning declarations and owner overrides are implemented;
   see `model-capabilities.md`. Vision now requires an explicit positive image
-  declaration plus separate pixel consent. Automatic model tools remain unfinished. Explicit provider reasoning now has separate collapsed display, durable
+  declaration plus separate pixel consent. Bounded approved model tools are now
+  implemented (`model-tools.md`); broader runtime policies remain unfinished.
+  Explicit provider reasoning now has separate collapsed display, durable
   checkpoints, exports, and context omission; see `reasoning.md`. Safe explicit
   previews support a bounded flowchart/sequence subset; see `diagrams.md`.
 - Complete accessibility, keyboard/mobile-keyboard, and long-transcript performance
@@ -99,8 +108,10 @@ rendering, search, document, and Docker evidence remains in their feature guides
   including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
   all three engines. Current history and consented-vision coverage brings the matrix
-  to 44 cases per engine (132 total), including URL-reading consent/provenance
-  and OAuth flows. Current full checks pass 558 tests across 63 files and build.
+  to 45 cases per engine (135 total), including URL-reading consent/provenance,
+  OAuth and bounded model-tool approval flows. Current full checks pass 699 tests
+  across 71 files (one Linux-only watchdog test skipped on macOS) and build;
+  the rebuilt production image passes the separate Linux parser/RSS proof.
 - Broader request-rate controls and deployment abuse boundaries. Per-account PDF
   and vision concurrency/rate budgets, child-close lease retention, and early
   stale/busy preflight checks are implemented (`resource-admission.md`).

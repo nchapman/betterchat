@@ -31,6 +31,8 @@ import './chat.css';
 import './workspace-dialogs.css';
 import { ModelPicker } from './model-picker';
 import { ModelInfo } from './model-info';
+import { ModelTools, type ModelToolsClient } from './model-tools';
+import { isToolModelReady } from './model-tools-ready';
 import { modelPreferenceKey } from '../../platform/model-preferences';
 import { ProviderReasoning } from './provider-reasoning';
 import { AnswerSources } from './answer-sources';
@@ -248,7 +250,7 @@ function AssistantMessage() {
 }
 
 import type { Project } from '../../../shared/projects';
-import type { Preferences } from '../../../shared/context';
+import { resolveDefaults, type Preferences } from '../../../shared/context';
 import { RichText, CopyText } from './rich-text';
 import { WebSources } from './web-search';
 import { DocumentSources } from './documents';
@@ -268,7 +270,7 @@ export function ChatSession({
   draftScope,
 }: {
   draftScope?: Parameters<typeof createDraftPersistence>[0];
-  client: ReturnType<typeof createChatClient>;
+  client: ReturnType<typeof createChatClient> & Partial<ModelToolsClient>;
   initial: Conversation;
   onConversationChange?: (conversation: Conversation) => void;
   onSessionProtectionChange?: (id: string, protectedSession: boolean) => void;
@@ -301,6 +303,7 @@ export function ChatSession({
     return () => cancelAnimationFrame(frame);
   }, [focusMessage]);
   const { conversation, busy, disconnected, pending } = state;
+  const [toolsBusy, setToolsBusy] = useState(false);
   const edit = state.edit;
   const setEdit = store.setEdit;
   const [modelOverride, setModelOverride] = useState<string | null>(null);
@@ -369,6 +372,7 @@ export function ChatSession({
   const running = conversation.run?.status === 'running';
   const protectedSession =
     busy ||
+    toolsBusy ||
     disconnected ||
     Boolean(pending) ||
     Boolean(state.draftError) ||
@@ -376,7 +380,22 @@ export function ChatSession({
   useEffect(() => {
     onSessionProtectionChange?.(conversation.id, protectedSession);
   }, [conversation.id, protectedSession, onSessionProtectionChange]);
-  const blocked = busy || disconnected || Boolean(pending) || missingProvider;
+  const blocked =
+    busy || toolsBusy || disconnected || Boolean(pending) || missingProvider;
+  const effectiveModelContextWindow = resolveDefaults(
+    preferences ?? { instructions: '', model: '' },
+    project,
+    conversation.settings,
+  ).parameters?.contextWindow;
+  const toolModelReady = isToolModelReady(
+    provider,
+    model,
+    modelMetadata,
+    effectiveModelContextWindow,
+  );
+  const awaitingToolApproval = conversation.run?.toolCalls?.some(
+    (call) => call.status === 'awaiting-approval',
+  );
   const { reducedMotion } = useAppearance();
   const runtime = useExternalStoreRuntime<ChatMessage>({
     messages: conversation.messages,
@@ -612,9 +631,11 @@ export function ChatSession({
               : busy
                 ? 'Working'
                 : running
-                  ? conversation.run?.reasoning
-                    ? 'Receiving reasoning'
-                    : 'Generating'
+                  ? awaitingToolApproval
+                    ? 'Waiting for tool approval'
+                    : conversation.run?.reasoning
+                      ? 'Receiving reasoning'
+                      : 'Generating'
                   : conversation.run?.status === 'failed'
                     ? 'Failed'
                     : conversation.run?.status === 'cancelled'
@@ -632,6 +653,34 @@ export function ChatSession({
             Reconnect
           </button>
         </div>
+        {client.getModelToolCatalog &&
+          client.setToolPolicy &&
+          client.approveToolCall && (
+            <ModelTools
+              client={{
+                get: client.get,
+                mcpConnections: client.mcpConnections,
+                getModelToolCatalog: client.getModelToolCatalog,
+                setToolPolicy: client.setToolPolicy,
+                approveToolCall: client.approveToolCall,
+              }}
+              state={conversation}
+              onUpdate={store.adoptSnapshot}
+              disabled={busy || disconnected || Boolean(pending)}
+              modelReady={toolModelReady}
+              modelLabel={`${provider?.name ?? 'No explicit saved connection'} · ${model || 'unknown model'}`}
+              onBusyChange={setToolsBusy}
+            />
+          )}
+        {conversation.toolPolicy?.enabled && !toolModelReady && (
+          <p role="alert" className="field-help">
+            This chat’s tool policy is enabled, but this exact model’s tool
+            calling support or context limit is unknown or unsupported. Choose a
+            supported saved connection/model or disable tools before sending.
+            The server will reject unsupported tool-enabled sends; there is no
+            fallback.
+          </p>
+        )}
         <ThreadPrimitive.Viewport className="chat-viewport">
           {conversation.messages.length === 0 && (
             <p className="muted">

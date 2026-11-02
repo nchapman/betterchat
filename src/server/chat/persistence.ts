@@ -219,13 +219,15 @@ export class SqliteConversationPersistence implements ConversationPersistence {
   }
 
   save(ownerId: string, state: Conversation) {
-    this.db
+    const saved = this.db
       .update(conversations)
       .set({ state: JSON.stringify(state), updatedAt: this.now() })
       .where(
         and(eq(conversations.ownerId, ownerId), eq(conversations.id, state.id)),
       )
       .run();
+    if (saved.changes !== 1)
+      throw new Error('Cannot save an unavailable conversation.');
   }
 
   commandHash(ownerId: string, id: string, requestId: string) {
@@ -316,6 +318,24 @@ export class SqliteConversationPersistence implements ConversationPersistence {
         or(
           eq(conversationSummaries.runStatus, 'running'),
           isNull(conversationSummaries.id),
+          // A failed final checkpoint can leave a terminal run with an active
+          // call. Recover those too; no wait/effect is ever resumed on boot.
+          sql`EXISTS (
+            SELECT 1 FROM json_each(
+              CASE WHEN json_valid(${conversations.state}) THEN ${conversations.state} ELSE '{}' END,
+              '$.run.toolCalls'
+            ) AS tool_call
+            WHERE json_extract(CASE WHEN tool_call.type = 'object' THEN tool_call.value ELSE '{}' END, '$.status')
+              IN ('awaiting-approval', 'approved', 'running')
+          )`,
+          sql`EXISTS (
+            SELECT 1 FROM json_each(
+              CASE WHEN json_valid(${conversations.state}) THEN ${conversations.state} ELSE '{}' END,
+              '$.toolHistory'
+            ) AS tool_history
+            WHERE json_extract(CASE WHEN tool_history.type = 'object' THEN tool_history.value ELSE '{}' END, '$.call.status')
+              IN ('awaiting-approval', 'approved', 'running')
+          )`,
         ),
       )
       .all();
@@ -337,10 +357,45 @@ export class SqliteConversationPersistence implements ConversationPersistence {
         console.warn(`Skipping recovery for invalid conversation ${row.id}.`);
         continue;
       }
-      if (state.run?.status !== 'running') continue;
-      state.run.status = 'failed';
-      state.run.error =
-        'The server restarted during generation. You can retry.';
+      let recovered = state.run?.status === 'running';
+      let currentCallInterrupted = false;
+      const interrupted = new Set(['awaiting-approval', 'approved', 'running']);
+      for (const call of state.run?.toolCalls ?? []) {
+        if (interrupted.has(call.status)) {
+          recovered = true;
+          currentCallInterrupted = true;
+          call.status = 'interrupted';
+          call.error =
+            'The server restarted. The tool outcome may be unknown; inspect prior history before approving another call.';
+        }
+      }
+      for (const item of state.toolHistory ?? []) {
+        if (interrupted.has(item.call.status)) {
+          recovered = true;
+          item.call.status = 'interrupted';
+          item.call.error =
+            'The server restarted. The tool outcome may be unknown; inspect prior history before approving another call.';
+        }
+      }
+      for (const message of state.messages) {
+        if (!message.toolCalls) continue;
+        message.toolCalls = message.toolCalls.map(
+          (call) =>
+            state.run?.toolCalls?.find((current) => current.id === call.id) ??
+            state.toolHistory?.find((item) => item.call.id === call.id)?.call ??
+            call,
+        );
+      }
+      if (!recovered) continue;
+      if (
+        state.run &&
+        (state.run.status === 'running' || currentCallInterrupted)
+      ) {
+        state.run.status = 'failed';
+        state.run.error = state.run.toolCalls?.length
+          ? 'The server restarted during generation. Inspect prior tool history before retrying.'
+          : 'The server restarted during generation. You can retry.';
+      }
       state.revision++;
       try {
         this.db

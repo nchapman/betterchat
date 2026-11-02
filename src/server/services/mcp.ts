@@ -114,6 +114,12 @@ export class McpService {
     if (!row) throw new McpError(404, 'MCP connection not found.');
     return row;
   }
+  /** Server-internal authorization snapshot; never expose this through HTTP. */
+  authorizationFingerprint(owner: string, id: string): string {
+    return createHash('sha256')
+      .update(canonical(this.connection(owner, id)))
+      .digest('hex');
+  }
   private summary(owner: string, row: Connection): McpConnection {
     const editable =
       this.actor(owner).role === 'owner' &&
@@ -248,6 +254,7 @@ export class McpService {
     signal: AbortSignal,
     fn: (client: Client, credentials: string[]) => Promise<T>,
     owner: string,
+    validate: () => void = () => {},
   ): Promise<T> {
     const endpoint = new URL(row.url);
     const tokens =
@@ -268,11 +275,6 @@ export class McpService {
         reconnectionDelayGrowFactor: 1,
       },
       fetch: async (url, init) => {
-        if (tokens) {
-          const current = this.connection(owner, row.id);
-          if (!current.enabled || current.authGeneration !== row.authGeneration)
-            throw new McpError(409, 'OAuth configuration changed.');
-        }
         if (
           new URL(url instanceof Request ? url.url : String(url)).origin !==
             endpoint.origin ||
@@ -284,7 +286,7 @@ export class McpService {
         const headers = new Headers(init?.headers);
         if (secret)
           headers.set(tokens ? 'Authorization' : row.headerName, secret);
-        const response = await this.fetcher(url, {
+        const request: RequestInit = {
           ...init,
           headers,
           redirect: 'error',
@@ -292,7 +294,17 @@ export class McpService {
             signal,
             ...(init?.signal ? [init.signal] : []),
           ]),
-        });
+        };
+        // Recheck after asynchronous credential acquisition and SDK discovery,
+        // for every actual request (including header-auth and SDK retries).
+        // Never dispatch a stale credential, even if configuration returned to A.
+        const current = this.connection(owner, row.id);
+        if (canonical(current) !== canonical(row))
+          throw new McpError(409, 'MCP configuration changed.');
+        request.signal!.throwIfAborted();
+        validate();
+        // No await between authorization and the actual network boundary.
+        const response = await this.fetcher(url, request);
         if (response.status === 401 || response.status === 403) {
           if (tokens)
             this.oauth.rejectCredentials(owner, row.id, tokens.access_token);
@@ -516,7 +528,17 @@ export class McpService {
   async execute(
     owner: string,
     input: McpExecutionInput,
+    validate: () => void = () => {},
   ): Promise<McpExecution> {
+    // Validator exceptions can contain session/SDK details or credentials. They
+    // are authorization failures, never caller-controlled stored error text.
+    const validateAuthorization = () => {
+      try {
+        validate();
+      } catch {
+        throw new McpError(409, 'MCP execution authorization changed.');
+      }
+    };
     this.actor(owner);
     const parsed = mcpExecutionInputSchema.safeParse(input);
     if (!parsed.success)
@@ -529,6 +551,7 @@ export class McpService {
     void _;
     const row = this.connection(owner, input.connectionId);
     if (!row.enabled) throw new McpError(403, 'MCP connection disabled.');
+    validateAuthorization();
     const hash = createHash('sha256').update(canonical(payload)).digest('hex');
     const previous = this.db
       .select()
@@ -611,6 +634,8 @@ export class McpService {
               signal,
               input.kind === 'resource-template',
             );
+            validateAuthorization();
+            signal.throwIfAborted();
             const options = { signal, timeout: 20000 };
             let texts: string[];
             let isError = false;
@@ -720,6 +745,7 @@ export class McpService {
             };
           },
           owner,
+          validateAuthorization,
         );
         if (this.closed)
           return {

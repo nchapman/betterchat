@@ -5,6 +5,7 @@ import { modelIdSchema } from './models.js';
 import { webContextSchema } from './web-search.js';
 import { documentContextSchema } from './documents.js';
 import { mcpContextSchema } from './mcp.js';
+import { modelToolCallSchema, toolPolicySchema } from './model-tools.js';
 import {
   generationParametersSchema,
   conversationSettingsSchema,
@@ -13,14 +14,15 @@ import {
   usageSchema,
 } from './context.js';
 
-// App-owned, deliberately text-only spike contracts. No assistant-ui/AI SDK
-// state is persisted or accepted as authoritative conversation history.
+// App-owned messages and durable run/tool state. No assistant-ui/AI SDK state
+// is persisted or accepted as authoritative conversation history.
 export const chatMessageSchema = z.object({
   id: z.uuid(),
   role: z.enum(['user', 'assistant']),
   text: z.string(),
   evidence: messageEvidenceSchema.optional(),
   reasoning: z.string().max(32_000).optional(),
+  toolCalls: z.array(modelToolCallSchema).max(3).optional(),
   // A retained pre-replacement answer remains inspectable but is not model context.
   outdated: z.boolean().optional(),
 });
@@ -29,6 +31,7 @@ export const chatRunSchema = z.object({
   status: z.enum(['running', 'completed', 'failed', 'cancelled']),
   awaitingFirstToken: z.boolean(),
   reasoning: z.string().max(32_000).optional(),
+  toolCalls: z.array(modelToolCallSchema).max(3).optional(),
   replacesResponse: z.boolean(),
   error: z.string().optional(),
   finishReason: z.string().optional(),
@@ -52,6 +55,11 @@ export const conversationSchema = z.object({
   imageSources: imageSourcesSchema.nullable().optional(),
   mcpContext: mcpContextSchema.nullable().optional(),
   compaction: compactionSchema.nullable().optional(),
+  toolPolicy: toolPolicySchema.optional(),
+  toolHistory: z
+    .array(z.object({ runId: z.uuid(), call: modelToolCallSchema }))
+    .max(100)
+    .optional(),
   messages: z.array(chatMessageSchema),
   run: chatRunSchema.nullable(),
 });

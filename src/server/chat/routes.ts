@@ -1,3 +1,8 @@
+import { ModelToolGateway, ModelToolError } from '../services/model-tools.js';
+import {
+  toolApprovalSchema,
+  toolPolicyUpdateSchema,
+} from '../../shared/model-tools.js';
 import {
   ResourceAdmissionError,
   visionAdmission,
@@ -94,6 +99,19 @@ export function chatRoutes(
   allowedOrigins: string[] = [],
 ) {
   const app = new Hono<{ Variables: Variables }>();
+  const modelTools = new ModelToolGateway(mcp, webSearch);
+  function validateSession(token: string, ownerId: string) {
+    const session = accounts.authenticate(token);
+    if (
+      !session ||
+      session.user.id !== ownerId ||
+      session.user.mustChangePassword
+    )
+      throw new ModelToolError(
+        403,
+        'The initiating session is no longer authorized.',
+      );
+  }
   app.use('*', async (context, next) => {
     const bearer = context.req
       .header('Authorization')
@@ -163,7 +181,8 @@ export function chatRoutes(
       error instanceof ProviderError ||
       error instanceof PortabilityError ||
       error instanceof WebSearchError ||
-      error instanceof McpError
+      error instanceof McpError ||
+      error instanceof ModelToolError
     )
       return context.json(
         { error: { code: 'CHAT_ERROR', message: error.message } },
@@ -233,6 +252,64 @@ export function chatRoutes(
       );
     return context.json(
       service.updateContext(
+        context.req.param('id'),
+        context.get('userId'),
+        input.data,
+      ),
+    );
+  });
+  app.get('/model-tools/catalog', async (context) => {
+    const query = z
+      .object({ connectionId: z.uuid().optional() })
+      .strict()
+      .safeParse(context.req.query());
+    if (
+      !query.success ||
+      Object.values(context.req.queries()).some((values) => values.length !== 1)
+    )
+      throw new ChatError(400, 'Provide at most one MCP connection ID.');
+    const signal = AbortSignal.any([
+      context.req.raw.signal,
+      AbortSignal.timeout(20_000),
+    ]);
+    const result = await modelTools.catalog(
+      context.get('userId'),
+      query.data.connectionId,
+      signal,
+    );
+    validateSession(context.get('sessionToken'), context.get('userId'));
+    signal.throwIfAborted();
+    return context.json(result);
+  });
+  app.put('/conversations/:id/tool-policy', async (context) => {
+    const input = toolPolicyUpdateSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      throw new ChatError(
+        400,
+        'Provide a valid tool policy and current revision.',
+      );
+    return context.json(
+      service.setToolPolicy(
+        context.req.param('id'),
+        context.get('userId'),
+        input.data.revision,
+        input.data.policy,
+      ),
+    );
+  });
+  app.post('/conversations/:id/tool-approvals', async (context) => {
+    const input = toolApprovalSchema.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!input.success)
+      throw new ChatError(
+        400,
+        'Provide a valid run, call, and approval decision.',
+      );
+    return context.json(
+      service.approveTool(
         context.req.param('id'),
         context.get('userId'),
         input.data,
@@ -990,6 +1067,75 @@ export function chatRoutes(
       ? providers!.resolve(context.get('userId'), command.data.providerId).model
       : (models?.defaultModel ?? '');
     const resources: CommandResources = {};
+    let validateToolPreparation: (() => void) | undefined;
+    if (conversation.toolPolicy?.enabled) {
+      if (!command.data.providerId || !providers)
+        throw new ChatError(
+          409,
+          'Tools require an explicit saved provider connection.',
+        );
+      const ownerId = context.get('userId');
+      const token = context.get('sessionToken');
+      const providerId = command.data.providerId;
+      const policy = JSON.stringify(conversation.toolPolicy);
+      const providerFingerprint = () =>
+        createHash('sha256')
+          .update(JSON.stringify(providers.resolve(ownerId, providerId)))
+          .digest('hex');
+      const preparedProvider = providerFingerprint();
+      const validate = () => {
+        validateSession(token, ownerId);
+        const current = service.snapshot(conversation.id, ownerId);
+        if (
+          JSON.stringify(current.toolPolicy) !== policy ||
+          providerFingerprint() !== preparedProvider
+        )
+          throw new ChatError(
+            409,
+            'Tool policy or provider configuration changed. Review it and retry.',
+          );
+      };
+      validateToolPreparation = () => {
+        validate();
+        const current = service.snapshot(conversation.id, ownerId);
+        if (current.revision !== conversation.revision)
+          throw new ChatError(
+            409,
+            'Conversation changed during tool preparation. Retry with the current revision.',
+          );
+      };
+      validateToolPreparation();
+      const catalog = await providers.models(ownerId, providerId);
+      validateToolPreparation();
+      context.req.raw.signal.throwIfAborted();
+      const model = catalog.models.find(
+        (item) => item.id === (command.data.model ?? defaults.model),
+      );
+      if (model?.capabilities?.toolCalling !== true)
+        throw new ChatError(
+          409,
+          'The selected model does not explicitly support tool calling.',
+        );
+      const contextWindow =
+        defaults.parameters?.contextWindow ?? model.contextWindow;
+      if (
+        !Number.isSafeInteger(contextWindow) ||
+        !contextWindow ||
+        contextWindow <= 0
+      )
+        throw new ChatError(
+          409,
+          'Tools require a known positive model context window.',
+        );
+      defaults.parameters = { ...defaults.parameters, contextWindow };
+      resources.tools = await modelTools.prepare(
+        ownerId,
+        conversation.toolPolicy,
+        AbortSignal.any([context.req.raw.signal, AbortSignal.timeout(20_000)]),
+        validate,
+      );
+      validateToolPreparation();
+    }
     if (conversation.imageSources?.length) {
       if (!command.data.providerId || !providers)
         throw new ChatError(
@@ -1082,6 +1228,8 @@ export function chatRoutes(
     }
     if (context.req.raw.signal.aborted)
       throw new ChatError(400, 'Request cancelled before acceptance.');
+    validateToolPreparation?.();
+    resources.tools?.validate();
     return context.json(
       service.command(
         context.req.param('id'),

@@ -6,6 +6,12 @@ import {
   type Conversation,
 } from '../../shared/chat';
 import { normalizeServerUrl } from './client';
+import {
+  modelToolDefinitionSchema,
+  toolPolicyUpdateSchema,
+  toolApprovalSchema,
+  type ToolPolicy,
+} from '../../shared/model-tools';
 import { modelCatalogSchema } from '../../shared/models';
 import {
   historySearchResultSchema,
@@ -172,7 +178,52 @@ function createClient(
       );
     return parsed.data;
   }
-  return {
+  const modelTools = {
+    async getModelToolCatalog(signal: AbortSignal, connectionId?: string) {
+      const query = connectionId
+        ? `?${new URLSearchParams({ connectionId: z.uuid().parse(connectionId) })}`
+        : '';
+      const response = await request(
+        `/catalog${query}`,
+        {},
+        signal,
+        false,
+        'model-tools',
+        30_000,
+      );
+      return z
+        .object({ tools: z.array(modelToolDefinitionSchema) })
+        .strict()
+        .parse(await response.json());
+    },
+    setToolPolicy: (
+      id: string,
+      input: { revision: number; policy: ToolPolicy },
+      signal: AbortSignal,
+    ) =>
+      json(
+        `/${encodeURIComponent(id)}/tool-policy`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(toolPolicyUpdateSchema.parse(input)),
+        },
+        signal,
+      ),
+    approveToolCall: (
+      id: string,
+      input: { runId: string; callId: string; approved: boolean },
+      signal: AbortSignal,
+    ) =>
+      json(
+        `/${encodeURIComponent(id)}/tool-approvals`,
+        {
+          method: 'POST',
+          body: JSON.stringify(toolApprovalSchema.parse(input)),
+        },
+        signal,
+      ),
+  };
+  const client = {
     mcpOAuthStatus: (id: string, signal: AbortSignal) =>
       oauth(id, '/status', {}, signal, oauthStatus),
     startMcpOAuth: (id: string, redirectUri: string, signal: AbortSignal) =>
@@ -696,6 +747,7 @@ function createClient(
       await readSnapshots(response.body, onSnapshot, signal);
     },
   };
+  return { client, modelTools };
 }
 
 export function createChatClient(
@@ -710,7 +762,7 @@ export function createChatClient(
     undefined,
     'omit',
     fetcher,
-  );
+  ).client;
 }
 
 export function createAccountChatClient(
@@ -718,7 +770,7 @@ export function createAccountChatClient(
   auth: AccountChatAuth,
   fetcher: typeof fetch = globalThis.fetch,
 ) {
-  return createClient(
+  const { client, modelTools } = createClient(
     serverUrl,
     'chat',
     auth.sessionToken ? `Bearer ${auth.sessionToken}` : '',
@@ -726,6 +778,7 @@ export function createAccountChatClient(
     auth.sessionToken ? 'omit' : 'same-origin',
     fetcher,
   );
+  return { ...client, ...modelTools };
 }
 
 export async function readSnapshots(

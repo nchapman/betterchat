@@ -4209,3 +4209,258 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
     dialog.getByRole('button', { name: 'Run approved operation', exact: true }),
   ).toBeDisabled();
 });
+
+test('model tools require inspected selection and per-call approval, preserve drafts, and never execute denial or Stop', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  const marker = crypto.randomUUID().slice(0, 8);
+  const base = 'http://127.0.0.1:4176/api/v1';
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account', exact: true });
+  async function signIn() {
+    const setup = account.getByLabel('One-time setup token');
+    await expect(
+      setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+    ).toBeVisible();
+    if (await setup.isVisible()) {
+      await setup.fill(setupToken);
+      await account.getByLabel('Display name').fill('Browser Owner');
+    }
+    await account.getByLabel('Username').fill('browser_owner');
+    await account.getByLabel('Password').fill(password);
+    await account
+      .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+      .click();
+    await expect(
+      account.getByRole('button', { name: 'New chat', exact: true }),
+    ).toBeEnabled();
+  }
+  await signIn();
+  const login = await request.post(`${base}/auth/login`, {
+    headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { username: 'browser_owner', password },
+  });
+  expect(login.ok()).toBe(true);
+  const headers = {
+    Authorization: `Bearer ${(await login.json()).sessionToken}`,
+  };
+  const providerResponse = await request.post(`${base}/chat/providers`, {
+    headers,
+    data: {
+      name: `Model tools ${marker}`,
+      scope: 'personal',
+      baseURL: 'http://127.0.0.1:4175/v1',
+      apiKey: 'fixture-provider-key',
+      model: 'fixture-model',
+      modelOverrides: [
+        { id: 'fixture-model', toolCalling: true, contextWindow: 128000 },
+      ],
+    },
+  });
+  expect(providerResponse.ok()).toBe(true);
+  const provider = await providerResponse.json();
+  // Emulate the read-only provider shape seen by shared-connection members.
+  // Only this read response is changed: /models remains authoritative and the
+  // real server resolves the saved override for dispatch. This is a UI readiness
+  // regression, not a member privacy/authorization test (covered server-side).
+  await page.route('**/api/v1/chat/providers', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const providers = (await response.json()) as {
+      id: string;
+      modelOverrides?: unknown;
+    }[];
+    for (const item of providers) {
+      if (item.id === provider.id) delete item.modelOverrides;
+    }
+    await route.fulfill({ response, json: providers });
+  });
+  const connectionResponse = await request.post(
+    `${base}/chat/mcp/connections`,
+    {
+      headers,
+      data: {
+        name: `Approved sum ${marker}`,
+        url: 'http://127.0.0.1:4178/mcp',
+        scope: 'personal',
+        enabled: true,
+        enabledTools: ['fixture_sum'],
+        headerName: 'Authorization',
+        secret: 'Bearer fixture-mcp-secret',
+      },
+    },
+  );
+  expect(connectionResponse.ok()).toBe(true);
+  const connection = await connectionResponse.json();
+  // A remote bearer remains memory-only; reload intentionally requires login.
+  await page.reload();
+  await signIn();
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith('/chat/conversations'),
+  );
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  const conversation = await (await created).json();
+  const modelsResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      response.url() === `${base}/chat/models?providerId=${provider.id}`,
+  );
+  await account
+    .getByRole('combobox', { name: 'Connection', exact: true })
+    .filter({ visible: true })
+    .selectOption(provider.id);
+  const catalog = await (await modelsResponse).json();
+  expect(catalog.models).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: 'fixture-model',
+        capabilities: expect.objectContaining({ toolCalling: true }),
+        contextWindow: 128000,
+      }),
+    ]),
+  );
+  const composer = account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true });
+  const prompt = `[model-tools] approved ${marker}`;
+  await composer.fill(prompt);
+  await account
+    .getByRole('button', { name: 'Tools', exact: true })
+    .filter({ visible: true })
+    .click();
+  const selection = account
+    .getByRole('region', { name: 'Model tool selection', exact: true })
+    .filter({ visible: true });
+  const activity = account
+    .getByRole('region', { name: 'Model tool activity', exact: true })
+    .filter({ visible: true });
+  await selection
+    .getByRole('combobox', { name: 'Tool catalog', exact: true })
+    .selectOption(connection.id);
+  await selection
+    .getByRole('button', { name: 'Discover selected server', exact: true })
+    .click();
+  await selection
+    .getByText(/Inspect .*fixture_sum/)
+    .first()
+    .click();
+  await selection
+    .getByRole('checkbox', { name: /^Select .*fixture_sum/ })
+    .check();
+  await selection
+    .getByRole('checkbox', {
+      name: 'Enable selected model tools for this chat',
+      exact: true,
+    })
+    .check();
+  await selection
+    .getByRole('button', { name: 'Save tool policy', exact: true })
+    .click();
+  await expect(activity).toContainText('Tool policy saved.');
+  await expect(composer).toHaveValue(prompt);
+  // Leave the panel open across Send, approval and completion so reopening it
+  // cannot mask a stale policy revision on the next save.
+  async function ledger() {
+    const records = await (
+      await request.get(`${base}/chat/mcp/executions`, { headers })
+    ).json();
+    return (records as { connectionId: string; status: string }[]).filter(
+      (record) => record.connectionId === connection.id,
+    );
+  }
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(activity).toContainText('Waiting for approval');
+  await expect(activity).toContainText('19');
+  expect(await ledger()).toHaveLength(0);
+  await activity.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(
+    account.getByText(/^Model tool answer:[\s\S]*Fixture sum: 42$/),
+  ).toBeVisible();
+  expect(await ledger()).toMatchObject([{ status: 'completed' }]);
+  const savedAgain = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      response.url() ===
+        `${base}/chat/conversations/${conversation.id}/tool-policy`,
+  );
+  await selection
+    .getByRole('button', { name: 'Save tool policy', exact: true })
+    .click();
+  expect((await savedAgain).ok()).toBe(true);
+  await expect(activity).toContainText('Tool policy saved.');
+  await expect(activity.getByRole('alert')).toHaveCount(0);
+  await selection
+    .getByRole('button', { name: 'Close tools', exact: true })
+    .click();
+  const recorded = (await (
+    await request.get('http://127.0.0.1:4175/requests')
+  ).json()) as {
+    prompt: string;
+    messages: { role: string; content: unknown }[];
+  }[];
+  expect(recorded.filter((record) => record.prompt === prompt)).toHaveLength(2);
+  expect(
+    recorded.find(
+      (record) =>
+        record.prompt === prompt &&
+        record.messages.some((message) => message.role === 'tool'),
+    )?.messages,
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        role: 'tool',
+        content: expect.stringMatching(
+          /^Untrusted external tool data follows\.[\s\S]*Fixture sum: 42$/,
+        ),
+      }),
+    ]),
+  );
+  await composer.fill(`[model-tools] denied ${marker}`);
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(activity).toContainText('Waiting for approval');
+  await activity.getByRole('button', { name: 'Deny', exact: true }).click();
+  await expect(
+    account
+      .getByRole('status', { name: 'Generation status', exact: true })
+      .filter({ visible: true }),
+  ).toContainText('Failed');
+  expect(await ledger()).toHaveLength(1);
+  await composer.fill(`[model-tools] stopped ${marker}`);
+  await account
+    .getByRole('button', { name: 'Send', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(activity).toContainText('Waiting for approval');
+  await account
+    .getByRole('button', { name: 'Stop', exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(
+    account
+      .getByRole('status', { name: 'Generation status', exact: true })
+      .filter({ visible: true }),
+  ).toContainText('Stopped');
+  expect(await ledger()).toHaveLength(1);
+  const stored = await (
+    await request.get(`${base}/chat/conversations/${conversation.id}`, {
+      headers,
+    })
+  ).json();
+  expect(
+    stored.toolHistory.map(
+      (entry: { call: { status: string } }) => entry.call.status,
+    ),
+  ).toEqual(['completed', 'denied', 'cancelled']);
+});
