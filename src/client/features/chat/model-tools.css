@@ -1,4 +1,4 @@
-.model-tools {
+:is(.model-tools, .model-tools-dialog) {
   min-width: 0;
   flex-shrink: 0;
   /* Bound selection, proposals and history together, leaving the composer and
@@ -15,7 +15,7 @@
   margin-inline: auto;
 }
 
-.model-tools button {
+:is(.model-tools, .model-tools-dialog) button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -31,21 +31,21 @@
   font-size: 0.8125rem;
 }
 
-.model-tools button:hover:not(:disabled) {
+:is(.model-tools, .model-tools-dialog) button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--surface), var(--tint) 40%);
 }
 
-.model-tools button:focus-visible,
-.model-tools summary:focus-visible {
+:is(.model-tools, .model-tools-dialog) button:focus-visible,
+:is(.model-tools, .model-tools-dialog) summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
-.model-tools svg {
+:is(.model-tools, .model-tools-dialog) svg {
   flex-shrink: 0;
 }
 
-.model-tools .model-tools-toggle {
+:is(.model-tools, .model-tools-dialog) .model-tools-toggle {
   border-color: transparent;
   border-radius: 2rem;
   background: transparent;
@@ -77,7 +77,7 @@
   background: var(--surface);
 }
 
-.model-tools-selection:not([hidden]),
+.model-tools-selection[open],
 .model-tool-activity {
   display: grid;
   gap: 0.75rem;
@@ -88,24 +88,24 @@
   padding: 0.35rem 0.65rem;
 }
 
-.model-tools p,
-.model-tools h3,
-.model-tools h4 {
+:is(.model-tools, .model-tools-dialog) p,
+:is(.model-tools, .model-tools-dialog) h3,
+:is(.model-tools, .model-tools-dialog) h4 {
   margin: 0;
 }
 
-.model-tools h3 {
+:is(.model-tools, .model-tools-dialog) h3 {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   font-size: 0.875rem;
 }
 
-.model-tools h4 {
+:is(.model-tools, .model-tools-dialog) h4 {
   font-size: 0.8125rem;
 }
 
-.model-tools pre {
+:is(.model-tools, .model-tools-dialog) pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 12rem;
@@ -117,13 +117,13 @@
   font-size: 0.75rem;
 }
 
-.model-tools summary,
-.model-tools label,
-.model-tools p {
+:is(.model-tools, .model-tools-dialog) summary,
+:is(.model-tools, .model-tools-dialog) label,
+:is(.model-tools, .model-tools-dialog) p {
   overflow-wrap: anywhere;
 }
 
-.model-tools summary {
+:is(.model-tools, .model-tools-dialog) summary {
   cursor: pointer;
   padding-block: 0.3rem;
 }
@@ -136,7 +136,7 @@
   margin-top: 0.5rem;
 }
 
-.model-tools label:has(input[type='checkbox']),
+:is(.model-tools, .model-tools-dialog) label:has(input[type='checkbox']),
 .model-tools-actions {
   display: flex;
   align-items: center;
@@ -144,13 +144,13 @@
   flex-wrap: wrap;
 }
 
-.model-tools input[type='checkbox'] {
+:is(.model-tools, .model-tools-dialog) input[type='checkbox'] {
   width: auto;
   flex-shrink: 0;
 }
 
 .model-tools-choice,
-.model-tools li {
+:is(.model-tools, .model-tools-dialog) li {
   padding-block: 0.65rem;
   border-bottom: 1px solid var(--border);
 }
@@ -159,16 +159,16 @@
   margin-top: 0.35rem;
 }
 
-.model-tools ul {
+:is(.model-tools, .model-tools-dialog) ul {
   margin: 0;
   padding-left: 1.25rem;
 }
 
-.model-tools li > button {
+:is(.model-tools, .model-tools-dialog) li > button {
   margin: 0.35rem;
 }
 
-.model-tools select {
+:is(.model-tools, .model-tools-dialog) select {
   max-width: 100%;
   min-width: 0;
 }
@@ -212,8 +212,9 @@
   padding-inline: 1rem;
 }
 
-.model-tools .model-tool-approve,
-.model-tools .model-tool-approve:hover:not(:disabled) {
+:is(.model-tools, .model-tools-dialog) .model-tool-approve,
+:is(.model-tools, .model-tools-dialog)
+  .model-tool-approve:hover:not(:disabled) {
   background: var(--text);
   color: var(--surface);
   border-color: var(--text);
@@ -252,7 +253,7 @@
   border-top: 1px solid var(--border);
 }
 
-.model-tools .model-tool-reload {
+:is(.model-tools, .model-tools-dialog) .model-tool-reload {
   flex-shrink: 0;
   margin-left: auto;
   padding: 0.4rem;
@@ -268,4 +269,13 @@
   .model-tool-history-row:has(.model-tool-reload span) {
     flex-wrap: wrap;
   }
+}
+
+.model-tools-dialog {
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+}
+.model-tools-dialog:not([open]) {
+  display: none;
 }

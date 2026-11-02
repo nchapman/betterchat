@@ -1,3 +1,4 @@
+import { LauncherButton } from '../../components/options-menu';
 import { lazy, Suspense, useEffect, useState, type SubmitEvent } from 'react';
 const AccountChat = lazy(() =>
   import('../chat/account-chat').then((module) => ({
@@ -154,25 +155,16 @@ export function AccountPanel({
             setError('');
           }}
         />
-        {chatEnabled && (
-          <button
-            type="button"
-            className="text-button"
-            onClick={onOpenSettings}
-          >
-            Settings
-          </button>
-        )}
-        <button
+        <LauncherButton
           type="button"
           className="text-button"
           disabled={busy}
           onClick={() => void logout()}
         >
           Sign out
-        </button>
+        </LauncherButton>
       </div>
-      {error && (
+      {error && !chatEnabled && (
         <p role="alert" className="error-message">
           {error}
         </p>
@@ -235,10 +227,24 @@ export function AccountPanel({
                   ? { sessionToken: state.sessionToken }
                   : {}),
               }}
+              accountName={state.user.displayName}
+              serverControls={
+                <LauncherButton type="button" onClick={onOpenSettings}>
+                  Server connection
+                </LauncherButton>
+              }
               accountControls={accountControls}
             />
           </Suspense>
         </FeatureBoundary>
+        {error && (
+          <div role="alert" className="workspace-account-error">
+            <p>{error}</p>
+            <button type="button" onClick={() => setError('')}>
+              Dismiss
+            </button>
+          </div>
+        )}
       </section>
     );
   }

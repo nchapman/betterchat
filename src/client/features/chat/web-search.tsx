@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { useEffect, useRef, useState } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
@@ -168,8 +169,8 @@ export function WebSearch({
   }
   return (
     <>
-      <button
-        aria-label="Web search and sources"
+      <LauncherButton
+        aria-label="Search the web"
         type="button"
         className="text-button"
         onClick={() => {
@@ -177,9 +178,9 @@ export function WebSearch({
           void load();
         }}
       >
-        Search
-      </button>
-      <dialog
+        Search the web
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Web search and sources"
@@ -212,8 +213,8 @@ export function WebSearch({
         </button>
         {capabilities && !capabilities.parallel && !capabilities.brave && (
           <p>
-            Web search unavailable. The operator must configure API credentials
-            and confirm result-storage rights.
+            Search the web unavailable. The operator must configure API
+            credentials and confirm result-storage rights.
           </p>
         )}
         <form
@@ -387,7 +388,7 @@ export function WebSearch({
             {error}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

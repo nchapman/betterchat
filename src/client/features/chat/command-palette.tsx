@@ -1,3 +1,4 @@
+import { LauncherDialog } from '../../components/options-menu';
 import {
   useCallback,
   useEffect,
@@ -174,16 +175,20 @@ export function CommandPalette({
     <>
       <button
         type="button"
-        aria-label="Command palette"
-        title="Command palette (Ctrl/Cmd+K)"
+        aria-label="Search chats"
+        title="Search chats (Ctrl/Cmd+K)"
         className="command-palette-trigger"
         aria-keyshortcuts="Control+k Meta+k"
         onClick={toggle}
       >
-        <span aria-hidden="true">⌘K</span>
+        <span>Search chats</span>
+        <kbd aria-hidden="true">⌘K</kbd>
       </button>
-      <dialog
+      <LauncherDialog
         ref={dialog}
+        // close() restores focus before navigation; a later native close event
+        // must not steal focus back from the selected search result.
+        restoreFocus={false}
         className="command-palette"
         aria-label="Command palette"
         onCancel={(event) => {
@@ -318,7 +323,7 @@ export function CommandPalette({
             </ul>
           </section>
         </div>
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

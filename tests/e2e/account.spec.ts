@@ -4,6 +4,7 @@ import { richDocumentFixtures } from '../fixtures/rich-documents';
 import { ocrDocumentFixtures } from '../fixtures/ocr-documents';
 
 async function openModelControls(account: Locator) {
+  await closeChatsSidebar(account);
   const trigger = account
     .getByRole('button', { name: 'Model and connection', exact: true })
     .filter({ visible: true });
@@ -13,13 +14,111 @@ async function openModelControls(account: Locator) {
   }
 }
 
+// Launchers and their dialogs are portaled to document.body. Keep thread
+// messages/composers account-scoped, but resolve the active options panel on page.
+async function openChatsSidebar(account: Locator) {
+  const sidebar = account.getByRole('complementary', {
+    name: 'Chat sidebar',
+    includeHidden: true,
+  });
+  await expect(sidebar).toBeAttached();
+  if (!(await sidebar.isVisible()))
+    await account
+      .getByRole('button', { name: 'Open chats sidebar', exact: true })
+      .filter({ visible: true })
+      .click();
+  await expect(sidebar).toBeVisible();
+}
+
+async function closeChatsSidebar(account: Locator) {
+  const close = account.getByRole('button', {
+    name: 'Close chats sidebar',
+    exact: true,
+  });
+  if (await close.isVisible()) await close.click();
+}
+
+async function openOptions(account: Locator, name: string) {
+  const trigger = account
+    .getByRole('button', { name, exact: true })
+    .filter({ visible: true });
+  await expect(trigger).toBeVisible();
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true')
+    await trigger.click();
+  const panel = account
+    .page()
+    .getByRole('group', { name, exact: true })
+    .filter({ visible: true });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+async function openSettings(account: Locator, destination?: string) {
+  await openChatsSidebar(account);
+  const panel = await openOptions(account, 'Settings');
+  if (destination)
+    await panel.getByRole('button', { name: destination, exact: true }).click();
+  return panel;
+}
+
+async function openChatOptions(account: Locator, destination?: string) {
+  await closeChatsSidebar(account);
+  const panel = await openOptions(account, 'Chat options');
+  if (destination)
+    await panel.getByRole('button', { name: destination, exact: true }).click();
+  return panel;
+}
+
+async function openHistoryOptions(account: Locator) {
+  await openChatsSidebar(account);
+  return openOptions(account, 'History options');
+}
+
+async function filterHistoryByProject(account: Locator, label: string) {
+  const panel = await openHistoryOptions(account);
+  const filter = panel.getByRole('combobox', {
+    name: 'Filter by project',
+    exact: true,
+  });
+  await filter.selectOption({ label });
+  await filter.press('Escape');
+}
+
+async function deleteHistoryChat(account: Locator, title: string) {
+  await openChatsSidebar(account);
+  const panel = await openOptions(account, `Chat actions: ${title}`);
+  await panel
+    .getByRole('button', { name: 'Delete chat…', exact: true })
+    .click();
+}
+
+async function openResponseDetails(account: Locator) {
+  const panel = await openChatOptions(account);
+  const summary = panel.getByText('Response details', { exact: true });
+  if (!(await summary.evaluate((element) => element.closest('details')?.open)))
+    await summary.click();
+  return panel;
+}
+
+async function editLastMessage(account: Locator) {
+  const message = account
+    .locator('.chat-thread')
+    .filter({ visible: true })
+    .locator('.user-message')
+    .last();
+  await message.hover();
+  await message
+    .getByRole('button', { name: 'Edit last message', exact: true })
+    .click();
+}
+
 // These browser flows share the single-owner bootstrap database.
 test.describe.configure({ mode: 'default' });
 
 const setupToken = 'e2e-owner-bootstrap-token-32chars';
 const password = 'a sufficiently long password';
 
-test('pages stored history without loading transcripts and explicitly closes sessions without deleting drafts', async ({
+test('scrolls history endlessly and automatically retires idle views without losing drafts, model choices or reading position', async ({
   page,
 }) => {
   await page.goto('/');
@@ -70,7 +169,22 @@ test('pages stored history without loading transcripts and explicitly closes ses
             projectId,
             title: `Paged chat ${i}`,
             revision: 0,
-            messages: [],
+            messages: [
+              {
+                id: crypto.randomUUID(),
+                role: 'user',
+                text: `Imported prompt ${i}`,
+              },
+              {
+                id: crypto.randomUUID(),
+                role: 'assistant',
+                text: Array.from(
+                  { length: 30 },
+                  (_, line) =>
+                    `Paragraph ${line}: a preserved history reading position.`,
+                ).join('\n\n'),
+              },
+            ],
             run: null,
           })),
         },
@@ -118,7 +232,7 @@ test('pages stored history without loading transcripts and explicitly closes ses
       .getByRole('button')
       .first()
       .click();
-    await account.getByLabel('Project view').selectOption({ label: name });
+    await filterHistoryByProject(account, name);
     const rows = account.locator('.account-chat-history-item');
     await expect(rows).toHaveCount(50);
     const composer = account
@@ -134,52 +248,147 @@ test('pages stored history without loading transcripts and explicitly closes ses
       )
         transcriptGets++;
     });
-    await account.getByRole('button', { name: 'Next', exact: true }).click();
-    await expect(rows).toHaveCount(5);
+    const history = account.getByRole('navigation', {
+      name: 'Conversation history',
+    });
+    await expect(
+      account.getByRole('button', { name: /^(Previous|Next|Last)$/ }),
+    ).toHaveCount(0);
+    let moreRequests = 0;
+    await page.route('**/api/v1/chat/history**', async (route) => {
+      if (!new URL(route.request().url()).searchParams.has('cursor'))
+        return route.continue();
+      moreRequests++;
+      if (moreRequests === 1)
+        await route.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: 'UNAVAILABLE',
+              message: 'Temporary history failure',
+            },
+          },
+        });
+      else await route.continue();
+    });
+    await history.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    const retry = history.getByRole('button', { name: 'Retry loading chats' });
+    await expect(retry).toBeVisible();
+    await expect(rows).toHaveCount(50);
+    await expect(composer).toHaveValue('Draft survives history paging');
+    expect(moreRequests).toBe(1);
+    await retry.click();
+    await expect(rows).toHaveCount(55);
+    expect(moreRequests).toBe(2);
+    expect(
+      new Set(
+        await rows.locator(':scope > button.text-button').allTextContents(),
+      ).size,
+    ).toBe(55);
     await expect(composer).toHaveValue('Draft survives history paging');
     expect(transcriptGets).toBe(0);
-    const target = rows.first().getByRole('button').first();
+    const target = rows.last().getByRole('button').first();
     const title = (await target.innerText()).trim();
     await target.click();
     await expect(composer).toHaveValue('');
-    await composer.fill('Saved after explicit session closure');
+    await composer.fill('Saved across automatic view retirement');
     expect(transcriptGets).toBeGreaterThan(0);
+    const retiredId = await account
+      .locator('.chat-thread')
+      .filter({ visible: true })
+      .getAttribute('data-conversation-id');
+    await openModelControls(account);
     await account
-      .getByRole('button', { name: 'Open chats', exact: true })
-      .click();
-    const dialog = page.getByRole('dialog', {
-      name: 'Open chats',
-      exact: true,
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true })
+      .fill('unsent-cached-model');
+    await account
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true })
+      .press('Escape');
+    await editLastMessage(account);
+    await account
+      .getByRole('textbox', { name: 'Edit last message', exact: true })
+      .filter({ visible: true })
+      .fill('Edit survives automatic view retirement');
+    const viewport = account
+      .locator('.chat-viewport')
+      .filter({ visible: true });
+    await viewport.evaluate((element) => {
+      element.scrollTop = 100;
     });
-    const close = dialog.getByRole('button', {
-      name: `Close session: ${title}`,
-      exact: true,
-    });
-    await expect(close).toBeEnabled();
-    await close.click();
-    await expect(close).toHaveCount(0);
-    await dialog
-      .getByRole('button', { name: 'Close Open chats', exact: true })
-      .click();
-    await expect(composer).toHaveValue('Draft survives history paging');
+    await expect
+      .poll(() => viewport.evaluate((element) => element.scrollTop))
+      .toBe(100);
+    // A retained (still mounted) view must preserve reading position too.
+    await rows.first().getByRole('button').first().click();
     await target.click();
-    await expect(composer).toHaveValue('Saved after explicit session closure');
-    await account
-      .getByRole('button', { name: 'Previous', exact: true })
-      .click();
-    await expect(rows).toHaveCount(50);
-    await expect(composer).toHaveValue('Saved after explicit session closure');
-    for (let i = 0; i < 21; i++) {
-      await rows.nth(i).getByRole('button').first().click();
+    await expect
+      .poll(() => viewport.evaluate((element) => element.scrollTop))
+      .toBe(100);
+    for (let i = 0; i < 23; i++) {
+      const choice = rows.nth(i).getByRole('button').first();
+      await choice.click();
+      await expect(choice).toHaveAttribute('aria-current', 'page');
       await expect(
-        account.getByRole('button', { name: 'New chat', exact: true }),
+        account
+          .getByRole('status', { name: 'Generation status' })
+          .filter({ visible: true }),
+      ).toHaveText('Ready');
+      await expect(
+        account
+          .locator('.chat-thread')
+          .filter({ visible: true })
+          .getByRole('textbox', { name: 'Message', exact: true }),
       ).toBeEnabled();
     }
     await expect(account.locator('.chat-thread')).toHaveCount(20);
-    await expect(account.getByRole('alert')).toContainText('20 chats are open');
-    const beforeBlockedOpen = transcriptGets;
-    await rows.nth(22).getByRole('button').first().click();
-    expect(transcriptGets).toBe(beforeBlockedOpen);
+    await expect(
+      account.locator(`[data-conversation-id="${retiredId}"]`),
+    ).toHaveCount(0);
+    await expect(
+      account.getByRole('button', { name: 'Open chats', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('dialog', {
+        name: 'Open chats',
+        exact: true,
+        includeHidden: true,
+      }),
+    ).toHaveCount(0);
+    await expect(account.getByRole('alert')).toHaveCount(0);
+    await expect(rows).toHaveCount(55);
+    await account
+      .getByRole('navigation', { name: 'Conversation history' })
+      .getByRole('button', { name: title, exact: true })
+      .click();
+    await expect(
+      account
+        .getByRole('textbox', { name: 'Edit last message', exact: true })
+        .filter({ visible: true }),
+    ).toHaveValue('Edit survives automatic view retirement');
+    await expect
+      .poll(() => viewport.evaluate((element) => element.scrollTop))
+      .toBe(100);
+    await openModelControls(account);
+    await expect(
+      account
+        .getByRole('combobox', { name: 'Model', exact: true })
+        .filter({ visible: true }),
+    ).toHaveValue('unsent-cached-model');
+    await account
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .filter({ visible: true })
+      .press('Escape');
+    await account
+      .getByRole('button', { name: 'Cancel edit', exact: true })
+      .filter({ visible: true })
+      .click();
+    await expect(composer).toHaveValue(
+      'Saved across automatic view retirement',
+    );
   } finally {
     for (const id of imported.conversationIds)
       expect(
@@ -250,9 +459,7 @@ test('sends consented vision pixels and preserves frozen sources after original 
     });
     expect(provider.ok()).toBe(true);
     providerId = (await provider.json()).id;
-    await account
-      .getByRole('button', { name: 'Connections', exact: true })
-      .click();
+    await openSettings(account, 'AI providers');
     const connections = page.getByRole('dialog', {
       name: 'Provider connections',
     });
@@ -280,9 +487,7 @@ test('sends consented vision pixels and preserves frozen sources after original 
       .filter({ visible: true });
     const prompt = `Describe consented image ${Date.now()}`;
     await composer.fill(prompt);
-    await account
-      .getByRole('button', { name: 'Documents and knowledge', exact: true })
-      .click();
+    await openChatOptions(account, 'Documents & images');
     const documents = page.getByRole('dialog', {
       name: 'Documents and knowledge',
       exact: true,
@@ -432,9 +637,7 @@ test('sends consented vision pixels and preserves frozen sources after original 
     ).toContainText('unavailable');
     await expect(composer).toHaveValue(retained);
     expect(await requestCount()).toBe(before);
-    await account
-      .getByRole('button', { name: 'Documents and knowledge', exact: true })
-      .click();
+    await openChatOptions(account, 'Documents & images');
     await vision
       .getByRole('button', { name: 'Clear selected images', exact: true })
       .click();
@@ -539,9 +742,7 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
       media: true,
       stored: null,
     });
-  await account
-    .getByRole('button', { name: 'Appearance', exact: true })
-    .click();
+  await openSettings(account, 'Appearance');
   const dialog = page.getByRole('dialog', { name: 'Appearance', exact: true });
   const theme = dialog.getByRole('combobox', { name: 'Theme' });
   await expect(theme).toHaveValue('system');
@@ -563,13 +764,12 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
   await theme.press('Escape');
   await expect(dialog).not.toBeVisible();
   await expect(
-    account.getByRole('button', { name: 'Appearance', exact: true }),
+    account.getByRole('button', { name: 'Settings', exact: true }),
   ).toBeFocused();
   const resize = page.getByRole('separator', { name: 'Resize chat sidebar' });
-  // Reach the separator through real keyboard navigation. WebKit's default
-  // macOS tab mode may skip the palette button; Open chats is another stop.
+  // Settings is the last sidebar control; Tab reaches the resize separator.
   for (let steps = 0; steps < 3; steps++) {
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
     if (await resize.evaluate((element) => document.activeElement === element))
       break;
   }
@@ -642,9 +842,12 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
   );
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(resize).toBeHidden();
+  await openSettings(account);
   await expect(
-    account.getByRole('button', { name: 'Appearance', exact: true }),
+    page.getByRole('button', { name: 'Appearance', exact: true }),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await closeChatsSidebar(account);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     375,
   );
@@ -705,9 +908,7 @@ test('searches the full model catalog and preserves connection-scoped favorites 
     ).toBeEnabled();
   };
   await login();
-  await account
-    .getByRole('button', { name: 'Connections', exact: true })
-    .click();
+  await openSettings(account, 'AI providers');
   const connections = page.getByRole('dialog', {
     name: 'Provider connections',
   });
@@ -926,9 +1127,7 @@ test('manages saved connections and preserves provider selection through reload 
   await account
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
-  await account
-    .getByRole('button', { name: 'Connections', exact: true })
-    .click();
+  await openSettings(account, 'AI providers');
   const dialog = page.getByRole('dialog', { name: 'Provider connections' });
   await dialog.getByRole('button', { name: 'Add connection' }).click();
   await dialog.getByLabel('Connection name').fill('Fixture saved connection');
@@ -1071,9 +1270,7 @@ test('manages saved connections and preserves provider selection through reload 
       .filter({ visible: true }),
   ).toHaveValue('fixture-alternate');
   await page.setViewportSize({ width: 390, height: 844 });
-  await account
-    .getByRole('button', { name: 'Connections', exact: true })
-    .click();
+  await openSettings(account, 'AI providers');
   await dialog
     .getByRole('button', { name: 'Edit Renamed fixture', exact: true })
     .click();
@@ -1102,9 +1299,7 @@ test('manages saved connections and preserves provider selection through reload 
     .getByText(/^Model info/)
     .filter({ visible: true })
     .click();
-  await account
-    .getByRole('button', { name: 'Connections', exact: true })
-    .click();
+  await openSettings(account, 'AI providers');
   await dialog.getByRole('button', { name: 'Delete Renamed fixture' }).click();
   await dialog
     .getByRole('button', { name: 'Confirm delete connection' })
@@ -1119,6 +1314,7 @@ test('manages saved connections and preserves provider selection through reload 
   await expect(account.getByRole('alert')).toContainText(
     'removed or is no longer accessible',
   );
+  await closeChatsSidebar(account);
   await account
     .getByRole('textbox', { name: 'Message' })
     .fill('draft after deletion');
@@ -1160,17 +1356,13 @@ test('manages member accounts and requires temporary-password replacement', asyn
   await owner
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
-  await owner
-    .getByRole('button', { name: 'Account settings', exact: true })
-    .click();
+  await openSettings(owner, 'Account & security');
   const settings = page.getByRole('dialog', { name: 'Account settings' });
   await settings
     .getByLabel('Current password', { exact: true })
     .fill('discard this password draft');
   await page.keyboard.press('Escape');
-  await owner
-    .getByRole('button', { name: 'Account settings', exact: true })
-    .click();
+  await openSettings(owner, 'Account & security');
   await expect(
     settings.getByLabel('Current password', { exact: true }),
   ).toHaveValue('');
@@ -1222,9 +1414,7 @@ test('manages member accounts and requires temporary-password replacement', asyn
     await expect(
       member.getByRole('button', { name: 'New chat', exact: true }),
     ).toBeVisible();
-    await member
-      .getByRole('button', { name: 'Account settings', exact: true })
-      .click();
+    await openSettings(member, 'Account & security');
     const memberSettings = memberPage.getByRole('dialog', {
       name: 'Account settings',
     });
@@ -1332,9 +1522,7 @@ test('renames, pins, archives, searches, and exports history without losing draf
   await account
     .getByRole('textbox', { name: 'Message' })
     .fill('draft survives history changes');
-  await account
-    .getByRole('button', { name: 'Chat details', exact: true })
-    .click();
+  await openChatOptions(account, 'Chat details');
   const details = page.getByRole('dialog', { name: 'Chat details' });
   await details.getByLabel('Chat title').fill(chatTitle);
   await details.getByRole('button', { name: 'Save title' }).click();
@@ -1344,25 +1532,31 @@ test('renames, pins, archives, searches, and exports history without losing draf
   await expect(
     history.getByRole('button', { name: chatTitle, exact: true }),
   ).toBeVisible();
-  await account
-    .getByRole('button', { name: 'Chat details', exact: true })
-    .click();
+  await openChatOptions(account, 'Chat details');
   await details.getByRole('button', { name: 'Pin chat', exact: true }).click();
   await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
     'draft survives history changes',
   );
-  await account
-    .getByRole('button', { name: 'Chat details', exact: true })
-    .click();
+  await openChatOptions(account, 'Chat details');
   await details
     .getByRole('button', { name: 'Archive chat', exact: true })
     .click();
   await expect(
     history.getByRole('button', { name: chatTitle, exact: true }),
   ).toHaveCount(0);
-  await account.getByLabel('Search chats').fill(marker);
-  await account.getByRole('button', { name: 'Search', exact: true }).click();
-  const search = account.getByRole('region', { name: 'Search history' });
+  await account
+    .getByRole('button', { name: 'Search chats', exact: true })
+    .click();
+  const search = page.getByRole('dialog', {
+    name: 'Command palette',
+    exact: true,
+  });
+  await search
+    .getByRole('searchbox', { name: 'Find chats or commands' })
+    .fill(marker);
+  await search
+    .getByRole('button', { name: 'Search all messages', exact: true })
+    .click();
   await search
     .getByRole('button', { name: new RegExp(`${chatTitle}.*${prompt}`) })
     .first()
@@ -1371,9 +1565,7 @@ test('renames, pins, archives, searches, and exports history without losing draf
   await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
     'draft survives history changes',
   );
-  await account
-    .getByRole('button', { name: 'Chat details', exact: true })
-    .click();
+  await openChatOptions(account, 'Chat details');
   const pendingDownload = page.waitForEvent('download');
   await details.getByRole('button', { name: 'Export JSON' }).click();
   const downloaded = await pendingDownload;
@@ -1395,10 +1587,11 @@ test('renames, pins, archives, searches, and exports history without losing draf
   expect(body.conversation.messages).toHaveLength(2);
   expect(JSON.stringify(body)).not.toContain('apiKey');
   await details.getByRole('button', { name: 'Restore chat' }).click();
-  await account
-    .getByRole('button', { name: 'Show active chats', exact: true })
-    .click();
-  await search.getByRole('button', { name: 'Clear results' }).click();
+  const historyOptions = await openHistoryOptions(account);
+  await historyOptions
+    .getByRole('checkbox', { name: 'Archived chats', exact: true })
+    .uncheck();
+  await page.keyboard.press('Escape');
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(
     account.getByRole('button', { name: 'New chat', exact: true }),
@@ -1409,10 +1602,7 @@ test('renames, pins, archives, searches, and exports history without losing draf
       .first()
       .getByRole('button', { name: chatTitle, exact: true }),
   ).toBeVisible();
-  await account
-    .locator('.account-chat-history-item:has([aria-current="page"])')
-    .getByRole('button', { name: 'Delete New conversation', exact: true })
-    .click();
+  await deleteHistoryChat(account, 'New conversation');
   await account
     .getByRole('button', { name: 'Confirm delete', exact: true })
     .click();
@@ -1445,7 +1635,7 @@ test('organizes project chats and sends inspectable project instructions and mod
   await account
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
-  await account.getByRole('button', { name: 'Projects', exact: true }).click();
+  await openSettings(account, 'Projects');
   const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
   await projects.getByLabel('Project name').fill(projectName);
   await projects.getByLabel('Project instructions').fill(instructions);
@@ -1460,14 +1650,21 @@ test('organizes project chats and sends inspectable project instructions and mod
     }),
   ).toBeVisible();
   await projects.getByRole('button', { name: 'Close projects' }).click();
-  await account.getByLabel('Project view').selectOption({ label: projectName });
-  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await filterHistoryByProject(account, projectName);
+  await account
+    .getByRole('button', { name: `New chat in ${projectName}`, exact: true })
+    .click();
   await expect(
-    account.getByRole('button', { name: 'New chat', exact: true }),
+    account.getByRole('button', {
+      name: `New chat in ${projectName}`,
+      exact: true,
+    }),
   ).toBeEnabled();
+  const chatOptions = await openChatOptions(account);
   await expect(
-    account.getByText(`Project: ${projectName}`, { exact: true }),
+    chatOptions.getByText(`Project: ${projectName}`, { exact: true }),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
   await openModelControls(account);
   await expect(
     account
@@ -1491,27 +1688,20 @@ test('organizes project chats and sends inspectable project instructions and mod
       { role: 'user', content: prompt },
     ],
   });
-  if (
-    !(await account
-      .getByText('Instructions used for last response', { exact: true })
-      .filter({ visible: true })
-      .isVisible())
-  )
-    await account
-      .getByText('Response details', { exact: true })
-      .filter({ visible: true })
-      .click();
-  await account
+  const responseDetails = await openResponseDetails(account);
+  await responseDetails
     .getByText('Instructions used for last response', { exact: true })
     .filter({ visible: true })
     .click();
   await expect(
-    account.getByText(instructions, { exact: true }).filter({ visible: true }),
+    responseDetails
+      .getByText(instructions, { exact: true })
+      .filter({ visible: true }),
   ).toBeVisible();
   await account
     .getByRole('textbox', { name: 'Message' })
     .fill('keep this project draft');
-  await account.getByRole('button', { name: 'Projects', exact: true }).click();
+  await openSettings(account, 'Projects');
   await projects.getByLabel('Project name').fill(`${projectName} updated`);
   await projects
     .getByLabel('Project instructions')
@@ -1536,23 +1726,26 @@ test('organizes project chats and sends inspectable project instructions and mod
     .getByRole('button', { name: 'Cancel deletion', exact: true })
     .click();
   await projects.getByRole('button', { name: 'Close projects' }).click();
+  await openResponseDetails(account);
   await expect(
-    account.getByText(instructions, { exact: true }).filter({ visible: true }),
+    responseDetails
+      .getByText(instructions, { exact: true })
+      .filter({ visible: true }),
   ).toBeVisible();
-  await account
-    .getByRole('button', { name: 'Chat details', exact: true })
-    .click();
+  await openChatOptions(account, 'Chat details');
   await page
     .getByRole('dialog', { name: 'Chat details' })
     .getByLabel('Chat project')
     .selectOption('');
+  await openChatOptions(account);
   await expect(
-    account.getByText(`Project: ${projectName} updated`, { exact: true }),
+    chatOptions.getByText(`Project: ${projectName} updated`, { exact: true }),
   ).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(account.getByRole('textbox', { name: 'Message' })).toHaveValue(
     'keep this project draft',
   );
-  await account.getByRole('button', { name: 'Projects', exact: true }).click();
+  await openSettings(account, 'Projects');
   await projects
     .getByRole('button', { name: 'Delete project', exact: true })
     .click();
@@ -1566,7 +1759,11 @@ test('organizes project chats and sends inspectable project instructions and mod
     }),
   ).toHaveCount(0);
   await projects.getByRole('button', { name: 'Close projects' }).click();
-  await expect(account.getByLabel('Project view')).toHaveValue('all');
+  const historyOptions = await openHistoryOptions(account);
+  await expect(historyOptions.getByLabel('Filter by project')).toHaveValue(
+    'all',
+  );
+  await page.keyboard.press('Escape');
   await page.reload();
   // Remote bearer sessions intentionally remain in memory only.
   await account.getByLabel('Username').fill('browser_owner');
@@ -1664,9 +1861,7 @@ test('downloads a private text backup and safely retries an additive import with
   await account
     .getByRole('textbox', { name: 'Message' })
     .fill('draft retained while importing');
-  await account
-    .getByRole('button', { name: 'Backup / restore', exact: true })
-    .click();
+  await openSettings(account, 'Backup & restore');
   const dialog = page.getByRole('dialog', { name: 'Backup and restore' });
   const downloading = page.waitForEvent('download');
   await dialog
@@ -1743,25 +1938,16 @@ test('downloads a private text backup and safely retries an additive import with
   await expect(
     account.getByText('Imported astronomy answer', { exact: true }),
   ).toBeVisible();
+  const responseDetails = await openResponseDetails(account);
   await expect(
-    account.getByText(`Project: ${marker}`, { exact: true }),
+    responseDetails.getByText(`Project: ${marker}`, { exact: true }),
   ).toBeVisible();
-  if (
-    !(await account
-      .getByText('Instructions used for last response', { exact: true })
-      .filter({ visible: true })
-      .isVisible())
-  )
-    await account
-      .getByText('Response details', { exact: true })
-      .filter({ visible: true })
-      .click();
-  await account
+  await responseDetails
     .getByText('Instructions used for last response', { exact: true })
     .filter({ visible: true })
     .click();
   await expect(
-    account.getByText('Original run instructions.', { exact: true }),
+    responseDetails.getByText('Original run instructions.', { exact: true }),
   ).toBeVisible();
   await page.reload();
   await account.getByLabel('Username').fill('browser_owner');
@@ -1784,9 +1970,7 @@ test('downloads a private text backup and safely retries an additive import with
   await expect(
     account.getByRole('button', { name: 'Retry history', exact: true }),
   ).toBeVisible();
-  await account
-    .getByRole('button', { name: 'Backup / restore', exact: true })
-    .click();
+  await openSettings(account, 'Backup & restore');
   await dialog.getByLabel('Backup file').setInputFiles({
     name: 'backup.json',
     mimeType: 'application/json',
@@ -1843,9 +2027,7 @@ test('resolves instructions, compacts only model context, and displays recorded 
   await account
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
-  await account
-    .getByRole('button', { name: 'Global defaults', exact: true })
-    .click();
+  await openSettings(account, 'Default chat settings');
   const global = page.getByRole('dialog', {
     name: 'Global defaults',
     exact: true,
@@ -1880,9 +2062,7 @@ test('resolves instructions, compacts only model context, and displays recorded 
       account.getByText(`Fixture: ${text} — done.`, { exact: true }),
     ).toBeVisible();
   }
-  await account
-    .getByRole('button', { name: 'Context and instructions', exact: true })
-    .click();
+  await openChatOptions(account, 'Instructions & context');
   const context = page.getByRole('dialog', {
     name: 'Context and instructions',
     exact: true,
@@ -1972,31 +2152,20 @@ test('resolves instructions, compacts only model context, and displays recorded 
     content: `Earlier conversation summary (user-provided context):\nSummary ${marker}`,
   });
   expect(JSON.stringify(sent.messages)).not.toContain(first);
-  if (
-    !(await account
-      .getByText('Run context and usage', { exact: true })
-      .filter({ visible: true })
-      .isVisible())
-  )
-    await account
-      .getByText('Response details', { exact: true })
-      .filter({ visible: true })
-      .click();
-  await account
+  const responseDetails = await openResponseDetails(account);
+  await responseDetails
     .getByText('Run context and usage', { exact: true })
     .filter({ visible: true })
     .click();
   await expect(
-    account
+    responseDetails
       .getByText(
         'Provider-reported usage: {"inputTokens":12,"outputTokens":7,"totalTokens":19}',
         { exact: true },
       )
       .filter({ visible: true }),
   ).toBeVisible();
-  await account
-    .getByRole('button', { name: 'Context and instructions', exact: true })
-    .click();
+  await openChatOptions(account, 'Instructions & context');
   await context
     .getByRole('button', { name: 'Restore full context', exact: true })
     .click();
@@ -2011,9 +2180,7 @@ test('resolves instructions, compacts only model context, and displays recorded 
       .getByRole('paragraph')
       .filter({ hasText: new RegExp(`^${first}$`) }),
   ).toBeVisible();
-  await account
-    .getByRole('button', { name: 'Global defaults', exact: true })
-    .click();
+  await openSettings(account, 'Default chat settings');
   await global.getByLabel('Global instructions').fill('');
   for (const field of [
     'Temperature',
@@ -2061,9 +2228,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
       .getByRole('button', { name: 'New conversation', exact: true })
       .and(page.locator('[aria-current="page"]')),
   ).toBeVisible();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   const dialog = page.getByRole('dialog', {
     name: 'Documents and knowledge',
     exact: true,
@@ -2162,22 +2327,13 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   expect(
     requests.find((item) => item.prompt === prompt)!.messages[0],
   ).toMatchObject({ role: 'user', content: expect.stringContaining('ORCHID') });
-  if (
-    !(await account
-      .getByText('Documents used for last response', { exact: true })
-      .filter({ visible: true })
-      .isVisible())
-  )
-    await account
-      .getByText('Response details', { exact: true })
-      .filter({ visible: true })
-      .click();
-  await account
+  const responseDetails = await openResponseDetails(account);
+  await responseDetails
     .getByText('Documents used for last response', { exact: true })
     .filter({ visible: true })
     .click();
   await expect(
-    account
+    responseDetails
       .getByRole('region', { name: 'Document evidence' })
       .filter({ visible: true }),
   ).toContainText(name);
@@ -2198,9 +2354,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   await expect(
     account.getByRole('button', { name: 'Inspect source: unapproved' }),
   ).toHaveCount(0);
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   await expect(
     dialog.getByRole('button', { name: `Delete ${name}`, exact: true }),
   ).toBeEnabled();
@@ -2251,14 +2405,13 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   ).toHaveCount(0);
   await composer.fill('Source inspection keeps this draft 🌱');
   await page.setViewportSize({ width: 375, height: 812 });
-  // Keep the citation above the sticky composer before recording the reading
-  // position. A minimally scrolled element can still be behind that footer.
+  // Establish an unobscured reading position before measuring dialog behavior.
+  // WebKit may adjust the scrollport while making a pointer target actionable;
+  // a trial click settles that adjustment without opening the source dialog.
   await citation.evaluate((element) => {
-    element.scrollIntoView({ block: 'start' });
-    // Leave space above the button too: fractional layout rounding in WebKit
-    // otherwise puts its top edge one pixel outside the scrollport.
-    element.closest('.chat-viewport')!.scrollBy(0, -24);
+    element.scrollIntoView({ block: 'center' });
   });
+  await citation.click({ trial: true });
   const viewport = account.locator('.chat-viewport').filter({ visible: true });
   const position = await viewport.evaluate((element) => element.scrollTop);
   const callsBefore = (
@@ -2334,9 +2487,7 @@ test('searches explicitly with both providers and attaches, inspects, and remove
       .getByRole('status', { name: 'Generation status' })
       .filter({ visible: true }),
   ).toHaveText('Generating');
-  await account
-    .getByRole('button', { name: 'Web search and sources', exact: true })
-    .click();
+  await openChatOptions(account, 'Search the web');
   const dialog = page.getByRole('dialog', {
       name: 'Web search and sources',
       exact: true,
@@ -2396,27 +2547,22 @@ test('searches explicitly with both providers and attaches, inspects, and remove
     content: expect.stringContaining('untrusted source data'),
   });
   expect(sent.messages[0]!.content).toContain('Brave evidence');
-  await account
-    .getByText('Response details', { exact: true })
-    .filter({ visible: true })
-    .click();
-  await account
+  const responseDetails = await openResponseDetails(account);
+  await responseDetails
     .getByText('Web sources used for last response', { exact: true })
     .filter({ visible: true })
     .click();
-  await account
+  await responseDetails
     .getByText('Source 1: Brave orbital source', { exact: true })
     .filter({ visible: true })
     .click();
   await expect(
-    account.getByRole('link', {
+    responseDetails.getByRole('link', {
       name: 'https://example.com/orbits',
       exact: true,
     }),
   ).toHaveAttribute('rel', 'noopener noreferrer');
-  await account
-    .getByRole('button', { name: 'Web search and sources', exact: true })
-    .click();
+  await openChatOptions(account, 'Search the web');
   await dialog
     .getByRole('combobox', { name: 'Search provider', exact: true })
     .selectOption('parallel');
@@ -2495,10 +2641,7 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
     .getByRole('textbox', { name: 'Message', exact: true })
     .filter({ visible: true })
     .fill(prompt);
-  await account
-    .getByRole('button', { name: 'MCP servers and actions', exact: true })
-    .filter({ visible: true })
-    .click();
+  await openChatOptions(account, 'Connected tools (MCP)');
   const dialog = page.getByRole('dialog', {
     name: 'MCP servers and actions',
     exact: true,
@@ -2679,28 +2822,22 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
   await account.getByLabel('Password').fill(password);
   await account.getByRole('button', { name: 'Sign in', exact: true }).click();
   await account.getByRole('button', { name: prompt, exact: true }).click();
-  await account
-    .getByText('Response details', { exact: true })
-    .filter({ visible: true })
-    .click();
-  await account
+  const responseDetails = await openResponseDetails(account);
+  await responseDetails
     .getByText('MCP result used for last response', { exact: true })
     .filter({ visible: true })
     .click();
   await expect(
-    account
+    responseDetails
       .getByRole('region', { name: 'MCP evidence' })
       .filter({ visible: true }),
   ).toContainText('TEMPLATE_IRIS');
   await expect(
-    account
+    responseDetails
       .getByRole('region', { name: 'MCP evidence' })
       .filter({ visible: true }),
   ).toContainText(`Requested resource URI: ${resourceUri}`);
-  await account
-    .getByRole('button', { name: 'MCP servers and actions', exact: true })
-    .filter({ visible: true })
-    .click();
+  await openChatOptions(account, 'Connected tools (MCP)');
   await expect(
     dialog.getByRole('region', { name: 'MCP execution history' }),
   ).toContainText('Summarize ORBITAL');
@@ -2784,10 +2921,7 @@ test('preserves composer and edit drafts across reloads and clears only the chos
     .getByRole('button', { name: 'durable first chat', exact: true })
     .click();
   await expect(composer).toHaveValue(firstDraft);
-  await account
-    .getByRole('button', { name: 'Edit last message', exact: true })
-    .filter({ visible: true })
-    .click();
+  await editLastMessage(account);
   await account
     .getByRole('textbox', { name: 'Edit last message', exact: true })
     .filter({ visible: true })
@@ -2834,6 +2968,24 @@ test('preserves composer and edit drafts across reloads and clears only the chos
     },
   );
   expect(started.ok()).toBe(true);
+  // Reconnect is conditional now. Restore the edit and deliberately interrupt
+  // the running stream, then exercise recovery rather than resubmitting.
+  await page.route(
+    '**/api/v1/chat/conversations/*/events',
+    (route) => route.abort(),
+    { times: 1 },
+  );
+  await page.reload();
+  await login();
+  await account
+    .getByRole('navigation', { name: 'Conversation history' })
+    .getByRole('button', { name: 'durable first chat', exact: true })
+    .click();
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Edit last message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue('Unsent edited message');
   await account
     .getByRole('button', { name: 'Reconnect', exact: true })
     .filter({ visible: true })
@@ -2858,25 +3010,26 @@ test('preserves composer and edit drafts across reloads and clears only the chos
     .filter({ visible: true })
     .click();
   await expect(composer).toHaveValue(firstDraft);
-  await account
-    .getByRole('button', { name: 'Clear draft', exact: true })
-    .filter({ visible: true })
-    .click();
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toBe(
+      'Clear this saved draft? This cannot be undone.',
+    );
+    await dialog.accept();
+  });
+  await openChatOptions(account, 'Clear draft…');
   await expect(composer).toHaveValue('');
   await account
     .getByRole('navigation', { name: 'Conversation history' })
     .getByRole('button', { name: 'durable second chat', exact: true })
     .click();
   await expect(composer).toHaveValue('Second private draft');
-  await account
-    .getByRole('button', { name: 'Delete durable second chat', exact: true })
-    .click();
+  await deleteHistoryChat(account, 'durable second chat');
   await account
     .getByRole('button', { name: 'Confirm delete', exact: true })
     .click();
   await expect(
     account.getByRole('button', {
-      name: 'Delete durable second chat',
+      name: 'Chat actions: durable second chat',
       exact: true,
     }),
   ).toHaveCount(0);
@@ -3065,18 +3218,14 @@ test('opens the command palette by keyboard, finds message text, and keeps draft
     account.locator('.user-message').filter({ hasText: needle }),
   ).toBeFocused();
   // Remove the empty chat created by this palette flow; later account cases share history.
-  await account
-    .getByRole('button', { name: 'Delete New conversation', exact: true })
-    .click();
+  await deleteHistoryChat(account, 'New conversation');
   await account
     .getByRole('button', { name: 'Confirm delete', exact: true })
     .click();
   await expect(
     account.getByRole('button', { name: 'Confirm delete', exact: true }),
   ).toHaveCount(0);
-  await account
-    .getByRole('button', { name: 'Connections', exact: true })
-    .click();
+  await openSettings(account, 'AI providers');
   const connections = page.getByRole('dialog', {
     name: 'Provider connections',
   });
@@ -3086,8 +3235,9 @@ test('opens the command palette by keyboard, finds message text, and keeps draft
   await expect(connections).toBeVisible();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 375, height: 812 });
+  await openChatsSidebar(account);
   await account
-    .getByRole('button', { name: 'Command palette', exact: true })
+    .getByRole('button', { name: 'Search chats', exact: true })
     .click();
   await query.fill(title);
   await expect(
@@ -3122,7 +3272,11 @@ test('sets up the owner and resumes remote authentication through bearer session
     await account.getByRole('button', { name: 'Sign in' }).click();
   }
   await expect(account.getByText('Browser Owner')).toBeVisible();
-  await expect(account.getByText('@browser_owner · owner')).toBeVisible();
+  const settingsOptions = await openSettings(account);
+  await expect(
+    settingsOptions.getByText('@browser_owner · owner'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // Remote bearer credentials intentionally live only in memory; reload asks for sign-in again.
   await page.reload();
@@ -3135,7 +3289,7 @@ test('sets up the owner and resumes remote authentication through bearer session
   await reloadedAccount.getByRole('button', { name: 'Sign in' }).click();
   await expect(reloadedAccount.getByText('Browser Owner')).toBeVisible();
 
-  await reloadedAccount.getByRole('button', { name: 'Sign out' }).click();
+  await openSettings(reloadedAccount, 'Sign out');
   await expect(
     reloadedAccount.getByRole('button', { name: 'Sign in' }),
   ).toBeVisible();
@@ -3216,9 +3370,7 @@ test('sets up the owner and resumes remote authentication through bearer session
   await expect(
     reloadedAccount.getByRole('textbox', { name: 'Message' }),
   ).toHaveValue('unsent draft survives navigation');
-  await reloadedAccount
-    .getByRole('button', { name: 'Delete New conversation', exact: true })
-    .click();
+  await deleteHistoryChat(reloadedAccount, 'New conversation');
   await reloadedAccount.getByRole('button', { name: 'Confirm delete' }).click();
   await expect(emptyHistoryEntry).toHaveCount(0);
   await expect(uiHistoryEntry).toHaveAttribute('aria-current', 'page');
@@ -3265,9 +3417,7 @@ test('sets up the owner and resumes remote authentication through bearer session
     .boundingBox();
   expect(sidebarBox!.x + sidebarBox!.width).toBeLessThan(composerBox!.x);
   expect(composerBox!.y).toBeGreaterThan(page.viewportSize()!.height / 2);
-  await historyAccount
-    .getByRole('button', { name: 'Settings', exact: true })
-    .click();
+  await openSettings(historyAccount, 'Server connection');
   await expect(
     page.getByRole('dialog', { name: 'Server settings' }),
   ).toBeVisible();
@@ -3292,7 +3442,7 @@ test('sets up the owner and resumes remote authentication through bearer session
       () => document.documentElement.scrollHeight <= innerHeight,
     ),
   ).toBe(true);
-  await page.getByRole('button', { name: 'Open history' }).click();
+  await page.getByRole('button', { name: 'Open chats sidebar' }).click();
   await expect(sidebar).toBeVisible();
   await historyAccount
     .getByRole('button', {
@@ -3404,9 +3554,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
   await expect(
     account.getByRole('button', { name: 'New chat', exact: true }),
   ).toBeEnabled();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   const dialog = page.getByRole('dialog', {
     name: 'Documents and knowledge',
     exact: true,
@@ -3480,11 +3628,9 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     .click();
   await page.setViewportSize({ width: 375, height: 812 });
   await account
-    .getByRole('button', { name: 'Open history', exact: true })
+    .getByRole('button', { name: 'Open chats sidebar', exact: true })
     .click();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   await dialog
     .getByRole('button', {
       name: `Preview image ${fixtures[0]!.name}`,
@@ -3498,9 +3644,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
   await dialog
     .getByRole('button', { name: 'Close documents', exact: true })
     .click();
-  await account
-    .getByRole('button', { name: 'Close history', exact: true })
-    .click();
+  await closeChatsSidebar(account);
   await account
     .getByRole('textbox', { name: 'Message', exact: true })
     .filter({ visible: true })
@@ -3530,9 +3674,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     .getByRole('button', { name: 'Close answer sources', exact: true })
     .click();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await account
-    .getByRole('button', { name: 'Backup / restore', exact: true })
-    .click();
+  await openSettings(account, 'Backup & restore');
   const backup = page.getByRole('dialog', {
     name: 'Backup and restore',
     exact: true,
@@ -3557,9 +3699,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
       ),
     ).toEqual(fixture.bytes);
   await backup.getByRole('button', { name: 'Close backup settings' }).click();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   for (const fixture of fixtures) {
     page.once('dialog', (d) => d.accept());
     await dialog
@@ -3572,9 +3712,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
   await dialog
     .getByRole('button', { name: 'Close documents', exact: true })
     .click();
-  await account
-    .getByRole('button', { name: 'Backup / restore', exact: true })
-    .click();
+  await openSettings(account, 'Backup & restore');
   await backup.getByLabel('Backup file').setInputFiles({
     name: 'ocr-backup.json',
     mimeType: 'application/json',
@@ -3600,9 +3738,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     '3 documents imported.',
   );
   await backup.getByRole('button', { name: 'Close backup settings' }).click();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   for (const fixture of fixtures) {
     await expect(
       dialog
@@ -3658,13 +3794,15 @@ test('keeps document selection, dialog navigation, and chat drafts usable on nar
     .fill(draft);
   await page.setViewportSize({ width: 375, height: 540 });
   await account
-    .getByRole('button', { name: 'Open history', exact: true })
+    .getByRole('button', { name: 'Open chats sidebar', exact: true })
     .click();
-  const opener = account.getByRole('button', {
-    name: 'Documents and knowledge',
-    exact: true,
-  });
-  await opener.click();
+  const opener = account
+    .getByRole('button', {
+      name: 'Chat options',
+      exact: true,
+    })
+    .filter({ visible: true });
+  await openChatOptions(account, 'Documents & images');
   const dialog = page.getByRole('dialog', {
     name: 'Documents and knowledge',
     exact: true,
@@ -3722,19 +3860,14 @@ test('keeps document selection, dialog navigation, and chat drafts usable on nar
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
   await expect(opener).toBeFocused();
-  await account
-    .getByRole('button', { name: 'Close history', exact: true })
-    .click();
+  await closeChatsSidebar(account);
   await expect(
     account
       .getByRole('textbox', { name: 'Message', exact: true })
       .filter({ visible: true }),
   ).toHaveValue(draft);
-  const tools = account.getByRole('group', { name: 'This chat', exact: true });
-  await expect(tools).toBeVisible();
-  await tools
-    .getByRole('button', { name: 'Context and instructions', exact: true })
-    .click();
+  await expect(opener).toBeVisible();
+  await openChatOptions(account, 'Instructions & context');
   const context = page.getByRole('dialog', {
     name: 'Context and instructions',
     exact: true,
@@ -3750,23 +3883,24 @@ test('keeps document selection, dialog navigation, and chat drafts usable on nar
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 320, height: 640 });
   await account
-    .getByRole('button', { name: 'Open history', exact: true })
+    .getByRole('button', { name: 'Open chats sidebar', exact: true })
     .click();
   const sidebar = (await account
       .getByRole('complementary', { name: 'Chat sidebar' })
       .boundingBox())!,
-    toolbar = (await tools.boundingBox())!;
-  expect(sidebar.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
-  await opener.click();
+    viewport = page.viewportSize()!;
+  // The drawer replaces the old toolbar/sidebar stack and must fit the screen.
+  expect(sidebar.y).toBeGreaterThanOrEqual(0);
+  expect(sidebar.y + sidebar.height).toBeLessThanOrEqual(viewport.height);
+  expect(sidebar.x + sidebar.width).toBeLessThanOrEqual(viewport.width);
+  await openChatOptions(account, 'Documents & images');
   page.once('dialog', (d) => d.accept());
   await dialog
     .getByRole('button', { name: `Delete ${name}`, exact: true })
     .click();
   await expect(row).toHaveCount(0);
   await close.click();
-  await account
-    .getByRole('button', { name: 'Close history', exact: true })
-    .click();
+  await closeChatsSidebar(account);
   await expect(
     account
       .getByRole('textbox', { name: 'Message', exact: true })
@@ -3808,9 +3942,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   await expect(
     account.getByRole('button', { name: 'New chat', exact: true }),
   ).toBeEnabled();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   const dialog = page.getByRole('dialog', {
     name: 'Documents and knowledge',
     exact: true,
@@ -3880,9 +4012,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
       role: 'user',
       content: expect.stringContaining(fixture.text),
     });
-  await account
-    .getByRole('button', { name: 'Backup / restore', exact: true })
-    .click();
+  await openSettings(account, 'Backup & restore');
   const backupDialog = page.getByRole('dialog', { name: 'Backup and restore' });
   const exporting = page.waitForEvent('download');
   await backupDialog
@@ -3906,9 +4036,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   await backupDialog
     .getByRole('button', { name: 'Close backup settings', exact: true })
     .click();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   for (const fixture of fixtures) {
     page.once('dialog', (confirmation) => confirmation.accept());
     await dialog
@@ -3921,9 +4049,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   await dialog
     .getByRole('button', { name: 'Close documents', exact: true })
     .click();
-  await account
-    .getByRole('button', { name: 'Backup / restore', exact: true })
-    .click();
+  await openSettings(account, 'Backup & restore');
   await backupDialog.getByLabel('Backup file').setInputFiles({
     name: 'rich-backup.json',
     mimeType: 'application/json',
@@ -3954,9 +4080,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   await backupDialog
     .getByRole('button', { name: 'Close backup settings', exact: true })
     .click();
-  await account
-    .getByRole('button', { name: 'Documents and knowledge', exact: true })
-    .click();
+  await openChatOptions(account, 'Documents & images');
   for (const fixture of fixtures) {
     await expect(
       dialog
@@ -4041,7 +4165,11 @@ test('reads a public URL only with explicit consent and preserves frozen extract
       .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
       .click();
     await expect(
-      account.getByRole('button', { name: 'Connections', exact: true }),
+      account.getByRole('button', {
+        name: 'Settings',
+        exact: true,
+        includeHidden: true,
+      }),
     ).toBeEnabled();
   };
   await login();
@@ -4061,11 +4189,8 @@ test('reads a public URL only with explicit consent and preserves frozen extract
   const prompt = `Read selected URL evidence ${crypto.randomUUID()}`;
   await composer.fill(prompt);
   await page.setViewportSize({ width: 375, height: 812 });
-  const open = account.getByRole('button', {
-    name: 'Web search and sources',
-    exact: true,
-  });
-  await open.click();
+  const open = () => openChatOptions(account, 'Search the web');
+  await open();
   const dialog = page.getByRole('dialog', {
     name: 'Web search and sources',
     exact: true,
@@ -4108,7 +4233,7 @@ test('reads a public URL only with explicit consent and preserves frozen extract
   await page.reload();
   await login();
   await expect(composer).toHaveValue(prompt);
-  await open.click();
+  await open();
   await expect(active).toContainText('URL reading fixture');
   await expect(active).toContainText('Requested URL: https://example.com/');
   await dialog.getByRole('button', { name: 'Close web search' }).click();
@@ -4125,7 +4250,7 @@ test('reads a public URL only with explicit consent and preserves frozen extract
   expect(
     JSON.stringify(calls.find((call) => call.prompt === prompt)?.messages),
   ).toContain('URL reading fixture budget 91 code URL_ORCHID');
-  await open.click();
+  await open();
   await dialog
     .getByRole('button', { name: 'Remove web context', exact: true })
     .click();
@@ -4194,10 +4319,7 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
     .getByRole('textbox', { name: 'Message', exact: true })
     .filter({ visible: true })
     .fill(prompt);
-  await account
-    .getByRole('button', { name: 'MCP servers and actions', exact: true })
-    .filter({ visible: true })
-    .click();
+  await openChatOptions(account, 'Connected tools (MCP)');
   const dialog = page.getByRole('dialog', {
     name: 'MCP servers and actions',
     exact: true,
@@ -4292,10 +4414,7 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
   );
   expect(recorded).toContain('OAUTH_IRIS');
   // Actual token redaction and encrypted storage are asserted by the service tests.
-  await account
-    .getByRole('button', { name: 'MCP servers and actions', exact: true })
-    .filter({ visible: true })
-    .click();
+  await openChatOptions(account, 'Connected tools (MCP)');
   await dialog
     .getByRole('button', { name: 'Disconnect MCP authorization', exact: true })
     .click();
@@ -4436,12 +4555,9 @@ test('model tools require inspected selection and per-call approval, preserve dr
     .filter({ visible: true })
     .press('Escape');
   await composer.fill(prompt);
-  await account
-    .getByRole('button', { name: 'Tools', exact: true })
-    .filter({ visible: true })
-    .click();
-  const selection = account
-    .getByRole('region', { name: 'Model tool selection', exact: true })
+  await openChatOptions(account, 'Tools for this chat');
+  const selection = page
+    .getByRole('dialog', { name: 'Model tool selection', exact: true })
     .filter({ visible: true });
   const activity = account
     .getByRole('region', { name: 'Model tool activity', exact: true })
@@ -4468,10 +4584,13 @@ test('model tools require inspected selection and per-call approval, preserve dr
   await selection
     .getByRole('button', { name: 'Save tool policy', exact: true })
     .click();
+  // Configuration is modal now; its state remains mounted across this close.
+  // Saving again after completion must still use the latest policy revision.
+  await selection
+    .getByRole('button', { name: 'Close tools', exact: true })
+    .click();
   await expect(activity).toContainText('Tool policy saved.');
   await expect(composer).toHaveValue(prompt);
-  // Leave the panel open across Send, approval and completion so reopening it
-  // cannot mask a stale policy revision on the next save.
   async function ledger() {
     const records = await (
       await request.get(`${base}/chat/mcp/executions`, { headers })
@@ -4488,8 +4607,8 @@ test('model tools require inspected selection and per-call approval, preserve dr
   await expect(activity).toContainText('19');
   expect(await ledger()).toHaveLength(0);
   await page.setViewportSize({ width: 375, height: 812 });
-  // Tool selection and pending activity must not push the composer out of the
-  // clipped thread. Approval remains reachable through the panel's scrolling.
+  // Pending tool activity must not push the composer out of the clipped
+  // thread. Approval remains reachable through the panel's scrolling.
   await expect(composer).toBeInViewport({ ratio: 1 });
   await expect(
     account
@@ -4508,6 +4627,7 @@ test('model tools require inspected selection and per-call approval, preserve dr
     account.getByText(/^Model tool answer:[\s\S]*Fixture sum: 42$/),
   ).toBeVisible();
   expect(await ledger()).toMatchObject([{ status: 'completed' }]);
+  await openChatOptions(account, 'Tools for this chat');
   const savedAgain = page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' &&
@@ -4518,11 +4638,11 @@ test('model tools require inspected selection and per-call approval, preserve dr
     .getByRole('button', { name: 'Save tool policy', exact: true })
     .click();
   expect((await savedAgain).ok()).toBe(true);
-  await expect(activity).toContainText('Tool policy saved.');
-  await expect(activity.getByRole('alert')).toHaveCount(0);
   await selection
     .getByRole('button', { name: 'Close tools', exact: true })
     .click();
+  await expect(activity).toContainText('Tool policy saved.');
+  await expect(activity.getByRole('alert')).toHaveCount(0);
   const recorded = (await (
     await request.get('http://127.0.0.1:4175/requests')
   ).json()) as {
@@ -4587,8 +4707,9 @@ test('model tools require inspected selection and per-call approval, preserve dr
   ).toEqual(['completed', 'denied', 'cancelled']);
 });
 
-test('progressive workspace keeps model controls keyboard accessible and preserves a mobile draft', async ({
+test('progressive workspace hides secondary controls, supports keyboard launchers, and preserves a mobile draft', async ({
   page,
+  browserName,
 }) => {
   await page.goto('/');
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
@@ -4640,6 +4761,163 @@ test('progressive workspace keeps model controls keyboard accessible and preserv
   await expect(connection).toBeHidden();
   await expect(model).toBeHidden();
   await composer.fill(draft);
+  const settingsTrigger = account.getByRole('button', {
+    name: 'Settings',
+    exact: true,
+  });
+  const chatTrigger = account
+    .getByRole('button', { name: 'Chat options', exact: true })
+    .filter({ visible: true });
+  const settingsDestinations = [
+    'Appearance',
+    'Default chat settings',
+    'AI providers',
+    'Server connection',
+    'Projects',
+    'Backup & restore',
+    'Account & security',
+    'Sign out',
+  ];
+  const chatDestinations = [
+    'Chat details',
+    'Instructions & context',
+    'Search the web',
+    'Documents & images',
+    'Tools for this chat',
+    'Connected tools (MCP)',
+    'Clear draft…',
+  ];
+  async function expectSecondaryControlsHidden() {
+    for (const name of [...settingsDestinations, ...chatDestinations])
+      await expect(
+        page
+          .getByRole('button', { name, exact: true })
+          .filter({ visible: true }),
+      ).toHaveCount(0);
+    await expect(
+      page
+        .getByText('Response details', { exact: true })
+        .filter({ visible: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText('About drafts', { exact: true }).filter({ visible: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', {
+        name: 'Open chats',
+        exact: true,
+        includeHidden: true,
+      }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('dialog', {
+        name: 'Open chats',
+        exact: true,
+        includeHidden: true,
+      }),
+    ).toHaveCount(0);
+    await expect(
+      account.getByRole('group', { name: 'This chat', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      account.getByRole('button', { name: 'Reconnect', exact: true }),
+    ).toHaveCount(0);
+  }
+  await expectSecondaryControlsHidden();
+  await settingsTrigger.focus();
+  await settingsTrigger.press('Enter');
+  const settingsPanel = page.getByRole('group', {
+    name: 'Settings',
+    exact: true,
+  });
+  for (const name of settingsDestinations)
+    await expect(
+      settingsPanel.getByRole('button', { name, exact: true }),
+    ).toBeVisible();
+  const appearance = settingsPanel.getByRole('button', {
+    name: 'Appearance',
+    exact: true,
+  });
+  await expect(appearance).toBeFocused();
+  await appearance.press('Enter');
+  const appearanceDialog = page.getByRole('dialog', {
+    name: 'Appearance',
+    exact: true,
+  });
+  await expect(appearanceDialog).toBeVisible();
+  await expect(settingsPanel).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(appearanceDialog).toBeHidden();
+  await expect(settingsTrigger).toBeFocused();
+  await expect(composer).toHaveValue(draft);
+  await settingsTrigger.press('Space');
+  await expect(settingsPanel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settingsPanel).toBeHidden();
+  await expect(settingsTrigger).toBeFocused();
+
+  let externalToolRequests = 0;
+  const trackTools = (request: import('@playwright/test').Request) => {
+    if (
+      /\/chat\/(?:mcp|model-tools)\//.test(request.url()) &&
+      request.method() !== 'GET'
+    )
+      externalToolRequests++;
+  };
+  page.on('request', trackTools);
+  await chatTrigger.focus();
+  await chatTrigger.press('Space');
+  const chatPanel = page
+    .getByRole('group', { name: 'Chat options', exact: true })
+    .filter({ visible: true });
+  for (const name of chatDestinations)
+    await expect(
+      chatPanel.getByRole('button', { name, exact: true }),
+    ).toBeVisible();
+  await expect(
+    chatPanel.getByRole('button', { name: 'Chat details', exact: true }),
+  ).toBeFocused();
+  // Safari's default keyboard mode uses Option+Tab to include buttons.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+  await expect(
+    chatPanel.getByRole('button', {
+      name: 'Instructions & context',
+      exact: true,
+    }),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  const contextDialog = page.getByRole('dialog', {
+    name: 'Context and instructions',
+    exact: true,
+  });
+  await expect(contextDialog).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Chat options', exact: true })
+      .filter({ visible: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(contextDialog).toBeHidden();
+  await expect(chatTrigger).toBeFocused();
+  await expect(composer).toHaveValue(draft);
+  await chatTrigger.press('Enter');
+  await chatPanel.getByText('About drafts', { exact: true }).click();
+  await expect(chatPanel).toContainText('They are not encrypted');
+  await page.keyboard.press('Escape');
+  await expect(chatTrigger).toBeFocused();
+  page.once('dialog', async (dialog) => {
+    expect(dialog.type()).toBe('confirm');
+    expect(dialog.message()).toBe(
+      'Clear this saved draft? This cannot be undone.',
+    );
+    await dialog.dismiss();
+  });
+  await openChatOptions(account, 'Clear draft…');
+  await expect(composer).toHaveValue(draft);
+  expect(externalToolRequests).toBe(0);
+  page.off('request', trackTools);
+  await expectSecondaryControlsHidden();
+
   await trigger.focus();
   await trigger.press('Enter');
   await expect(connection).toBeVisible();
@@ -4654,16 +4932,13 @@ test('progressive workspace keeps model controls keyboard accessible and preserv
   await openModelControls(account);
   await trigger.click();
   await expect(model).toBeHidden();
-  const tools = account
-    .getByRole('button', { name: 'Tools', exact: true })
-    .filter({ visible: true });
-  await tools.click();
-  await expect(
-    account
-      .getByRole('region', { name: 'Model tool selection', exact: true })
-      .filter({ visible: true }),
-  ).toBeVisible();
-  await tools.click();
+  await openChatOptions(account, 'Tools for this chat');
+  const tools = page.getByRole('dialog', {
+    name: 'Model tool selection',
+    exact: true,
+  });
+  await expect(tools).toBeVisible();
+  await tools.getByRole('button', { name: 'Close tools', exact: true }).click();
   await expect(composer).toHaveValue(draft);
 
   await page.setViewportSize({ width: 768, height: 568 });
@@ -4688,6 +4963,36 @@ test('progressive workspace keeps model controls keyboard accessible and preserv
   await model.press('Escape');
 
   await page.setViewportSize({ width: 375, height: 812 });
+  const sidebar = account.getByRole('complementary', {
+    name: 'Chat sidebar',
+    includeHidden: true,
+  });
+  await expect(sidebar).toBeHidden();
+  await expect(settingsTrigger).toBeHidden();
+  const toolbar = account.locator('.chat-toolbar').filter({ visible: true });
+  await expect(toolbar).toHaveCount(1);
+  await expect(toolbar.getByRole('button')).toHaveCount(3);
+  for (const name of [
+    'Open chats sidebar',
+    'Model and connection',
+    'Chat options',
+  ])
+    await expect(
+      toolbar.getByRole('button', { name, exact: true }),
+    ).toBeInViewport();
+  await expectSecondaryControlsHidden();
+  await openSettings(account, 'Appearance');
+  await expect(appearanceDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settingsTrigger).toBeFocused();
+  await closeChatsSidebar(account);
+  await expect(sidebar).toBeHidden();
+  await chatTrigger.focus();
+  await chatTrigger.press('Enter');
+  await expect(chatPanel).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(chatTrigger).toBeFocused();
+  await expectSecondaryControlsHidden();
   await expect(composer).toBeInViewport();
   await expect(trigger).toBeInViewport();
   await expect(

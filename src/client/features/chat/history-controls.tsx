@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { useRef, useState, type SubmitEvent } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import { ChatApiError } from '../../api/chat';
@@ -165,7 +166,7 @@ export function HistoryActions({
   const blocked = busy || conversation.run?.status === 'running';
   return (
     <>
-      <button
+      <LauncherButton
         aria-label="Chat details"
         type="button"
         className="text-button"
@@ -175,9 +176,9 @@ export function HistoryActions({
           dialog.current?.showModal();
         }}
       >
-        Chat
-      </button>
-      <dialog
+        Chat details
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Chat details"
@@ -292,7 +293,7 @@ export function HistoryActions({
             {error}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

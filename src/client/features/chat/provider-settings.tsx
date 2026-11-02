@@ -1,4 +1,11 @@
-import { useRef, useState, type SubmitEvent } from 'react';
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
+import {
+  useRef,
+  useState,
+  useImperativeHandle,
+  type Ref,
+  type SubmitEvent,
+} from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import { ModelOverridesFields } from './model-overrides-fields';
 import {
@@ -7,6 +14,7 @@ import {
 } from '../../../shared/providers';
 
 type Props = {
+  ref?: Ref<{ open: () => void }>;
   client: ReturnType<typeof createAccountChatClient>;
   providers: ProviderSummary[] | undefined;
   error: string;
@@ -16,6 +24,7 @@ type Props = {
   onReload: () => void;
 };
 export function ProviderSettings({
+  ref,
   client,
   providers,
   error: loadError,
@@ -25,6 +34,7 @@ export function ProviderSettings({
   onReload,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useImperativeHandle(ref, () => ({ open: () => dialog.current?.showModal() }));
   const [editing, setEditing] = useState<ProviderSummary | null | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -117,15 +127,15 @@ export function ProviderSettings({
   }
   return (
     <>
-      <button
+      <LauncherButton
         type="button"
         className="text-button"
         title="Connections"
         onClick={() => dialog.current?.showModal()}
       >
-        <span className="workspace-trigger-label">Connections</span>
-      </button>
-      <dialog
+        <span className="workspace-trigger-label">AI providers</span>
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Provider connections"
@@ -360,7 +370,7 @@ export function ProviderSettings({
           </p>
         )}
         {testResult && <p role="status">{testResult}</p>}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

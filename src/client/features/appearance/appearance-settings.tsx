@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { useId, useRef } from 'react';
 import { restoreDialogFocus } from '../../platform/dialog';
 import { parseTheme } from '../../platform/appearance';
@@ -10,7 +11,7 @@ export function AppearanceSettings() {
   const { theme, error, reducedMotion } = useAppearance();
   return (
     <>
-      <button
+      <LauncherButton
         type="button"
         className="text-button"
         ref={trigger}
@@ -18,8 +19,8 @@ export function AppearanceSettings() {
         onClick={() => dialog.current?.showModal()}
       >
         <span className="workspace-trigger-label">Appearance</span>
-      </button>
-      <dialog
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="settings-dialog"
         aria-label="Appearance"
@@ -63,7 +64,7 @@ export function AppearanceSettings() {
             {error}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

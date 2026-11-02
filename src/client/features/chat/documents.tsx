@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { VisionImages } from './vision-images';
 import { useEffect, useRef, useState } from 'react';
 import { restoreDialogFocus } from '../../platform/dialog';
@@ -166,22 +167,21 @@ export function Documents({
   }
   return (
     <>
-      <button
+      <LauncherButton
         type="button"
         className="text-button"
         ref={trigger}
-        aria-label="Documents and knowledge"
-        onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true });
+        aria-label="Documents & images"
+        onClick={() => {
           dialog.current?.showModal();
           if (dialog.current) dialog.current.scrollTop = 0;
           setOpen(true);
           void run(load);
         }}
       >
-        Documents
-      </button>
-      <dialog
+        Documents & images
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Documents and knowledge"
@@ -596,7 +596,7 @@ export function Documents({
             {error}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

@@ -1,0 +1,97 @@
+.options-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0.45rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--muted);
+}
+.options-trigger:hover,
+.options-trigger[aria-expanded='true'] {
+  background: var(--tint);
+  color: var(--text);
+}
+.options-panel {
+  position: fixed;
+  z-index: 30;
+  width: min(310px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 40px #0003;
+}
+.options-panel[hidden] {
+  display: none;
+}
+.options-panel button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+.options-panel button:hover:not(:disabled) {
+  background: var(--tint);
+}
+.options-panel label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.8125rem;
+}
+.options-panel select {
+  width: 100%;
+  min-width: 0;
+}
+.options-panel input[type='checkbox'] {
+  width: auto;
+}
+.options-group + .options-group {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.options-group h3 {
+  margin: 0.25rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+.options-panel details {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+}
+.options-panel p {
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.options-panel .account-controls > .chat-actions {
+  display: block;
+}
+@media (max-width: 759px), (pointer: coarse) {
+  .options-trigger,
+  .options-panel button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

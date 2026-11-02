@@ -35,7 +35,12 @@ test('streams through assistant-ui and edits only the latest message without bra
     'Fixture: Hello model — done.',
   );
   await expect(status(page)).toHaveText('Ready');
-  await page.getByRole('button', { name: 'Edit last message' }).click();
+  await page.locator('.user-message').last().hover();
+  await page
+    .locator('.user-message')
+    .last()
+    .getByRole('button', { name: 'Edit last message', exact: true })
+    .click();
   await page
     .getByLabel('Edit last message', { exact: true })
     .fill('An edited question');
@@ -48,6 +53,22 @@ test('streams through assistant-ui and edits only the latest message without bra
   await expect(
     page.getByRole('button', { name: /regenerate|branch/i }),
   ).toHaveCount(0);
+  await send(page, 'Only this latest message is editable');
+  await expect(status(page)).toHaveText('Ready');
+  const messages = page.locator('.user-message');
+  await expect(messages).toHaveCount(2);
+  await messages.first().hover();
+  await expect(
+    messages
+      .first()
+      .getByRole('button', { name: 'Edit last message', exact: true }),
+  ).toHaveCount(0);
+  await messages.last().hover();
+  await expect(
+    messages
+      .last()
+      .getByRole('button', { name: 'Edit last message', exact: true }),
+  ).toBeVisible();
 });
 
 test('renders safe rich text and copies/downloads the original code without leaking image requests', async ({
@@ -548,8 +569,30 @@ test('restores the composer when the server rejects a submission', async ({
 
 test('offers a new chat when the server has forgotten the current conversation', async ({
   page,
+  request,
 }) => {
   await openChat(page);
+  await expect(
+    page.getByRole('button', { name: 'Reconnect', exact: true }),
+  ).toHaveCount(0);
+  // An interrupted running stream exposes recovery; idle chats no longer have
+  // an always-visible Reconnect button.
+  await page.route(
+    '**/api/v1/spike/conversations/*/events',
+    (route) => route.abort(),
+    { times: 1 },
+  );
+  const interrupted = `[hold] forgotten conversation ${crypto.randomUUID()}`;
+  await send(page, interrupted);
+  await expect(status(page)).toHaveText('Disconnected');
+  expect(
+    (
+      await request.post('http://127.0.0.1:4175/release', {
+        data: { prompt: interrupted },
+      })
+    ).ok(),
+  ).toBe(true);
+
   await page.route(
     /\/api\/v1\/spike\/conversations\/[a-f0-9-]+$/,
     (route) =>
@@ -566,6 +609,9 @@ test('offers a new chat when the server has forgotten the current conversation',
     { times: 1 },
   );
   await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Conversation not found after restart.',
+  );
   await expect(status(page)).toHaveText('Disconnected');
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await page

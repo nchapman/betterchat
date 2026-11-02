@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { useRef, useState, type SubmitEvent } from 'react';
 import type { Project, ProjectInput } from '../../../shared/projects';
 import type { createAccountChatClient } from '../../api/chat';
@@ -66,14 +67,18 @@ export function ProjectSettings({
   }
   return (
     <>
-      <button
+      <LauncherButton
         type="button"
         className="text-button"
         onClick={() => dialog.current?.showModal()}
       >
         Projects
-      </button>
-      <dialog ref={dialog} className="provider-dialog" aria-label="Projects">
+      </LauncherButton>
+      <LauncherDialog
+        ref={dialog}
+        className="provider-dialog"
+        aria-label="Projects"
+      >
         <header>
           <h2>Projects</h2>
           <button
@@ -176,7 +181,7 @@ export function ProjectSettings({
             {failure}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

@@ -1,7 +1,15 @@
+import {
+  OptionsMenu,
+  OptionsGroup,
+  LauncherButton,
+} from '../../components/options-menu';
 import { ImageAccounting } from './vision-images';
 import { UiIcon } from '../../components/ui-icon';
 import { ResponseDetails } from './response-details';
 import {
+  createContext,
+  useContext,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
@@ -22,6 +30,11 @@ import {
 } from '@assistant-ui/react';
 import { ChatApiError, createChatClient } from '../../api/chat';
 import { ChatStore } from './chat-store';
+import { chatViewProtection, type ChatViewState } from './chat-view-cache';
+import {
+  useChatViewRetention,
+  type RegisterChatView,
+} from './use-chat-view-retention';
 import { createDraftPersistence } from '../../platform/drafts';
 import {
   readSpikeConversation,
@@ -32,6 +45,7 @@ import type { ModelCatalog } from '../../../shared/models';
 import type { ProviderSummary } from '../../../shared/providers';
 import './chat.css';
 import './workspace-dialogs.css';
+import './workspace-layout.css';
 import { ModelPicker } from './model-picker';
 import { ModelInfo } from './model-info';
 import { ModelTools, type ModelToolsClient } from './model-tools';
@@ -206,7 +220,14 @@ export function SpikeChat({
   );
 }
 
+const LatestEditContext = createContext<{
+  id?: string | undefined;
+  disabled: boolean;
+  start: () => void;
+} | null>(null);
 function MessageCopy() {
+  const id = useAuiState((state) => state.message.id);
+  const latest = useContext(LatestEditContext);
   const text = useAuiState((state) =>
     state.message.content
       .filter((part) => part.type === 'text')
@@ -216,6 +237,18 @@ function MessageCopy() {
   return (
     <ActionBarPrimitive.Root className="message-actions">
       <CopyText text={text} label="Copy message" iconOnly />
+      {latest?.id === id && (
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Edit last message"
+          title="Edit last message"
+          disabled={latest.disabled}
+          onClick={latest.start}
+        >
+          <UiIcon name="edit" size={16} />
+        </button>
+      )}
     </ActionBarPrimitive.Root>
   );
 }
@@ -274,7 +307,22 @@ export function ChatSession({
   project,
   preferences,
   draftScope,
+  headerStart,
+  chatOptions,
+  manageProviders,
+  onManageConnectedTools,
+  initialView,
+  registerView,
+  active = true,
 }: {
+  active?: boolean;
+  initialView?: ChatViewState | undefined;
+  registerView?: RegisterChatView | undefined;
+  headerStart?: ReactNode;
+  chatOptions?:
+    ReactNode | ((tools: ReactNode, responseDetails: ReactNode) => ReactNode);
+  manageProviders?: ReactNode;
+  onManageConnectedTools?: (() => void) | undefined;
   draftScope?: Parameters<typeof createDraftPersistence>[0];
   client: ReturnType<typeof createChatClient> & Partial<ModelToolsClient>;
   initial: Conversation;
@@ -310,10 +358,25 @@ export function ChatSession({
   }, [focusMessage]);
   const { conversation, busy, disconnected, pending } = state;
   const [toolsBusy, setToolsBusy] = useState(false);
+  const [toolsNeedAttention, setToolsNeedAttention] = useState(false);
   const edit = state.edit;
   const setEdit = store.setEdit;
-  const [modelOverride, setModelOverride] = useState<string | null>(null);
-  const [providerOverride, setProviderOverride] = useState<string | null>(null);
+  const [modelOverride, setModelOverride] = useState<string | null>(
+    () => initialView?.modelOverride ?? null,
+  );
+  const [providerOverride, setProviderOverride] = useState<string | null>(
+    () => initialView?.providerOverride ?? null,
+  );
+  const retainedViewport = useChatViewRetention({
+    active,
+    store,
+    initialView,
+    registerView,
+    modelOverride,
+    providerOverride,
+    toolsNeedAttention: toolsBusy || toolsNeedAttention,
+    hasSearchTarget: Boolean(focusMessage),
+  });
   const providerId = providerOverride ?? conversation.run?.providerId ?? '';
   const provider = providers?.find((item) => item.id === providerId);
   const missingProvider = Boolean(providerId && providers && !provider);
@@ -408,12 +471,7 @@ export function ChatSession({
   }, [conversation, onConversationChange]);
   const running = conversation.run?.status === 'running';
   const protectedSession =
-    busy ||
-    toolsBusy ||
-    disconnected ||
-    Boolean(pending) ||
-    Boolean(state.draftError) ||
-    running;
+    chatViewProtection(state, toolsBusy || toolsNeedAttention) !== undefined;
   useEffect(() => {
     onSessionProtectionChange?.(conversation.id, protectedSession);
   }, [conversation.id, protectedSession, onSessionProtectionChange]);
@@ -503,79 +561,171 @@ export function ChatSession({
       setEdit(null);
   }
 
-  return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadPrimitive.Root
-        className="chat-thread"
-        data-conversation-id={conversation.id}
-      >
-        <div className="chat-toolbar">
-          {allowModelSelection && (
-            <details className="model-switcher" ref={modelSwitcher}>
-              <summary
-                role="button"
-                aria-label="Model and connection"
-                title={model || 'Choose a model'}
-              >
-                <span>
-                  {modelMetadata?.name ??
-                    (model.split('/').at(-1) || 'Choose a model')}
-                </span>
-                <UiIcon name="chevron-down" size={16} />
-              </summary>
-              <div className="model-picker model-switcher-panel">
-                <label htmlFor={`${modelOptionsId}-provider`}>Connection</label>
-                <select
-                  id={`${modelOptionsId}-provider`}
-                  value={providerId}
-                  disabled={busy || running || Boolean(pending)}
-                  onChange={(event) => {
-                    setProviderOverride(event.target.value);
-                    setModelOverride(
-                      event.target.value
-                        ? (providers?.find(
-                            (item) => item.id === event.target.value,
-                          )?.model ?? '')
-                        : null,
-                    );
-                  }}
-                >
-                  <option value="">Server default (if configured)</option>
-                  {providerId && !provider && (
-                    <option value={providerId}>
-                      {providers
-                        ? 'Unavailable saved connection'
-                        : 'Saved connection (details not loaded)'}
-                    </option>
-                  )}
-                  {providers?.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.scope}
-                    </option>
-                  ))}
-                </select>
-                <ModelPicker
-                  key={
-                    draftScope
-                      ? modelPreferenceKey({ ...draftScope, providerId })
-                      : providerId
-                  }
-                  scope={draftScope ? { ...draftScope, providerId } : undefined}
-                  model={model}
-                  onChange={setModelOverride}
-                  catalog={modelCatalog}
-                  disabled={busy || running || Boolean(pending)}
-                />
-                <ModelInfo model={modelMetadata} />
-                {(modelCatalog?.discoveryWarning || modelDiscoveryError) && (
-                  <p className="field-help">
-                    {modelCatalog?.discoveryWarning || modelDiscoveryError}
-                  </p>
-                )}
-              </div>
+  const renderHeader = (toolTrigger?: ReactNode) => (
+    <header className="chat-toolbar">
+      {headerStart}
+      {allowModelSelection && (
+        <details className="model-switcher" ref={modelSwitcher}>
+          <summary
+            role="button"
+            aria-label="Model and connection"
+            title={model || 'Choose a model'}
+          >
+            <span>
+              {modelMetadata?.name ??
+                (model.split('/').at(-1) || 'Choose a model')}
+            </span>
+            <UiIcon name="chevron-down" size={16} />
+          </summary>
+          <div className="model-picker model-switcher-panel">
+            <label htmlFor={`${modelOptionsId}-provider`}>Connection</label>
+            <select
+              id={`${modelOptionsId}-provider`}
+              value={providerId}
+              disabled={busy || running || Boolean(pending)}
+              onChange={(event) => {
+                setProviderOverride(event.target.value);
+                setModelOverride(
+                  event.target.value
+                    ? (providers?.find((item) => item.id === event.target.value)
+                        ?.model ?? '')
+                    : null,
+                );
+              }}
+            >
+              <option value="">Server default (if configured)</option>
+              {providerId && !provider && (
+                <option value={providerId}>
+                  {providers
+                    ? 'Unavailable saved connection'
+                    : 'Saved connection (details not loaded)'}
+                </option>
+              )}
+              {providers?.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} · {item.scope}
+                </option>
+              ))}
+            </select>
+            <ModelPicker
+              key={
+                draftScope
+                  ? modelPreferenceKey({ ...draftScope, providerId })
+                  : providerId
+              }
+              scope={draftScope ? { ...draftScope, providerId } : undefined}
+              model={model}
+              onChange={setModelOverride}
+              catalog={modelCatalog}
+              disabled={busy || running || Boolean(pending)}
+            />
+            <ModelInfo model={modelMetadata} />
+            {manageProviders}
+            {(modelCatalog?.discoveryWarning || modelDiscoveryError) && (
+              <p className="field-help">
+                {modelCatalog?.discoveryWarning || modelDiscoveryError}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
+      <OptionsMenu label="Chat options">
+        {typeof chatOptions === 'function' ? (
+          chatOptions(
+            toolTrigger,
+            <ResponseDetails conversation={conversation} project={project} />,
+          )
+        ) : (
+          <>
+            <OptionsGroup label="Conversation">
+              {chatOptions}
+              <ResponseDetails conversation={conversation} project={project} />
+            </OptionsGroup>
+            {toolTrigger && (
+              <OptionsGroup label="Tools">{toolTrigger}</OptionsGroup>
+            )}
+          </>
+        )}
+        <OptionsGroup label="Draft">
+          {state.draft && edit === null && (
+            <LauncherButton
+              type="button"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Clear this saved draft? This cannot be undone.',
+                  )
+                )
+                  runtime.thread.composer.setText('');
+              }}
+            >
+              Clear draft…
+            </LauncherButton>
+          )}
+          {draftScope && (
+            <details>
+              <summary>About drafts</summary>
+              <p>
+                Drafts stay on this browser, scoped to this server and account.
+                They are not encrypted; use a private browser profile on shared
+                devices.
+              </p>
             </details>
           )}
-          <div className="thread-status">
+        </OptionsGroup>
+      </OptionsMenu>
+    </header>
+  );
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <LatestEditContext.Provider
+        value={{
+          id: !running && edit === null ? lastUser?.id : undefined,
+          disabled: blocked,
+          start: () => {
+            if (!lastUser || running || blocked || edit !== null) return;
+            setEdit({
+              text: lastUser.text,
+              messageId: lastUser.id,
+              originalText: lastUser.text,
+            });
+          },
+        }}
+      >
+        <ThreadPrimitive.Root
+          className="chat-thread"
+          data-conversation-id={conversation.id}
+        >
+          {client.getModelToolCatalog &&
+          client.setToolPolicy &&
+          client.approveToolCall ? (
+            <ModelTools
+              client={{
+                get: client.get,
+                mcpConnections: client.mcpConnections,
+                getModelToolCatalog: client.getModelToolCatalog,
+                setToolPolicy: client.setToolPolicy,
+                approveToolCall: client.approveToolCall,
+              }}
+              state={conversation}
+              onUpdate={store.adoptSnapshot}
+              disabled={busy || disconnected || Boolean(pending)}
+              modelReady={toolModelReady}
+              modelLabel={`${provider?.name ?? 'No explicit saved connection'} · ${model || 'unknown model'}`}
+              onBusyChange={setToolsBusy}
+              onProtectionChange={setToolsNeedAttention}
+              children={renderHeader}
+              onManageConnectedTools={onManageConnectedTools}
+            />
+          ) : (
+            renderHeader()
+          )}
+
+          <div
+            className={
+              disconnected || busy || running ? 'thread-status' : 'sr-only'
+            }
+          >
             <span role="status" aria-label="Generation status">
               {disconnected
                 ? 'Disconnected'
@@ -593,301 +743,248 @@ export function ChatSession({
                         ? 'Stopped'
                         : 'Ready'}
             </span>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Reconnect"
-              title="Reconnect"
-              onClick={() => {
-                void store.connect();
-              }}
-              disabled={busy}
-            >
-              <UiIcon name="refresh" size={16} />
-            </button>
-          </div>
-        </div>
-        {missingProvider && (
-          <p role="alert" className="error-message">
-            This connection was removed or is no longer accessible. Choose
-            another connection before sending.
-          </p>
-        )}
-        {!!conversation.imageSources?.length && (
-          <div className="field-help" aria-label="Selected vision images">
-            <ImageAccounting sources={conversation.imageSources} />
-            {(!providerId ||
-              !provider ||
-              modelMetadata?.capabilities?.imageInput !== true) && (
-              <p role="alert">
-                Images require an explicit saved connection and declared image
-                support for the exact selected model. Choose a supported model
-                or clear selected images in Documents. Unknown or unsupported
-                image capability cannot send images; there is no text-only
-                fallback.
-              </p>
+            {disconnected && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => void store.connect()}
+                disabled={busy}
+              >
+                Reconnect
+              </button>
             )}
           </div>
-        )}
-        {client.getModelToolCatalog &&
-          client.setToolPolicy &&
-          client.approveToolCall && (
-            <ModelTools
-              client={{
-                get: client.get,
-                mcpConnections: client.mcpConnections,
-                getModelToolCatalog: client.getModelToolCatalog,
-                setToolPolicy: client.setToolPolicy,
-                approveToolCall: client.approveToolCall,
-              }}
-              state={conversation}
-              onUpdate={store.adoptSnapshot}
-              disabled={busy || disconnected || Boolean(pending)}
-              modelReady={toolModelReady}
-              modelLabel={`${provider?.name ?? 'No explicit saved connection'} · ${model || 'unknown model'}`}
-              onBusyChange={setToolsBusy}
-            />
+          {missingProvider && (
+            <p role="alert" className="error-message">
+              This connection was removed or is no longer accessible. Choose
+              another connection before sending.
+            </p>
           )}
-        {conversation.toolPolicy?.enabled && !toolModelReady && (
-          <p role="alert" className="field-help">
-            This chat’s tool policy is enabled, but this exact model’s tool
-            calling support or context limit is unknown or unsupported. Choose a
-            supported saved connection/model or disable tools before sending.
-            The server will reject unsupported tool-enabled sends; there is no
-            fallback.
-          </p>
-        )}
-        <ThreadPrimitive.Viewport
-          className={`chat-viewport${conversation.messages.length === 0 ? ' chat-viewport-empty' : ''}`}
-        >
-          {conversation.messages.length === 0 && (
-            <div className="chat-welcome">
-              <h1>What can I help with?</h1>
-              <p>Ask a question, explore an idea, or work through a problem.</p>
-            </div>
-          )}
-          <div className="thread-messages">
-            <ThreadPrimitive.Messages
-              components={{ UserMessage, AssistantMessage }}
-            />
-            {conversation.run?.reasoning && (
-              <section aria-label="Pending provider reasoning">
-                <ProviderReasoning
-                  text={conversation.run.reasoning}
-                  label="Provider reasoning (no answer yet)"
-                />
-              </section>
-            )}
-          </div>
-          <ThreadPrimitive.ViewportFooter className="thread-viewport-footer">
-            <ThreadPrimitive.ScrollToBottom
-              className="icon-button thread-scroll-to-bottom"
-              aria-label="Jump to latest"
-              title="Jump to latest"
-              behavior={reducedMotion ? 'instant' : 'auto'}
-            >
-              <UiIcon name="arrow-down" size={18} />
-            </ThreadPrimitive.ScrollToBottom>
-            <div className="thread-safety-controls">
-              {conversation.run?.awaitingFirstToken &&
-                conversation.run.replacesResponse && (
-                  <p className="field-help">
-                    The previous answer is shown until replacement answer text
-                    arrives. It does not answer the edited message.
-                  </p>
-                )}
-              {conversation.run?.error && (
-                <p role="alert" className="error-message">
-                  {conversation.run.error}
-                </p>
-              )}
-              {conversation.run?.finishReason === 'length' && (
-                <p className="field-help">
-                  The response reached the spike output limit.
-                </p>
-              )}
-              {state.error && (
-                <p role="alert" className="error-message">
-                  {state.error}
-                </p>
-              )}
-              {pending && !busy && (
-                <div className="pending-command">
-                  <p>
-                    A submission is retained for safe retry and may already have
-                    completed. Retrying uses the same request ID. Inspect the
-                    transcript before dismissing it or sending again.
-                  </p>
-                  {'text' in pending && (
-                    <>
-                      <pre>{pending.text}</pre>
-                      <CopyText
-                        text={pending.text}
-                        label="Copy retained submission"
-                      />
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          'The remote action may already have completed. Dismissing removes its retry ID from this browser, not its server result. Check the transcript before sending again.',
-                        )
-                      )
-                        store.dismissSubmission();
-                    }}
-                  >
-                    Dismiss retained submission
-                  </button>
-                  <button
-                    disabled={disconnected}
-                    onClick={() => {
-                      void store.retrySubmission();
-                    }}
-                  >
-                    Retry submission
-                  </button>
-                </div>
-              )}
-              <div className="chat-actions">
-                {!running && conversation.run?.status === 'failed' && (
-                  <button
-                    type="button"
-                    disabled={blocked}
-                    onClick={() => {
-                      void store.submit(
-                        'retry',
-                        undefined,
-                        selectedModel,
-                        providerId || undefined,
-                      );
-                    }}
-                  >
-                    Retry failed response
-                  </button>
-                )}
-                {!running && lastUser && edit === null && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={blocked}
-                    onClick={() =>
-                      setEdit({
-                        text: lastUser.text,
-                        messageId: lastUser.id,
-                        originalText: lastUser.text,
-                      })
-                    }
-                  >
-                    Edit last message
-                  </button>
-                )}
-              </div>
-              {state.draftError && (
-                <p role="alert" className="error-message">
-                  {state.draftError}
-                </p>
-              )}
-              {staleEdit && (
+          {!!conversation.imageSources?.length && (
+            <div className="field-help" aria-label="Selected vision images">
+              <ImageAccounting sources={conversation.imageSources} />
+              {(!providerId ||
+                !provider ||
+                modelMetadata?.capabilities?.imageInput !== true) && (
                 <p role="alert">
-                  The message changed while this edit was saved. Copy your draft
-                  before cancelling; start a new edit from the current message.
+                  Images require an explicit saved connection and declared image
+                  support for the exact selected model. Choose a supported model
+                  or clear selected images in Documents. Unknown or unsupported
+                  image capability cannot send images; there is no text-only
+                  fallback.
                 </p>
               )}
             </div>
-            {edit !== null ? (
-              <form onSubmit={saveEdit} className="chat-composer">
-                <label htmlFor="edit-message">Edit last message</label>
-                <textarea
-                  id="edit-message"
-                  value={edit.text}
-                  onChange={(event) =>
-                    setEdit({ ...edit, text: event.target.value })
-                  }
-                  maxLength={8_000}
-                  required
-                />
-                <div className="chat-actions">
-                  <button
-                    disabled={
-                      blocked || running || staleEdit || !edit.text.trim()
-                    }
-                  >
-                    Save and send
-                  </button>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => setEdit(null)}
-                  >
-                    Cancel edit
-                  </button>
-                  {running && (
+          )}
+          {conversation.toolPolicy?.enabled && !toolModelReady && (
+            <p role="alert" className="field-help">
+              This chat’s tool policy is enabled, but this exact model’s tool
+              calling support or context limit is unknown or unsupported. Choose
+              a supported saved connection/model or disable tools before
+              sending. The server will reject unsupported tool-enabled sends;
+              there is no fallback.
+            </p>
+          )}
+          <ThreadPrimitive.Viewport
+            {...retainedViewport}
+            className={`chat-viewport${conversation.messages.length === 0 ? ' chat-viewport-empty' : ''}`}
+          >
+            {conversation.messages.length === 0 && (
+              <div className="chat-welcome">
+                <h1>What can I help with?</h1>
+                <p>
+                  Ask a question, explore an idea, or work through a problem.
+                </p>
+              </div>
+            )}
+            <div className="thread-messages">
+              <ThreadPrimitive.Messages
+                components={{ UserMessage, AssistantMessage }}
+              />
+              {conversation.run?.reasoning && (
+                <section aria-label="Pending provider reasoning">
+                  <ProviderReasoning
+                    text={conversation.run.reasoning}
+                    label="Provider reasoning (no answer yet)"
+                  />
+                </section>
+              )}
+            </div>
+            <ThreadPrimitive.ViewportFooter className="thread-viewport-footer">
+              <ThreadPrimitive.ScrollToBottom
+                className="icon-button thread-scroll-to-bottom"
+                aria-label="Jump to latest"
+                title="Jump to latest"
+                behavior={reducedMotion ? 'instant' : 'auto'}
+              >
+                <UiIcon name="arrow-down" size={18} />
+              </ThreadPrimitive.ScrollToBottom>
+              <div className="thread-safety-controls">
+                {conversation.run?.awaitingFirstToken &&
+                  conversation.run.replacesResponse && (
+                    <p className="field-help">
+                      The previous answer is shown until replacement answer text
+                      arrives. It does not answer the edited message.
+                    </p>
+                  )}
+                {conversation.run?.error && (
+                  <p role="alert" className="error-message">
+                    {conversation.run.error}
+                  </p>
+                )}
+                {conversation.run?.finishReason === 'length' && (
+                  <p className="field-help">
+                    The response reached the spike output limit.
+                  </p>
+                )}
+                {state.error && (
+                  <p role="alert" className="error-message">
+                    {state.error}
+                  </p>
+                )}
+                {pending && !busy && (
+                  <div className="pending-command">
+                    <p>
+                      A submission is retained for safe retry and may already
+                      have completed. Retrying uses the same request ID. Inspect
+                      the transcript before dismissing it or sending again.
+                    </p>
+                    {'text' in pending && (
+                      <>
+                        <pre>{pending.text}</pre>
+                        <CopyText
+                          text={pending.text}
+                          label="Copy retained submission"
+                        />
+                      </>
+                    )}
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => void store.stop()}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            'The remote action may already have completed. Dismissing removes its retry ID from this browser, not its server result. Check the transcript before sending again.',
+                          )
+                        )
+                          store.dismissSubmission();
+                      }}
                     >
-                      Stop
+                      Dismiss retained submission
+                    </button>
+                    <button
+                      disabled={disconnected}
+                      onClick={() => {
+                        void store.retrySubmission();
+                      }}
+                    >
+                      Retry submission
+                    </button>
+                  </div>
+                )}
+                <div className="chat-actions">
+                  {!running && conversation.run?.status === 'failed' && (
+                    <button
+                      type="button"
+                      disabled={blocked}
+                      onClick={() => {
+                        void store.submit(
+                          'retry',
+                          undefined,
+                          selectedModel,
+                          providerId || undefined,
+                        );
+                      }}
+                    >
+                      Retry failed response
                     </button>
                   )}
                 </div>
-              </form>
-            ) : (
-              <ComposerPrimitive.Root className="chat-composer">
-                <ComposerPrimitive.Input
-                  aria-label="Message"
-                  placeholder="Ask anything…"
-                  rows={1}
-                  maxLength={8_000}
-                />
-                <div className="composer-actions">
-                  {running ? (
-                    <ComposerPrimitive.Cancel
-                      className="icon-button composer-submit"
-                      aria-label="Stop"
-                      title="Stop generating"
-                      disabled={busy}
+                {state.draftError && (
+                  <p role="alert" className="error-message">
+                    {state.draftError}
+                  </p>
+                )}
+                {staleEdit && (
+                  <p role="alert">
+                    The message changed while this edit was saved. Copy your
+                    draft before cancelling; start a new edit from the current
+                    message.
+                  </p>
+                )}
+              </div>
+              {edit !== null ? (
+                <form onSubmit={saveEdit} className="chat-composer">
+                  <label htmlFor="edit-message">Edit last message</label>
+                  <textarea
+                    id="edit-message"
+                    autoFocus
+                    value={edit.text}
+                    onChange={(event) =>
+                      setEdit({ ...edit, text: event.target.value })
+                    }
+                    maxLength={8_000}
+                    required
+                  />
+                  <div className="chat-actions">
+                    <button
+                      disabled={
+                        blocked || running || staleEdit || !edit.text.trim()
+                      }
                     >
-                      <UiIcon name="stop" size={18} />
-                    </ComposerPrimitive.Cancel>
-                  ) : (
-                    <ComposerPrimitive.Send
-                      className="icon-button composer-submit"
-                      aria-label="Send"
-                      title="Send message"
-                    >
-                      <UiIcon name="arrow-up" size={20} />
-                    </ComposerPrimitive.Send>
-                  )}
-                  {state.draft && (
+                      Save and send
+                    </button>
                     <button
                       type="button"
                       className="text-button"
-                      onClick={() => runtime.thread.composer.setText('')}
+                      onClick={() => setEdit(null)}
                     >
-                      Clear draft
+                      Cancel edit
                     </button>
-                  )}
-                </div>
-              </ComposerPrimitive.Root>
-            )}
-            <div className="thread-footer-details">
-              <ResponseDetails conversation={conversation} project={project} />
-              {draftScope && (
-                <details className="draft-privacy">
-                  <summary>Drafts stay on this browser</summary>
-                  <p>
-                    Drafts are scoped to this server and account. They are not
-                    encrypted; use a private browser profile on shared devices.
-                  </p>
-                </details>
+                    {running && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void store.stop()}
+                      >
+                        Stop
+                      </button>
+                    )}
+                  </div>
+                </form>
+              ) : (
+                <ComposerPrimitive.Root className="chat-composer">
+                  <ComposerPrimitive.Input
+                    aria-label="Message"
+                    placeholder="Ask anything…"
+                    rows={1}
+                    maxLength={8_000}
+                  />
+                  <div className="composer-actions">
+                    {running ? (
+                      <ComposerPrimitive.Cancel
+                        className="icon-button composer-submit"
+                        aria-label="Stop"
+                        title="Stop generating"
+                        disabled={busy}
+                      >
+                        <UiIcon name="stop" size={18} />
+                      </ComposerPrimitive.Cancel>
+                    ) : (
+                      <ComposerPrimitive.Send
+                        className="icon-button composer-submit"
+                        aria-label="Send"
+                        title="Send message"
+                      >
+                        <UiIcon name="arrow-up" size={20} />
+                      </ComposerPrimitive.Send>
+                    )}
+                  </div>
+                </ComposerPrimitive.Root>
               )}
-            </div>
-          </ThreadPrimitive.ViewportFooter>
-        </ThreadPrimitive.Viewport>
-      </ThreadPrimitive.Root>
+            </ThreadPrimitive.ViewportFooter>
+          </ThreadPrimitive.Viewport>
+        </ThreadPrimitive.Root>
+      </LatestEditContext.Provider>
     </AssistantRuntimeProvider>
   );
 }

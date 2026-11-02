@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { useRef, useState } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import {
@@ -102,14 +103,14 @@ export function BackupSettings({
   }
   return (
     <>
-      <button
+      <LauncherButton
         type="button"
         className="text-button"
         onClick={() => dialog.current?.showModal()}
       >
-        Backup / restore
-      </button>
-      <dialog
+        Backup & restore
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Backup and restore"
@@ -204,7 +205,7 @@ export function BackupSettings({
             {error}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

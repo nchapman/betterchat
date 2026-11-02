@@ -60,7 +60,15 @@ export function UiIcon({
       className={className}
       style={style}
     >
-      <path d={paths[name]} />
+      {name === 'more' ? (
+        <g fill="currentColor" stroke="none">
+          <circle cx="5" cy="12" r="1.4" />
+          <circle cx="12" cy="12" r="1.4" />
+          <circle cx="19" cy="12" r="1.4" />
+        </g>
+      ) : (
+        <path d={paths[name]} />
+      )}
     </svg>
   );
 }

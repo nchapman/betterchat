@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { createAccountClient } from '../../api/accounts';
 import type { ManagedUser, User } from '../../../shared/auth';
@@ -149,7 +150,7 @@ export function AccountSettings({
     ]);
   return (
     <>
-      <button
+      <LauncherButton
         className="text-button"
         type="button"
         onClick={() => {
@@ -157,9 +158,9 @@ export function AccountSettings({
           if (user.role === 'owner') void load();
         }}
       >
-        Account settings
-      </button>
-      <dialog
+        Account & security
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Account settings"
@@ -430,7 +431,7 @@ export function AccountSettings({
           </p>
         )}
         {notice && <p role="status">{notice}</p>}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

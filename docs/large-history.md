@@ -1,12 +1,17 @@
-# Paginated history and bounded open views
+# Scrollable history and bounded open views
 
 Accounts can store **1,000 conversations**. Startup and the sidebar use a
-50-item summary page, not an array of full transcripts. Opening a chat fetches
-its snapshot on demand. Previous/Next, Refresh history, archive view and project
-filters operate on stored history without changing an already-active chat or its
-draft. If no view is open, loading a history page automatically opens its
-most-recent/first chat. Metadata changes restart pagination to reflect changed
-pin/archive/project ordering.
+50-item summary page, not an array of full transcripts. Scrolling near the bottom
+of the sidebar automatically appends the next page, without pagination controls.
+The list deduplicates summaries and stops when the cursor is exhausted. A failed
+subsequent request preserves loaded rows and offers Retry loading chats; it does
+not retry automatically. Hidden mobile drawers do not load more pages.
+
+Opening a chat fetches its snapshot on demand. Scrolling, Refresh history, archive
+view and project filters do not change an already-active chat or its draft. If no
+view is open, initial history loading automatically opens its most-recent/first
+chat. Metadata changes and filter/refresh actions restart loading to reflect
+changed pin/archive/project ordering; obsolete page requests are aborted.
 Search remains account-scoped across the entire stored history; command-palette
 local matches are explicitly labeled **Loaded chats**.
 
@@ -34,19 +39,21 @@ IDs, then reads only running or unprojected rows, one at a time. Invalid rows re
 the quarantine warning. The durable service evicts idle cached records beyond 32,
 protecting running/subscribed/current records; snapshots and commands remain durable.
 
-## Open views are not stored history
+## Views are an internal cache, not a user task
 
-At most **20 sessions** may be open in one workspace. There is no automatic view
-eviction: ordinary switching and history paging preserve mounted sessions, drafts,
-scroll and in-flight work. **Open chats** lets the user explicitly close a view
-without deleting its conversation or browser-saved composer/edit drafts. Reopening
-restores those drafts. Explicit closure resets scroll and unsent model/connection
-choices, as disclosed in the dialog.
+At most **20 conversation views** remain mounted in one workspace. When another
+chat is opened successfully, the least recently used safe inactive view is retired
+automatically. No Open chats screen or manual session closure is required. History
+and browser-saved composer/edit drafts are not deleted. Lightweight model/provider
+choices and scroll position are retained separately for ordinary navigation;
+search results intentionally navigate to the requested message.
 
-A busy, running, unresolved-command, disconnected or storage-error session cannot
-be closed. At capacity, opening an unvisited chat or creating a chat is rejected
-before its network operation; already-open chats remain accessible. The dialog is
-available even when history cannot load.
+Current, busy, running, unresolved-command, disconnected, storage-error and
+unresolved-tool views are protected. Admission reads current safety after loading
+the requested chat, rather than relying on an earlier capacity check. If every
+available view needs attention, the requested navigation is declined without
+interrupting anything; the user can review the work needing attention and retry.
+See [Chat-first workspace](chat-first-workspace.md) for the interaction contract.
 
 ## Backups and remaining limits
 
@@ -60,7 +67,14 @@ The existing 40-visible-message and 100-command per-chat limits remain. Long
 transcript paging, streaming deltas instead of whole-snapshot SSE, larger/streamed
 archives, and broader attachment/tool accounting are still roadmap work.
 
-## Verified results
+## Original history implementation verification
+
+The results below record the original paginated-history implementation. Its
+explicit session-management interface has since been superseded by the automatic
+view cache described above; current UI acceptance belongs in
+[Chat-first workspace](chat-first-workspace.md).
+
+### Verified results
 
 - Full `pnpm check`: **370 tests across 47 files**, formatting, lint and all three
   TypeScript projects passed; production build passed.

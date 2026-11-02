@@ -1,5 +1,12 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { McpAuthorization } from './mcp-authorization';
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  type Ref,
+  useRef,
+  useState,
+} from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
 import {
@@ -38,11 +45,13 @@ export function McpEvidence({ value }: { value: McpContext }) {
   );
 }
 export function McpPanel({
+  ref,
   client,
   conversation,
   onChange,
   canManage,
 }: {
+  ref?: Ref<{ open: () => void }>;
   client: Client;
   conversation: Conversation;
   onChange: (value: Conversation) => void;
@@ -167,10 +176,16 @@ export function McpPanel({
               name: item.name,
               label: item.name,
             }));
+  useImperativeHandle(ref, () => ({
+    open: () => {
+      dialog.current?.showModal();
+      void work(load);
+    },
+  }));
   return (
     <>
-      <button
-        aria-label="MCP servers and actions"
+      <LauncherButton
+        aria-label="Connected tools (MCP)"
         type="button"
         className="text-button"
         onClick={() => {
@@ -178,9 +193,9 @@ export function McpPanel({
           void work(load);
         }}
       >
-        MCP
-      </button>
-      <dialog
+        Connected tools (MCP)
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="MCP servers and actions"
@@ -665,7 +680,7 @@ export function McpPanel({
             {error}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }

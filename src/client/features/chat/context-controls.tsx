@@ -1,3 +1,4 @@
+import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { ImageAccounting } from './vision-images';
 import { useRef, useState } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
@@ -47,14 +48,14 @@ export function GlobalDefaults({
   }
   return (
     <>
-      <button
+      <LauncherButton
         type="button"
         className="text-button"
         onClick={() => dialog.current?.showModal()}
       >
-        Global defaults
-      </button>
-      <dialog
+        Default chat settings
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Global defaults"
@@ -101,7 +102,7 @@ export function GlobalDefaults({
             {failure}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }
@@ -218,8 +219,8 @@ export function ContextControls({
   }
   return (
     <>
-      <button
-        aria-label="Context and instructions"
+      <LauncherButton
+        aria-label="Instructions & context"
         type="button"
         className="text-button"
         onClick={() => {
@@ -227,9 +228,9 @@ export function ContextControls({
           void load();
         }}
       >
-        Context
-      </button>
-      <dialog
+        Instructions & context
+      </LauncherButton>
+      <LauncherDialog
         ref={dialog}
         className="provider-dialog"
         aria-label="Context and instructions"
@@ -326,7 +327,7 @@ export function ContextControls({
             {error}
           </p>
         )}
-      </dialog>
+      </LauncherDialog>
     </>
   );
 }
