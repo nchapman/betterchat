@@ -1,4 +1,5 @@
 import { LauncherButton, LauncherDialog } from '../../components/options-menu';
+import { DialogSections } from '../../components/dialog-sections';
 import { useEffect, useRef, useState } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
@@ -64,6 +65,9 @@ export function WebSearch({
   const [capabilities, setCapabilities] =
     useState<Awaited<ReturnType<Client['webCapabilities']>>>();
   const [state, setState] = useState<Conversation>();
+  const [section, setSection] = useState<'search' | 'url' | 'sources'>(
+    'search',
+  );
   const [provider, setProvider] = useState<SearchProvider>('parallel'),
     [query, setQuery] = useState(''),
     [url, setUrl] = useState('');
@@ -187,7 +191,7 @@ export function WebSearch({
         onClose={() => request.current?.abort()}
       >
         <header>
-          <h2>Web search and sources</h2>
+          <h2>Search the web</h2>
           <button
             aria-label="Close web search"
             type="button"
@@ -197,106 +201,28 @@ export function WebSearch({
             Close
           </button>
         </header>
-        <p>
-          Search runs only when you click Search web. Only your query goes to
-          the selected service; no automatic search or provider fallback.
-          Parallel is recommended. Brave search does not read arbitrary URLs.
-        </p>
-        <p>
-          Attaching results stores them with this chat and shares them with its
-          model on future sends until removed. Queries/results may be retained
-          by the search service. Search previews expire after five minutes or
-          server restart.
-        </p>
-        <button type="button" disabled={!!busy} onClick={() => void load()}>
-          Reload sources
-        </button>
-        {capabilities && !capabilities.parallel && !capabilities.brave && (
-          <p>
-            Search the web unavailable. The operator must configure API
-            credentials and confirm result-storage rights.
+        <div className="settings-toolbar" aria-label="Current web sources">
+          <p className="settings-meta">
+            {state
+              ? `In this chat: ${state.webSources?.sources.length ?? 0} web sources for future requests`
+              : busy === 'load'
+                ? 'Loading current web sources…'
+                : 'Current web sources unavailable. Reload sources to check.'}
           </p>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void search();
-          }}
-        >
-          <fieldset disabled={!!busy || !capabilities}>
-            <legend>Search the web</legend>
-            <label>
-              Search provider
-              <select
-                value={provider}
-                onChange={(event) =>
-                  setProvider(event.target.value as SearchProvider)
-                }
-              >
-                <option value="parallel" disabled={!capabilities?.parallel}>
-                  Parallel
-                </option>
-                <option value="brave" disabled={!capabilities?.brave}>
-                  Brave LLM Context
-                </option>
-              </select>
-            </label>
-            <label>
-              Web query
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                maxLength={200}
-                required
-              />
-            </label>
+          {state?.webSources && (
             <button
-              type="submit"
-              disabled={!query.trim() || !capabilities?.[provider]}
+              type="button"
+              disabled={!!busy || conversation.run?.status === 'running'}
+              onClick={() => void save(true)}
             >
-              Search web
+              Remove web context
             </button>
-          </fieldset>
-        </form>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void search(true);
-          }}
-        >
-          <fieldset disabled={!!busy || !capabilities?.urlReading}>
-            <legend>Read a URL</legend>
-            <p>
-              Clicking Read URL checks the target from this server and shares
-              the URL with Parallel, without browser cookies or account
-              credentials. Only public HTTP(S) URLs on standard ports are
-              supported, not JavaScript or authenticated pages. Do not submit
-              signed or private URLs.
-            </p>
-            <p>
-              Parallel independently resolves and follows redirects and may
-              cache results. Our checks do not pin the vendor fetch or guarantee
-              fresh contents.
-            </p>
-            <label>
-              Public URL
-              <input
-                type="url"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-                maxLength={2000}
-                required
-              />
-            </label>
-            <button type="submit" disabled={!url.trim()}>
-              Read URL
-            </button>
-          </fieldset>
-        </form>
-        {capabilities && !capabilities.urlReading && (
-          <p>
-            URL reading unavailable. Separate Parallel extraction requires
-            operator credentials, storage approval, and egress confirmation.
+          )}
+        </div>
+        {state?.webSources && (
+          <p className="field-help">
+            Removing stops future inclusion; the last run keeps its recorded
+            sources.
           </p>
         )}
         {busy && (
@@ -315,12 +241,209 @@ export function WebSearch({
             {busy === 'extract' ? 'Cancel URL reading' : 'Cancel search'}
           </button>
         )}
+        {error && (
+          <p role="alert" className="error-message">
+            {error}
+          </p>
+        )}
+        <DialogSections
+          label="Web search sections"
+          value={section}
+          onChange={setSection}
+          sections={[
+            {
+              id: 'search',
+              label: 'Search web',
+              content: (
+                <section className="settings-section">
+                  {!capabilities && (
+                    <p role="status">
+                      {busy === 'load'
+                        ? 'Checking search availability…'
+                        : 'Search availability unknown. Open Sources and reload sources to check configuration.'}
+                    </p>
+                  )}
+                  {capabilities &&
+                    !capabilities.parallel &&
+                    !capabilities.brave && (
+                      <p className="settings-notice" role="status">
+                        Search the web unavailable. The operator must configure
+                        API credentials and confirm result-storage rights.
+                      </p>
+                    )}
+                  {capabilities &&
+                    !capabilities[provider] &&
+                    (capabilities.parallel || capabilities.brave) && (
+                      <p className="settings-notice" role="status">
+                        Selected search provider unavailable. Choose a
+                        configured provider; no automatic request or fallback is
+                        made.
+                      </p>
+                    )}
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void search();
+                    }}
+                  >
+                    <fieldset disabled={!!busy || !capabilities}>
+                      <legend>Search the web</legend>
+                      <label>
+                        Search provider
+                        <select
+                          value={provider}
+                          onChange={(event) =>
+                            setProvider(event.target.value as SearchProvider)
+                          }
+                        >
+                          <option
+                            value="parallel"
+                            disabled={!capabilities?.parallel}
+                          >
+                            Parallel
+                          </option>
+                          <option value="brave" disabled={!capabilities?.brave}>
+                            Brave LLM Context
+                          </option>
+                        </select>
+                      </label>
+                      <label>
+                        Web query
+                        <input
+                          value={query}
+                          onChange={(event) => setQuery(event.target.value)}
+                          maxLength={200}
+                          required
+                        />
+                      </label>
+                      <p className="settings-notice">
+                        Only your query goes to the selected service when you
+                        click Search web. No automatic search or provider
+                        fallback. Queries/results may be retained by that
+                        service. Parallel is recommended; Brave search does not
+                        read arbitrary URLs.
+                      </p>
+                      <p className="field-help">
+                        Search previews expire after five minutes or server
+                        restart. Review and explicitly attach excerpts below;
+                        searching alone does not include them in chat.
+                      </p>
+                      <button
+                        type="submit"
+                        disabled={!query.trim() || !capabilities?.[provider]}
+                      >
+                        Search web
+                      </button>
+                    </fieldset>
+                  </form>
+                </section>
+              ),
+            },
+            {
+              id: 'url',
+              label: 'Read URL',
+              content: (
+                <section className="settings-section">
+                  {!capabilities && (
+                    <p role="status">
+                      {busy === 'load'
+                        ? 'Checking URL reading availability…'
+                        : 'URL reading availability unknown. Open Sources and reload sources to check configuration.'}
+                    </p>
+                  )}
+                  {capabilities && !capabilities.urlReading && (
+                    <p className="settings-notice" role="status">
+                      URL reading unavailable. Separate Parallel extraction
+                      requires operator credentials, storage approval, and
+                      egress confirmation.
+                    </p>
+                  )}
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void search(true);
+                    }}
+                  >
+                    <fieldset disabled={!!busy || !capabilities?.urlReading}>
+                      <legend>Read a URL</legend>
+                      <p>
+                        Clicking Read URL checks the target from this server and
+                        shares the URL with Parallel, without browser cookies or
+                        account credentials. Only public HTTP(S) URLs on
+                        standard ports are supported, not JavaScript or
+                        authenticated pages. Do not submit signed or private
+                        URLs.
+                      </p>
+                      <details className="settings-disclosure">
+                        <summary>Redirects and cached results</summary>
+                        <p>
+                          Parallel independently resolves and follows redirects
+                          and may cache results. Our checks do not pin the
+                          vendor fetch or guarantee fresh contents.
+                        </p>
+                      </details>
+                      <label>
+                        Public URL
+                        <input
+                          type="url"
+                          value={url}
+                          onChange={(event) => setUrl(event.target.value)}
+                          maxLength={2000}
+                          required
+                        />
+                      </label>
+                      <p className="field-help">
+                        URLs/results may be retained by Parallel. Previews
+                        expire after five minutes or server restart.
+                      </p>
+                      <button type="submit" disabled={!url.trim()}>
+                        Read URL
+                      </button>
+                    </fieldset>
+                  </form>
+                </section>
+              ),
+            },
+            {
+              id: 'sources',
+              label: state
+                ? `Sources (${state.webSources?.sources.length ?? 0})`
+                : 'Sources',
+              content: (
+                <section className="settings-section">
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => void load()}
+                  >
+                    Reload sources
+                  </button>
+                  {state?.webSources ? (
+                    <section aria-label="Active web context">
+                      <h3>Included in future requests</h3>
+                      <WebSources value={state.webSources} />
+                    </section>
+                  ) : (
+                    state && (
+                      <p>No web sources are included in future requests.</p>
+                    )
+                  )}
+                </section>
+              ),
+            },
+          ]}
+        />
         {result && (
           <section
             aria-label={
               result.extraction ? 'URL reading preview' : 'Search preview'
             }
+            className="settings-section"
           >
+            <h3>
+              {result.extraction ? 'Read URL' : 'Search web'}: review before
+              sharing
+            </h3>
             <WebSources value={result} />
             {!result.sources.length && (
               <p>No usable results. No sources were attached.</p>
@@ -345,6 +468,12 @@ export function WebSearch({
                   Include source {index + 1}
                 </label>
               ))}
+              <p className="settings-notice">
+                Attaching results stores them with this chat and shares them
+                with its model on future sends until removed. Queries, URLs, and
+                results may be retained by the external service. Previews expire
+                after five minutes or server restart.
+              </p>
               <label>
                 <input
                   type="checkbox"
@@ -363,30 +492,6 @@ export function WebSearch({
               </button>
             </fieldset>
           </section>
-        )}
-        {state?.webSources ? (
-          <section aria-label="Active web context">
-            <h3>Included in future requests</h3>
-            <WebSources value={state.webSources} />
-            <button
-              type="button"
-              disabled={!!busy || conversation.run?.status === 'running'}
-              onClick={() => void save(true)}
-            >
-              Remove web context
-            </button>
-            <p>
-              Removing stops future inclusion; the last run keeps its recorded
-              sources.
-            </p>
-          </section>
-        ) : (
-          state && <p>No web sources are included in future requests.</p>
-        )}
-        {error && (
-          <p role="alert" className="error-message">
-            {error}
-          </p>
         )}
       </LauncherDialog>
     </>

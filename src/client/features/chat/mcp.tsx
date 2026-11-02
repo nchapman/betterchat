@@ -17,7 +17,8 @@ import {
   type McpExecution,
   type McpContext,
 } from '../../../shared/mcp';
-import { CopyText } from './rich-text';
+import { DialogSections } from '../../components/dialog-sections';
+import { copyText } from '../../platform/text-actions';
 type Client = ReturnType<typeof createAccountChatClient>;
 const connectionInput = (value: McpConnection): McpConnectionInput => ({
   name: value.name,
@@ -59,6 +60,9 @@ export function McpPanel({
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     request = useRef<AbortController>(null);
+  const [section, setSection] = useState<'connections' | 'run' | 'history'>(
+    'connections',
+  );
   const [connections, setConnections] = useState<McpConnection[]>([]),
     [selectedId, setSelectedId] = useState(''),
     [catalog, setCatalog] = useState<McpCatalog>(),
@@ -176,6 +180,14 @@ export function McpPanel({
               name: item.name,
               label: item.name,
             }));
+  const safetyNotice = (
+    <p className="settings-notice">
+      Every invocation requires your approval. Closing this panel does not
+      cancel server-side actions. Cancellation, timeout, or disconnect cannot
+      guarantee a remote action did not complete. Reload execution history
+      before trying again; requests are never automatically replayed.
+    </p>
+  );
   useImperativeHandle(ref, () => ({
     open: () => {
       dialog.current?.showModal();
@@ -202,7 +214,7 @@ export function McpPanel({
         onClose={() => request.current?.abort()}
       >
         <header>
-          <h2>MCP servers and actions</h2>
+          <h2>Connected tools (MCP)</h2>
           <button
             aria-label="Close MCP"
             type="button"
@@ -212,453 +224,16 @@ export function McpPanel({
             Close
           </button>
         </header>
-        <p>
-          Remote Streamable HTTP only. No stdio, automatic model tool calls, or
-          background loops. Only the selected arguments/resource URI go to this
-          server; chat content is not sent automatically. Tool descriptions and
-          annotations are untrusted and never replace approval.
-        </p>
-        <p>
-          Every invocation requires your approval. Closing this panel does not
-          cancel server-side actions. Cancellation, timeout, or disconnect
-          cannot guarantee a remote action did not complete. Reload execution
-          history before trying again; requests are never automatically
-          replayed.
-        </p>
-        <button type="button" disabled={busy} onClick={() => void work(load)}>
-          Reload MCP history
-        </button>
-        <label>
-          MCP connection
-          <select
-            disabled={busy}
-            value={selectedId}
-            onChange={(event) => {
-              setOauthAuthorized(false);
-              setSelectedId(event.target.value);
-              setCatalog(undefined);
-              setName('');
-              setApproved(false);
-            }}
-          >
-            <option value="">
-              {canManage ? 'New connection' : 'Choose a connection'}
-            </option>
-            {connections.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} · {item.scope}
-                {item.enabled ? '' : ' · disabled'}
-              </option>
-            ))}
-          </select>
-        </label>
-        {canManage && (!selected || selected.editable) && (
-          <ConnectionForm
-            key={`${selectedId}:${formRevision}`}
-            value={selected}
-            busy={busy}
-            onSave={(input) =>
-              void work(async (signal) => {
-                const saved = await client.saveMcp(input, selected?.id, signal);
-                if (signal.aborted) return;
-                setConnections((items) => [
-                  saved,
-                  ...items.filter((item) => item.id !== saved.id),
-                ]);
-                setSelectedId(saved.id);
-                setCatalog(undefined);
-                setApproved(false);
-                setFormRevision((value) => value + 1);
-              })
-            }
-          />
-        )}
-        {!canManage && !connections.length && (
-          <p>The owner must configure an enabled shared MCP connection.</p>
-        )}
-        {selected?.authType === 'oauth' && (
-          <McpAuthorization
-            key={`${selected.id}:${formRevision}`}
-            client={client}
-            id={selected.id}
-            onStatus={(authorized) => {
-              setOauthAuthorized(authorized === true);
-              // Pending checks gate actions without discarding a fresh catalog.
-              if (authorized === false) {
-                setApproved(false);
-                setCatalog(undefined);
-              }
-            }}
-          />
-        )}
-        {selected && (
-          <>
-            <p>
-              Endpoint: {selected.url ?? 'managed by the owner'}. Credential
-              configured: {selected.hasSecret ? 'yes' : 'no'}.
-            </p>
-            <button
-              type="button"
-              disabled={
-                busy || (selected.authType === 'oauth' && !oauthAuthorized)
-              }
-              onClick={() =>
-                void work(async (signal) => {
-                  const found = await client.mcpCatalog(selected.id, signal);
-                  if (signal.aborted) return;
-                  setCatalog(found);
-                  setName('');
-                  setApproved(false);
-                })
-              }
-            >
-              Discover capabilities
-            </button>
-            {selected.editable && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Delete MCP connection ${selected.name}? Private execution history remains.`,
-                    )
-                  )
-                    void work(async (signal) => {
-                      await client.deleteMcp(selected.id, signal);
-                      setSelectedId('');
-                      await load(signal);
-                    });
-                }}
-              >
-                Delete MCP connection
-              </button>
-            )}
-          </>
-        )}
-        {catalog && (
-          <section
-            aria-label="MCP capability catalog"
-            className="project-context"
-          >
-            <p>
-              {catalog.limited
-                ? 'Discovery was limited; not all capabilities are listed.'
-                : 'Advertised capabilities loaded.'}
-            </p>
-            {catalog.tools.map((tool) => (
-              <details key={`tool:${tool.name}`}>
-                <summary>Tool: {tool.name}</summary>
-                <p>{tool.description}</p>
-                <pre className="project-context">
-                  {JSON.stringify(tool.inputSchema, null, 2)}
-                </pre>
-                {selected?.editable && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      disabled={busy}
-                      checked={selected.enabledTools.includes(tool.name)}
-                      onChange={(event) => {
-                        const tools = event.target.checked
-                          ? [...selected.enabledTools, tool.name]
-                          : selected.enabledTools.filter(
-                              (name) => name !== tool.name,
-                            );
-                        setConnections((items) =>
-                          items.map((item) =>
-                            item.id === selected.id
-                              ? { ...item, enabledTools: tools }
-                              : item,
-                          ),
-                        );
-                        void work(async (signal) => {
-                          let saved: McpConnection;
-                          try {
-                            saved = await client.saveMcp(
-                              {
-                                ...connectionInput(selected),
-                                enabledTools: tools,
-                              },
-                              selected.id,
-                              signal,
-                            );
-                          } catch (cause) {
-                            setConnections((items) =>
-                              items.map((item) =>
-                                item.id === selected.id ? selected : item,
-                              ),
-                            );
-                            throw cause;
-                          }
-                          setConnections((items) =>
-                            items.map((item) =>
-                              item.id === saved.id ? saved : item,
-                            ),
-                          );
-                          setApproved(false);
-                          setFormRevision((value) => value + 1);
-                        });
-                      }}
-                    />
-                    Enable tool {tool.name}
-                  </label>
-                )}
-              </details>
-            ))}
-            {catalog.resources.map((resource) => (
-              <details key={`resource:${resource.uri}`}>
-                <summary>Resource: {resource.name}</summary>
-                <p>{resource.uri}</p>
-                <p>{resource.description}</p>
-              </details>
-            ))}
-            {catalog.prompts.map((prompt) => (
-              <details key={`prompt:${prompt.name}`}>
-                <summary>Prompt: {prompt.name}</summary>
-                <p>{prompt.description}</p>
-                <pre>{JSON.stringify(prompt.arguments, null, 2)}</pre>
-              </details>
-            ))}
-          </section>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!selected) return;
-            let parsed;
-            try {
-              parsed = mcpExecutionInputSchema.safeParse({
-                requestId: crypto.randomUUID(),
-                connectionId: selected.id,
-                kind,
-                name,
-                arguments:
-                  kind === 'resource-template'
-                    ? Object.fromEntries(
-                        (template?.variables ?? []).map((variable) => [
-                          variable,
-                          templateArgs[variable] ?? '',
-                        ]),
-                      )
-                    : JSON.parse(args),
-                approved,
-              });
-            } catch {
-              setError('Arguments must be valid JSON.');
-              return;
-            }
-            if (!parsed.success) {
-              setError(
-                kind === 'resource-template'
-                  ? 'Provide template values within the 8,000-byte total argument limit and approve this operation.'
-                  : 'Provide valid bounded JSON arguments and approve this operation.',
-              );
-              return;
-            }
-            const input = parsed.data;
-            setApproved(false);
-            setActiveId(input.requestId);
-            void work(async (signal) => {
-              try {
-                record(await client.executeMcp(input, signal));
-              } finally {
-                setActiveId(null);
-              }
-            });
-          }}
-        >
-          <fieldset
-            disabled={
-              busy ||
-              !selected?.enabled ||
-              !catalog ||
-              (selected.authType === 'oauth' && !oauthAuthorized)
-            }
-          >
-            <legend>One explicit operation</legend>
-            <label>
-              Operation type
-              <select
-                value={kind}
-                onChange={(event) => {
-                  setKind(event.target.value as typeof kind);
-                  setName('');
-                  setArgs('{}');
-                  setTemplateArgs({});
-                  setApproved(false);
-                }}
-              >
-                <option value="tool">Tool</option>
-                <option value="resource">Resource</option>
-                <option value="resource-template">Resource template</option>
-                <option value="prompt">Prompt</option>
-              </select>
-            </label>
-            <label>
-              Operation name
-              <select
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  setTemplateArgs({});
-                  setApproved(false);
-                }}
-              >
-                <option value="">Choose an advertised operation</option>
-                {options?.map((option) => (
-                  <option key={option.name} value={option.name}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {kind === 'resource-template' ? (
-              <>
-                {template && <p>Template URI: {template.uriTemplate}</p>}
-                <p>
-                  The server expands and validates the template using these
-                  values before reading the resource.
-                </p>
-                {template?.variables.map((variable) => (
-                  <label key={variable}>
-                    Template variable: {variable}
-                    <input
-                      type="text"
-                      maxLength={2048}
-                      value={templateArgs[variable] ?? ''}
-                      onChange={(event) => {
-                        setTemplateArgs((values) => ({
-                          ...values,
-                          [variable]: event.target.value,
-                        }));
-                        setApproved(false);
-                      }}
-                    />
-                  </label>
-                ))}
-              </>
-            ) : (
-              <label>
-                Operation arguments (JSON)
-                <textarea
-                  value={args}
-                  maxLength={8000}
-                  onChange={(event) => {
-                    setArgs(event.target.value);
-                    setApproved(false);
-                  }}
-                />
-              </label>
-            )}
-            <p>
-              Resources use an empty object. Prompt argument values must be
-              strings. Tools must be explicitly enabled above.
-            </p>
-            <label>
-              <input
-                type="checkbox"
-                checked={approved}
-                onChange={(event) => setApproved(event.target.checked)}
-              />
-              Approve this one operation on the selected server
-            </label>
-            <button
-              type="submit"
-              disabled={
-                !approved ||
-                !name ||
-                (kind === 'tool' && !selected?.enabledTools.includes(name))
-              }
-            >
-              Run approved operation
-            </button>
-          </fieldset>
-        </form>
-        {activeId && (
-          <button type="button" onClick={() => void cancel(activeId)}>
-            Cancel active MCP operation
-          </button>
-        )}
-        <section aria-label="MCP execution history">
-          <h3>Private execution history</h3>
-          <p>
-            Completed text can be copied as a prompt starter or explicitly
-            included in future model requests. Only the selected result is
-            shared with the model; original credentials and execution
-            permissions are not shared. Archive settled results to free the
-            100-result capacity; retained request IDs prevent replay (10,000
-            receipts per account).
-          </p>
-          {records.map((item) => (
-            <section
-              key={item.id}
-              aria-label={`${item.kind}: ${item.name}`}
-              className="project-context"
-            >
-              <h4>
-                {item.connectionName} · {item.name}
-              </h4>
-              <p>
-                Status: {item.status} · {item.createdAt}
-              </p>
-              {item.resourceUri && (
-                <p>Requested resource URI: {item.resourceUri}</p>
-              )}
-              {item.error && <p>{item.error}</p>}
-              {item.isError && <p>The remote operation reported an error.</p>}
-              {item.text && <pre>{item.text}</pre>}
-              {item.limited && <p>Result shortened or content omitted.</p>}
-              <button
-                type="button"
-                disabled={busy || item.status === 'running'}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      'Archive this execution result? Copied chat evidence remains; its request ID is retained to prevent replay.',
-                    )
-                  )
-                    void work(async (signal) => {
-                      await client.archiveMcp(item.id, signal);
-                      await load(signal);
-                    });
-                }}
-              >
-                Archive result {item.name}
-              </button>
-              {item.status === 'running' ? (
-                <button type="button" onClick={() => void cancel(item.id)}>
-                  Cancel {item.name}
-                </button>
-              ) : (
-                item.status === 'completed' &&
-                !item.isError && (
-                  <>
-                    <CopyText
-                      text={item.text}
-                      label={`Copy result ${item.name}`}
-                    />
-                    <button
-                      className="primary-button"
-                      type="button"
-                      disabled={
-                        busy || !state || conversation.run?.status === 'running'
-                      }
-                      onClick={() =>
-                        void work((signal) => attach(signal, item.id))
-                      }
-                    >
-                      Use result {item.name} in chat
-                    </button>
-                  </>
-                )
-              )}
-            </section>
-          ))}
-        </section>
         {state?.mcpContext ? (
-          <section aria-label="Active MCP context">
-            <McpEvidence value={state.mcpContext} />
+          <section className="settings-notice" aria-label="Active MCP context">
+            <p>
+              <strong>Included in this chat:</strong>{' '}
+              {state.mcpContext.connectionName} · {state.mcpContext.name}
+            </p>
+            <details className="settings-disclosure">
+              <summary>Review included result</summary>
+              <McpEvidence value={state.mcpContext} />
+            </details>
             <button
               type="button"
               disabled={busy || conversation.run?.status === 'running'}
@@ -672,14 +247,671 @@ export function McpPanel({
             </p>
           </section>
         ) : (
-          state && <p>No MCP result is included in future requests.</p>
+          <p className="settings-meta">
+            {state
+              ? 'Included in this chat: None. No MCP result is included in future requests.'
+              : 'Loading included MCP result…'}
+          </p>
         )}
+        <div className="settings-toolbar">
+          <label>
+            MCP connection
+            <select
+              disabled={busy}
+              value={selectedId}
+              onChange={(event) => {
+                setOauthAuthorized(false);
+                setSelectedId(event.target.value);
+                setCatalog(undefined);
+                setName('');
+                setApproved(false);
+              }}
+            >
+              <option value="">
+                {canManage && section === 'connections'
+                  ? 'New connection'
+                  : 'Choose a connection'}
+              </option>
+              {connections.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} · {item.scope}
+                  {item.enabled ? '' : ' · disabled'}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {busy && <p role="status">Working with MCP…</p>}
         {error && (
           <p role="alert" className="error-message">
             {error}
           </p>
         )}
+        {(activeId || records.some((item) => item.status === 'running')) && (
+          <section
+            className="settings-notice"
+            aria-label="Active MCP operations"
+          >
+            <p role="status">
+              An MCP operation is running. You can switch sections without
+              cancelling it.
+            </p>
+            {activeId && (
+              <button type="button" onClick={() => void cancel(activeId)}>
+                Cancel active MCP operation
+              </button>
+            )}
+            {records
+              .filter(
+                (item) => item.status === 'running' && item.id !== activeId,
+              )
+              .map((item) => (
+                <div key={item.id} className="settings-entity-actions">
+                  <span>
+                    {item.connectionName} · {item.name}: running
+                  </span>
+                  <button type="button" onClick={() => void cancel(item.id)}>
+                    Cancel {item.name}
+                  </button>
+                </div>
+              ))}
+            {safetyNotice}
+          </section>
+        )}
+        {records.some((item) =>
+          ['interrupted', 'cancelled', 'failed'].includes(item.status),
+        ) && (
+          <section className="settings-notice" aria-label="MCP recovery notice">
+            <p>
+              History contains failed, cancelled, or interrupted operations.
+              Their remote outcome may be uncertain; cancellation does not
+              guarantee undo. Review and reload history before trying again.
+            </p>
+            <button type="button" onClick={() => setSection('history')}>
+              Review execution history
+            </button>
+          </section>
+        )}
+        <DialogSections
+          label="Connected tools sections"
+          value={section}
+          onChange={setSection}
+          sections={[
+            {
+              id: 'connections',
+              label: 'Connections',
+              content: (
+                <section
+                  className="settings-section"
+                  aria-label="MCP connections"
+                >
+                  {canManage && (!selected || selected.editable) && (
+                    <ConnectionForm
+                      key={`${selectedId}:${formRevision}`}
+                      value={selected}
+                      busy={busy}
+                      onSave={(input) =>
+                        void work(async (signal) => {
+                          const saved = await client.saveMcp(
+                            input,
+                            selected?.id,
+                            signal,
+                          );
+                          if (signal.aborted) return;
+                          setConnections((items) => [
+                            saved,
+                            ...items.filter((item) => item.id !== saved.id),
+                          ]);
+                          setSelectedId(saved.id);
+                          setCatalog(undefined);
+                          setApproved(false);
+                          setFormRevision((value) => value + 1);
+                        })
+                      }
+                    />
+                  )}
+                  {!canManage && !connections.length && (
+                    <p>
+                      The owner must configure an enabled shared MCP connection.
+                    </p>
+                  )}
+                  {selected?.authType === 'oauth' && (
+                    <McpAuthorization
+                      key={`${selected.id}:${formRevision}`}
+                      client={client}
+                      id={selected.id}
+                      onStatus={(authorized) => {
+                        setOauthAuthorized(authorized === true);
+                        // Pending checks gate actions without discarding a fresh catalog.
+                        if (authorized === false) {
+                          setApproved(false);
+                          setCatalog(undefined);
+                        }
+                      }}
+                    />
+                  )}
+                  {selected && (
+                    <section className="settings-section">
+                      <p>
+                        Endpoint: {selected.url ?? 'managed by the owner'}.
+                        Credential configured:{' '}
+                        {selected.hasSecret ? 'yes' : 'no'}.
+                      </p>
+                      {selected.editable && (
+                        <button
+                          className="danger-button"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Delete MCP connection ${selected.name}? Private execution history remains.`,
+                              )
+                            )
+                              void work(async (signal) => {
+                                await client.deleteMcp(selected.id, signal);
+                                setSelectedId('');
+                                await load(signal);
+                              });
+                          }}
+                        >
+                          Delete MCP connection
+                        </button>
+                      )}
+                    </section>
+                  )}
+                  {selected && (
+                    <section
+                      className="settings-section"
+                      aria-label="MCP tool allowlist"
+                    >
+                      <h3>Tool allowlist</h3>
+                      <p>
+                        Enabled tools:{' '}
+                        {selected.enabledTools.length
+                          ? selected.enabledTools.join(', ')
+                          : 'None'}
+                        . The allowlist restricts tools only, not resources,
+                        templates or prompts.
+                      </p>
+                      {!catalog ? (
+                        <p>
+                          Use Discover capabilities in Run operation, then
+                          return here to enable individual tools.
+                        </p>
+                      ) : !catalog.tools.length ? (
+                        <p>No tools were advertised.</p>
+                      ) : null}
+                      {catalog?.tools.map((tool) => (
+                        <div key={tool.name}>
+                          {selected?.editable && (
+                            <label>
+                              <input
+                                type="checkbox"
+                                disabled={busy}
+                                checked={selected.enabledTools.includes(
+                                  tool.name,
+                                )}
+                                onChange={(event) => {
+                                  const tools = event.target.checked
+                                    ? [...selected.enabledTools, tool.name]
+                                    : selected.enabledTools.filter(
+                                        (name) => name !== tool.name,
+                                      );
+                                  setConnections((items) =>
+                                    items.map((item) =>
+                                      item.id === selected.id
+                                        ? { ...item, enabledTools: tools }
+                                        : item,
+                                    ),
+                                  );
+                                  void work(async (signal) => {
+                                    let saved: McpConnection;
+                                    try {
+                                      saved = await client.saveMcp(
+                                        {
+                                          ...connectionInput(selected),
+                                          enabledTools: tools,
+                                        },
+                                        selected.id,
+                                        signal,
+                                      );
+                                    } catch (cause) {
+                                      setConnections((items) =>
+                                        items.map((item) =>
+                                          item.id === selected.id
+                                            ? selected
+                                            : item,
+                                        ),
+                                      );
+                                      throw cause;
+                                    }
+                                    setConnections((items) =>
+                                      items.map((item) =>
+                                        item.id === saved.id ? saved : item,
+                                      ),
+                                    );
+                                    setApproved(false);
+                                    setFormRevision((value) => value + 1);
+                                  });
+                                }}
+                              />
+                              Enable tool {tool.name}
+                            </label>
+                          )}
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                </section>
+              ),
+            },
+            {
+              id: 'run',
+              label: 'Run operation',
+              content: (
+                <>
+                  <section
+                    className="settings-section"
+                    aria-label="Run an MCP operation"
+                  >
+                    <h3>Run operation</h3>
+                    <p>
+                      Only the selected arguments/resource URI go to this
+                      server; chat content is not sent automatically. Tool
+                      descriptions and annotations are untrusted and never
+                      replace approval.
+                    </p>
+                    <details className="settings-disclosure">
+                      <summary>Supported connection protocol</summary>
+                      <p>
+                        Remote Streamable HTTP only. No stdio, automatic model
+                        tool calls, or background loops.
+                      </p>
+                    </details>
+                    {selected && safetyNotice}
+                    {!selected && (
+                      <p>
+                        Choose a saved connection above, or configure a new one
+                        in Connections.
+                      </p>
+                    )}
+                    {selected && (
+                      <div className="settings-notice">
+                        <p>
+                          <strong>{selected.name}</strong> · {selected.scope}
+                          {selected.enabled ? '' : ' · disabled'}
+                        </p>
+                        <p>
+                          Endpoint: {selected.url ?? 'managed by the owner'}.
+                          Credential configured:{' '}
+                          {selected.hasSecret ? 'yes' : 'no'}.
+                        </p>
+
+                        {selected.authType === 'oauth' && !oauthAuthorized && (
+                          <p>
+                            Authorize this connection in Connections before
+                            discovering capabilities.
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={
+                            busy ||
+                            (selected.authType === 'oauth' && !oauthAuthorized)
+                          }
+                          onClick={() =>
+                            void work(async (signal) => {
+                              const found = await client.mcpCatalog(
+                                selected.id,
+                                signal,
+                              );
+                              if (signal.aborted) return;
+                              setCatalog(found);
+                              setName('');
+                              setApproved(false);
+                            })
+                          }
+                        >
+                          Discover capabilities
+                        </button>
+                      </div>
+                    )}
+                    {catalog && (
+                      <section
+                        aria-label="MCP capability catalog"
+                        className="project-context"
+                      >
+                        <p>
+                          {catalog.limited
+                            ? 'Discovery was limited; not all capabilities are listed.'
+                            : 'Advertised capabilities loaded.'}
+                        </p>
+                        {catalog.tools.map((tool) => (
+                          <details
+                            className="settings-disclosure"
+                            key={`tool:${tool.name}`}
+                          >
+                            <summary>Tool: {tool.name}</summary>
+                            <p>{tool.description}</p>
+                            <pre className="project-context">
+                              {JSON.stringify(tool.inputSchema, null, 2)}
+                            </pre>
+                          </details>
+                        ))}
+                        {catalog.resources.map((resource) => (
+                          <details
+                            className="settings-disclosure"
+                            key={`resource:${resource.uri}`}
+                          >
+                            <summary>Resource: {resource.name}</summary>
+                            <p>{resource.uri}</p>
+                            <p>{resource.description}</p>
+                          </details>
+                        ))}
+                        {catalog.prompts.map((prompt) => (
+                          <details
+                            className="settings-disclosure"
+                            key={`prompt:${prompt.name}`}
+                          >
+                            <summary>Prompt: {prompt.name}</summary>
+                            <p>{prompt.description}</p>
+                            <pre>
+                              {JSON.stringify(prompt.arguments, null, 2)}
+                            </pre>
+                          </details>
+                        ))}
+                      </section>
+                    )}
+                    <form
+                      hidden={!selected || !catalog}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!selected) return;
+                        let parsed;
+                        try {
+                          parsed = mcpExecutionInputSchema.safeParse({
+                            requestId: crypto.randomUUID(),
+                            connectionId: selected.id,
+                            kind,
+                            name,
+                            arguments:
+                              kind === 'resource-template'
+                                ? Object.fromEntries(
+                                    (template?.variables ?? []).map(
+                                      (variable) => [
+                                        variable,
+                                        templateArgs[variable] ?? '',
+                                      ],
+                                    ),
+                                  )
+                                : JSON.parse(args),
+                            approved,
+                          });
+                        } catch {
+                          setError('Arguments must be valid JSON.');
+                          return;
+                        }
+                        if (!parsed.success) {
+                          setError(
+                            kind === 'resource-template'
+                              ? 'Provide template values within the 8,000-byte total argument limit and approve this operation.'
+                              : 'Provide valid bounded JSON arguments and approve this operation.',
+                          );
+                          return;
+                        }
+                        const input = parsed.data;
+                        setApproved(false);
+                        setActiveId(input.requestId);
+                        void work(async (signal) => {
+                          try {
+                            record(await client.executeMcp(input, signal));
+                          } finally {
+                            setActiveId(null);
+                          }
+                        });
+                      }}
+                    >
+                      <fieldset
+                        disabled={
+                          busy ||
+                          !selected?.enabled ||
+                          !catalog ||
+                          (selected.authType === 'oauth' && !oauthAuthorized)
+                        }
+                      >
+                        <legend>One explicit operation</legend>
+                        <label>
+                          Operation type
+                          <select
+                            value={kind}
+                            onChange={(event) => {
+                              setKind(event.target.value as typeof kind);
+                              setName('');
+                              setArgs('{}');
+                              setTemplateArgs({});
+                              setApproved(false);
+                            }}
+                          >
+                            <option value="tool">Tool</option>
+                            <option value="resource">Resource</option>
+                            <option value="resource-template">
+                              Resource template
+                            </option>
+                            <option value="prompt">Prompt</option>
+                          </select>
+                        </label>
+                        <label>
+                          Operation name
+                          <select
+                            value={name}
+                            onChange={(event) => {
+                              setName(event.target.value);
+                              setTemplateArgs({});
+                              setApproved(false);
+                            }}
+                          >
+                            <option value="">
+                              Choose an advertised operation
+                            </option>
+                            {options?.map((option) => (
+                              <option key={option.name} value={option.name}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {kind === 'resource-template' ? (
+                          <>
+                            {template && (
+                              <p>Template URI: {template.uriTemplate}</p>
+                            )}
+                            <p>
+                              The server expands and validates the template
+                              using these values before reading the resource.
+                            </p>
+                            {template?.variables.map((variable) => (
+                              <label key={variable}>
+                                Template variable: {variable}
+                                <input
+                                  type="text"
+                                  maxLength={2048}
+                                  value={templateArgs[variable] ?? ''}
+                                  onChange={(event) => {
+                                    setTemplateArgs((values) => ({
+                                      ...values,
+                                      [variable]: event.target.value,
+                                    }));
+                                    setApproved(false);
+                                  }}
+                                />
+                              </label>
+                            ))}
+                          </>
+                        ) : (
+                          <label>
+                            Operation arguments (JSON)
+                            <textarea
+                              value={args}
+                              maxLength={8000}
+                              onChange={(event) => {
+                                setArgs(event.target.value);
+                                setApproved(false);
+                              }}
+                            />
+                          </label>
+                        )}
+                        <p>
+                          Resources use an empty object. Prompt argument values
+                          must be strings. Tools must be explicitly enabled in
+                          Connections.
+                        </p>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={approved}
+                            onChange={(event) =>
+                              setApproved(event.target.checked)
+                            }
+                          />
+                          Approve this one operation on the selected server
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={
+                            !approved ||
+                            !name ||
+                            (kind === 'tool' &&
+                              !selected?.enabledTools.includes(name))
+                          }
+                        >
+                          Run approved operation
+                        </button>
+                      </fieldset>
+                    </form>
+                  </section>
+                </>
+              ),
+            },
+            {
+              id: 'history',
+              label: 'History',
+              content: (
+                <>
+                  <section aria-label="MCP execution history">
+                    <h3>Private execution history</h3>
+                    {safetyNotice}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void work(load)}
+                    >
+                      Reload MCP history
+                    </button>
+
+                    <p>
+                      Completed text can be copied as a prompt starter or
+                      explicitly included in future model requests. Only the
+                      selected result is shared with the model; original
+                      credentials and execution permissions are not shared.
+                      Archive settled results to free the 100-result capacity;
+                      retained request IDs prevent replay (10,000 receipts per
+                      account).
+                    </p>
+                    {!records.length && (
+                      <p>
+                        No executions yet. Choose Run operation to discover and
+                        approve an operation.
+                      </p>
+                    )}
+                    <div className="settings-entity-list">
+                      {records.map((item) => (
+                        <section
+                          key={item.id}
+                          aria-label={`${item.kind}: ${item.name}`}
+                          className="settings-entity-row project-context"
+                        >
+                          <h4>
+                            {item.connectionName} · {item.name}
+                          </h4>
+                          <p className="settings-meta">
+                            Status: {item.status} · {item.createdAt}
+                          </p>
+                          {item.resourceUri && (
+                            <p>Requested resource URI: {item.resourceUri}</p>
+                          )}
+                          {item.error && <p>{item.error}</p>}
+                          {item.isError && (
+                            <p>The remote operation reported an error.</p>
+                          )}
+                          {item.text && <pre>{item.text}</pre>}
+                          {item.limited && (
+                            <p>Result shortened or content omitted.</p>
+                          )}
+                          <div className="settings-entity-actions">
+                            <button
+                              aria-label={`Archive result ${item.name}`}
+                              type="button"
+                              disabled={busy || item.status === 'running'}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    'Archive this execution result? Copied chat evidence remains; its request ID is retained to prevent replay.',
+                                  )
+                                )
+                                  void work(async (signal) => {
+                                    await client.archiveMcp(item.id, signal);
+                                    await load(signal);
+                                  });
+                              }}
+                            >
+                              Archive
+                            </button>
+                            {item.status === 'running' ? (
+                              <button
+                                type="button"
+                                onClick={() => void cancel(item.id)}
+                              >
+                                Cancel {item.name}
+                              </button>
+                            ) : (
+                              item.status === 'completed' &&
+                              !item.isError && (
+                                <>
+                                  <CopyMcpResult
+                                    text={item.text}
+                                    label={`Copy result ${item.name}`}
+                                  />
+                                  <button
+                                    aria-label={`Use result ${item.name} in chat`}
+                                    className="primary-button"
+                                    type="button"
+                                    disabled={
+                                      busy ||
+                                      !state ||
+                                      conversation.run?.status === 'running'
+                                    }
+                                    onClick={() =>
+                                      void work((signal) =>
+                                        attach(signal, item.id),
+                                      )
+                                    }
+                                  >
+                                    Use in chat
+                                  </button>
+                                </>
+                              )
+                            )}
+                          </div>
+                        </section>
+                      ))}
+                    </div>
+                  </section>
+                </>
+              ),
+            },
+          ]}
+        />
       </LauncherDialog>
     </>
   );
@@ -883,8 +1115,36 @@ function ConnectionForm({
             </label>
           </>
         )}
-        <button type="submit">Save MCP connection</button>
+        <div className="settings-form-actions">
+          <button type="submit">Save MCP connection</button>
+        </div>
       </fieldset>
     </form>
+  );
+}
+
+function CopyMcpResult({ text, label }: { text: string; label: string }) {
+  const [feedback, setFeedback] = useState('');
+  async function copy() {
+    try {
+      await copyText(text);
+      setFeedback('Copied.');
+    } catch {
+      setFeedback('Clipboard unavailable. Select and copy the text manually.');
+    }
+  }
+  return (
+    <span className="copy-action">
+      <button
+        type="button"
+        className="text-button"
+        aria-label={label}
+        title={label}
+        onClick={() => void copy()}
+      >
+        Copy
+      </button>
+      <span role="status">{feedback}</span>
+    </span>
   );
 }

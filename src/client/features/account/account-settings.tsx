@@ -1,5 +1,6 @@
+import { DialogSections } from '../../components/dialog-sections';
 import { LauncherButton, LauncherDialog } from '../../components/options-menu';
-import { useMemo, useRef, useState, type SubmitEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { createAccountClient } from '../../api/accounts';
 import type { ManagedUser, User } from '../../../shared/auth';
 
@@ -43,12 +44,11 @@ export function PasswordChange({
     }
   }
   return (
-    <form className="account-form" onSubmit={(event) => void submit(event)}>
+    <form
+      className="account-form settings-section"
+      onSubmit={(event) => void submit(event)}
+    >
       <h3>Change password</h3>
-      <p className="field-help">
-        Changing your password signs out every device, including this one. Sign
-        in again with your new password.
-      </p>
       <label>
         Current password
         <input
@@ -81,7 +81,11 @@ export function PasswordChange({
           maxLength={256}
         />
       </label>
-      <button disabled={busy} type="submit">
+      <p className="settings-notice">
+        Changing your password signs out every device, including this one. Sign
+        in again with your new password.
+      </p>
+      <button className="danger-button" disabled={busy} type="submit">
         {busy ? 'Changing password…' : 'Change password'}
       </button>
       {error && (
@@ -113,6 +117,19 @@ export function AccountSettings({
     [serverUrl, sessionToken],
   );
   const dialog = useRef<HTMLDialogElement>(null);
+  const [section, setSection] = useState('account');
+  const [creating, setCreating] = useState(false);
+  const memberForm = useRef<HTMLFormElement>(null);
+  const createMemberButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!dialog.current?.open) return;
+    const target = creating
+      ? memberForm.current?.querySelector<HTMLInputElement>(
+          'input[name="username"]',
+        )
+      : createMemberButton.current;
+    if (target?.getClientRects().length) target.focus();
+  }, [creating]);
   const [members, setMembers] = useState<ManagedUser[]>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -154,6 +171,7 @@ export function AccountSettings({
         className="text-button"
         type="button"
         onClick={() => {
+          setSection('account');
           dialog.current?.showModal();
           if (user.role === 'owner') void load();
         }}
@@ -177,11 +195,12 @@ export function AccountSettings({
         }}
       >
         <header>
-          <h2>Account settings</h2>
+          <h2>Account &amp; security</h2>
           <button
             type="button"
             className="text-button"
             disabled={busy}
+            aria-label="Close account settings"
             onClick={() => {
               setReset(undefined);
               setDisable(undefined);
@@ -193,166 +212,155 @@ export function AccountSettings({
               dialog.current?.close();
             }}
           >
-            Close account settings
+            Close
           </button>
         </header>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const name = String(
-              new FormData(event.currentTarget).get('displayName'),
-            );
-            void operation(async () => {
-              onUser(await client.updateProfile(name, csrfToken));
-              setNotice('Display name saved.');
-            });
-          }}
-        >
-          <label>
-            Display name
-            <input
-              name="displayName"
-              defaultValue={user.displayName}
-              required
-              maxLength={80}
-            />
-          </label>
-          <button type="submit" disabled={busy}>
-            Save display name
-          </button>
-        </form>
-        <PasswordChange
-          client={client}
-          csrfToken={csrfToken}
-          onChanged={onSignedOut}
-        />
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            void operation(async () => {
-              await client.logoutAll(csrfToken);
-              onSignedOut();
-            })
-          }
-        >
-          Sign out all devices
-        </button>
-        {user.role === 'owner' && (
-          <section aria-label="Member administration">
-            <h3>Members</h3>
-            <p className="field-help">
-              Temporary passwords must be changed before using chat. Disabling
-              or resetting an account signs it out everywhere. This panel does
-              not expose members’ conversations.
-            </p>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => void load()}
-            >
-              Refresh accounts
-            </button>
-            <ul className="provider-list">
-              {members?.map((member) => (
-                <li key={member.id}>
-                  <strong>{member.displayName}</strong>{' '}
-                  <span>
-                    @{member.username} · {member.role}
-                    {member.disabled ? ' · disabled' : ''}
-                    {member.mustChangePassword
-                      ? ' · password change required'
-                      : ''}
-                  </span>
-                  {member.role === 'member' && (
-                    <div className="chat-actions">
-                      {disable === member.id ? (
-                        <>
+        <DialogSections
+          label="Account tasks"
+          value={section}
+          onChange={setSection}
+          sections={[
+            {
+              id: 'account',
+              label: 'Your account',
+              content: (
+                <>
+                  <form
+                    className="settings-section"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const name = String(
+                        new FormData(event.currentTarget).get('displayName'),
+                      );
+                      void operation(async () => {
+                        onUser(await client.updateProfile(name, csrfToken));
+                        setNotice('Display name saved.');
+                      });
+                    }}
+                  >
+                    <h3>Profile</h3>
+                    <label>
+                      Display name
+                      <input
+                        name="displayName"
+                        defaultValue={user.displayName}
+                        required
+                        maxLength={80}
+                      />
+                    </label>
+                    <button type="submit" disabled={busy}>
+                      Save display name
+                    </button>
+                  </form>
+                  <PasswordChange
+                    client={client}
+                    csrfToken={csrfToken}
+                    onChanged={onSignedOut}
+                  />
+                  <section className="settings-section" aria-label="Sessions">
+                    <h3>Sessions</h3>
+                    <p className="settings-notice">
+                      Signs out every device, including this one. You’ll need to
+                      sign in again.
+                    </p>
+                    <button
+                      type="button"
+                      className="danger-button"
+                      disabled={busy}
+                      onClick={() =>
+                        void operation(async () => {
+                          await client.logoutAll(csrfToken);
+                          onSignedOut();
+                        })
+                      }
+                    >
+                      Sign out all devices
+                    </button>
+                  </section>
+                </>
+              ),
+            },
+            ...(user.role === 'owner'
+              ? [
+                  {
+                    id: 'members',
+                    label: 'Members',
+                    content: (
+                      <section
+                        className="settings-section"
+                        aria-label="Member administration"
+                      >
+                        <h3>Members</h3>
+                        <p className="field-help">
+                          Manage accounts without access to members’
+                          conversations.
+                        </p>
+                        <div className="settings-toolbar">
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void operation(async () => {
-                                update(
-                                  await client.manageMember(
-                                    member.id,
-                                    { action: 'disable', disabled: true },
-                                    csrfToken,
-                                  ),
-                                );
-                                setDisable(undefined);
-                              })
-                            }
+                            ref={createMemberButton}
+                            onClick={() => setCreating(true)}
+                            hidden={creating}
+                            aria-expanded={creating}
                           >
-                            Confirm disable {member.username}
+                            Create member
                           </button>
                           <button
                             type="button"
                             className="text-button"
-                            onClick={() => setDisable(undefined)}
+                            onClick={() => void load()}
                           >
-                            Keep account enabled
+                            Refresh accounts
                           </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={busy}
-                          onClick={() => {
-                            if (!member.disabled) setDisable(member.id);
-                            else
-                              void operation(async () => {
-                                update(
-                                  await client.manageMember(
-                                    member.id,
-                                    { action: 'disable', disabled: false },
-                                    csrfToken,
-                                  ),
-                                );
-                              });
-                          }}
-                        >
-                          {member.disabled ? 'Enable' : 'Disable'}{' '}
-                          {member.username}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={busy}
-                        onClick={() => setReset(member.id)}
-                      >
-                        Reset password for {member.username}
-                      </button>
-                      {reset === member.id && (
+                        </div>
                         <form
+                          ref={memberForm}
+                          hidden={!creating}
+                          className="settings-section"
                           onSubmit={(event) => {
                             event.preventDefault();
-                            const form = event.currentTarget;
-                            const password = String(
-                              new FormData(form).get('temporaryPassword'),
-                            );
+                            const form = event.currentTarget,
+                              fields = new FormData(form);
                             void operation(async () => {
                               update(
-                                await client.manageMember(
-                                  member.id,
-                                  { action: 'resetPassword', password },
+                                await client.createMember(
+                                  {
+                                    username: String(fields.get('username')),
+                                    displayName: String(
+                                      fields.get('displayName'),
+                                    ),
+                                    password: String(fields.get('password')),
+                                  },
                                   csrfToken,
                                 ),
                               );
                               form.reset();
-                              setReset(undefined);
+                              setCreating(false);
                               setNotice(
-                                'Temporary password reset. Share it securely with this member.',
+                                'Member created. Share the temporary password securely.',
                               );
                             });
                           }}
                         >
+                          <h3>Create member</h3>
                           <label>
-                            Replacement temporary password
+                            Member username
                             <input
-                              name="temporaryPassword"
+                              name="username"
+                              required
+                              minLength={3}
+                              maxLength={32}
+                              autoComplete="off"
+                            />
+                          </label>
+                          <label>
+                            Member display name
+                            <input name="displayName" required maxLength={80} />
+                          </label>
+                          <label>
+                            Temporary password
+                            <input
+                              name="password"
                               type="password"
                               required
                               minLength={12}
@@ -360,71 +368,185 @@ export function AccountSettings({
                               autoComplete="new-password"
                             />
                           </label>
-                          <button disabled={busy} type="submit">
-                            Reset temporary password
-                          </button>
+                          <p className="settings-notice">
+                            Share the temporary password securely. The member
+                            must change it before using chat.
+                          </p>
+                          <div className="settings-form-actions">
+                            <button type="submit" disabled={busy}>
+                              Create member
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => {
+                                memberForm.current?.reset();
+                                setCreating(false);
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         </form>
-                      )}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = event.currentTarget,
-                  fields = new FormData(form);
-                void operation(async () => {
-                  update(
-                    await client.createMember(
-                      {
-                        username: String(fields.get('username')),
-                        displayName: String(fields.get('displayName')),
-                        password: String(fields.get('password')),
-                      },
-                      csrfToken,
+                        <ul className="settings-entity-list">
+                          {members?.map((member) => (
+                            <li key={member.id} className="settings-entity-row">
+                              <strong>{member.displayName}</strong>{' '}
+                              <span className="settings-meta">
+                                @{member.username} · {member.role}
+                                {member.disabled ? ' · disabled' : ''}
+                                {member.mustChangePassword
+                                  ? ' · password change required'
+                                  : ''}
+                              </span>
+                              {member.role === 'member' && (
+                                <div>
+                                  <p className="field-help">
+                                    Disabling or resetting this account signs it
+                                    out everywhere.
+                                  </p>
+                                  <div className="settings-entity-actions">
+                                    {disable === member.id ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="danger-button"
+                                          aria-label={`Confirm disable ${member.username}`}
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void operation(async () => {
+                                              update(
+                                                await client.manageMember(
+                                                  member.id,
+                                                  {
+                                                    action: 'disable',
+                                                    disabled: true,
+                                                  },
+                                                  csrfToken,
+                                                ),
+                                              );
+                                              setDisable(undefined);
+                                            })
+                                          }
+                                        >
+                                          Confirm disable
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="text-button"
+                                          onClick={() => setDisable(undefined)}
+                                        >
+                                          Keep account enabled
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className={
+                                          member.disabled
+                                            ? 'text-button'
+                                            : 'danger-button'
+                                        }
+                                        aria-label={`${member.disabled ? 'Enable' : 'Disable'} ${member.username}`}
+                                        disabled={busy}
+                                        onClick={() => {
+                                          if (!member.disabled)
+                                            setDisable(member.id);
+                                          else
+                                            void operation(async () => {
+                                              update(
+                                                await client.manageMember(
+                                                  member.id,
+                                                  {
+                                                    action: 'disable',
+                                                    disabled: false,
+                                                  },
+                                                  csrfToken,
+                                                ),
+                                              );
+                                            });
+                                        }}
+                                      >
+                                        {member.disabled ? 'Enable' : 'Disable'}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="text-button"
+                                      disabled={busy}
+                                      aria-label={`Reset password for ${member.username}`}
+                                      onClick={() => setReset(member.id)}
+                                    >
+                                      Reset password
+                                    </button>
+                                  </div>
+                                  {reset === member.id && (
+                                    <form
+                                      className="settings-section"
+                                      onSubmit={(event) => {
+                                        event.preventDefault();
+                                        const form = event.currentTarget;
+                                        const password = String(
+                                          new FormData(form).get(
+                                            'temporaryPassword',
+                                          ),
+                                        );
+                                        void operation(async () => {
+                                          update(
+                                            await client.manageMember(
+                                              member.id,
+                                              {
+                                                action: 'resetPassword',
+                                                password,
+                                              },
+                                              csrfToken,
+                                            ),
+                                          );
+                                          form.reset();
+                                          setReset(undefined);
+                                          setNotice(
+                                            'Temporary password reset. Share it securely with this member.',
+                                          );
+                                        });
+                                      }}
+                                    >
+                                      <label>
+                                        Replacement temporary password
+                                        <input
+                                          name="temporaryPassword"
+                                          type="password"
+                                          required
+                                          minLength={12}
+                                          maxLength={256}
+                                          autoComplete="new-password"
+                                        />
+                                      </label>
+                                      <p className="settings-notice">
+                                        Resetting signs this account out
+                                        everywhere. The member must change the
+                                        temporary password before using chat.
+                                      </p>
+                                      <button
+                                        className="danger-button"
+                                        disabled={busy}
+                                        type="submit"
+                                      >
+                                        Reset temporary password
+                                      </button>
+                                    </form>
+                                  )}
+                                </div>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
                     ),
-                  );
-                  form.reset();
-                  setNotice(
-                    'Member created. Share the temporary password securely.',
-                  );
-                });
-              }}
-            >
-              <h3>Create member</h3>
-              <label>
-                Member username
-                <input
-                  name="username"
-                  required
-                  minLength={3}
-                  maxLength={32}
-                  autoComplete="off"
-                />
-              </label>
-              <label>
-                Member display name
-                <input name="displayName" required maxLength={80} />
-              </label>
-              <label>
-                Temporary password
-                <input
-                  name="password"
-                  type="password"
-                  required
-                  minLength={12}
-                  maxLength={256}
-                  autoComplete="new-password"
-                />
-              </label>
-              <button type="submit" disabled={busy}>
-                Create member
-              </button>
-            </form>
-          </section>
-        )}
+                  },
+                ]
+              : []),
+          ]}
+        />
         {error && (
           <p role="alert" className="error-message">
             {error}

@@ -128,7 +128,7 @@ export function CommandPalette({
       actions.current?.querySelectorAll<HTMLButtonElement>(
         'button:not(:disabled)',
       ) ?? [],
-    );
+    ).filter((button) => button.getClientRects().length > 0);
   }
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     if (
@@ -165,7 +165,7 @@ export function CommandPalette({
   // The history client supplies conversations in recent order; preserve that order.
   const local = conversations
     .filter((chat) => chat.title.toLowerCase().includes(filter))
-    .slice(0, 20);
+    .slice(0, filter ? 20 : 8);
   function open(result: HistorySearchResult) {
     close();
     onOpen(result);
@@ -199,8 +199,8 @@ export function CommandPalette({
           invalidate();
         }}
       >
-        <header>
-          <h2>Command palette</h2>
+        <header className="dialog-header">
+          <h2>Search chats</h2>
           <button
             type="button"
             aria-label="Close command palette"
@@ -264,9 +264,15 @@ export function CommandPalette({
               </button>
             )}
           </section>
-          <section aria-label="Local title matches">
-            <h3>Local title matches</h3>
-            <p>Loaded chats · up to 20 title matches</p>
+          <section
+            aria-label="Local title matches"
+            hidden={results !== null || busy}
+          >
+            <h3>{filter ? 'Matching titles' : 'Recent chats'}</h3>
+            <p>
+              Loaded chats · up to{' '}
+              {filter ? '20 title matches' : '8 recent chats'}
+            </p>
             {local.length === 0 && <p>No matching chat titles.</p>}
             <ul>
               {local.map((chat) => {
@@ -294,7 +300,10 @@ export function CommandPalette({
               })}
             </ul>
           </section>
-          <section aria-label="All-message search results">
+          <section
+            aria-label="All-message search results"
+            hidden={!busy && results === null && !error}
+          >
             <h3>All-message search</h3>
             <p role="status">
               {busy

@@ -1,5 +1,6 @@
 import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import { useRef, useState } from 'react';
+import { DialogSections } from '../../components/dialog-sections';
 import type { createAccountChatClient } from '../../api/chat';
 import {
   backupSchema,
@@ -17,6 +18,7 @@ export function BackupSettings({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [section, setSection] = useState('download');
   const [pending, setPending] = useState<ImportRequest>();
   const [result, setResult] = useState<ImportResult>();
   const [confirmed, setConfirmed] = useState(false);
@@ -126,73 +128,134 @@ export function BackupSettings({
             Close
           </button>
         </header>
-        <p>
-          JSON backup v2 includes your chats, projects, recorded instructions,
-          and original supported documents, including PDF, DOCX, and XLSX bytes.
-          It does not contain passwords, sessions, or provider credentials. Keep
-          it private. Finish all responses and document processing before
-          exporting; retry or delete unsuccessful documents first. The backup
-          deduplicates repeated answer evidence. The limit is 8 MB on disk
-          (including base64 binary files) and 64 MB when expanded. Backups are
-          not unlimited or streamed. Version-1 backups remain importable. For
-          larger accounts, use an operator-managed volume backup.
-        </p>
-        <button
-          className="primary-button"
-          type="button"
-          disabled={busy}
-          onClick={() => void download()}
-        >
-          Download JSON backup
-        </button>
-        <fieldset disabled={busy}>
-          <legend>Import as new copies</legend>
-          <p>
-            Import is additive: existing chats are not overwritten. IDs are
-            remapped and unfinished responses are marked failed, never resumed.
-            Connection references are retained; choose an authorized connection
-            if one is unavailable on this instance. Imported PDF and Office
-            originals are queued for fresh local extraction; saved chat evidence
-            remains historical data. Check Documents and knowledge for progress.
-          </p>
-          <label>
-            Backup file
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".json,application/json"
-              onChange={(event) => void choose(event.target.files?.[0])}
-            />
-          </label>
-          {pending && (
-            <>
-              <p role="status">
-                Ready to import {pending.backup.conversations.length} chats and{' '}
-                {pending.backup.projects.length} projects.
-              </p>
-              <p>
-                {pending.backup.documents?.length ?? 0} original documents are
-                included.
-              </p>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={confirmed}
-                  onChange={(event) => setConfirmed(event.target.checked)}
-                />
-                I understand this adds new copies to my account.
-              </label>
-            </>
-          )}
-          <button
-            className="primary-button"
-            type="button"
-            disabled={!pending || !confirmed}
-            onClick={() => void restore()}
-          >
-            {busy ? 'Working…' : 'Import backup'}
-          </button>
-        </fieldset>
+        <DialogSections
+          label="Backup tasks"
+          value={section}
+          onChange={setSection}
+          sections={[
+            {
+              id: 'download',
+              label: 'Download',
+              content: (
+                <section className="settings-section">
+                  <h3>Download backup</h3>
+                  <p>
+                    Save chats, projects, recorded instructions, and supported
+                    original documents.
+                  </p>
+                  <p className="settings-notice">
+                    <strong>
+                      Contains private chat and document data. Store securely.
+                    </strong>{' '}
+                    Passwords, sessions, and provider credentials are excluded.
+                  </p>
+                  <p className="settings-notice">
+                    Before downloading, finish all responses and document
+                    processing. Retry or delete unsuccessful documents first.
+                  </p>
+                  <p className="settings-meta">
+                    Limits: 8 MB backup file · 64 MB expanded.
+                  </p>
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void download()}
+                  >
+                    Download JSON backup
+                  </button>
+                  <details className="settings-disclosure">
+                    <summary>Format and size details</summary>
+                    <p>
+                      JSON backup v2 includes original PDF, DOCX, and XLSX
+                      bytes. Binary files use base64, whose overhead counts
+                      toward the 8 MB on-disk limit. Repeated answer evidence is
+                      deduplicated. The expanded limit is 64 MB. Backups are not
+                      unlimited or streamed. Version-1 backups remain
+                      importable. For larger accounts, use an operator-managed
+                      volume backup.
+                    </p>
+                  </details>
+                </section>
+              ),
+            },
+            {
+              id: 'import',
+              label: 'Import',
+              content: (
+                <section className="settings-section">
+                  <h3>Import backup</h3>
+                  <fieldset disabled={busy}>
+                    <legend>Import as new copies</legend>
+                    <p className="settings-notice">
+                      Creates new copies. Existing chats are not overwritten.
+                      IDs are remapped.
+                    </p>
+                    <ul>
+                      <li>
+                        Unfinished responses are marked failed, never resumed.
+                      </li>
+                      <li>
+                        PDF and Office originals are queued for fresh local
+                        extraction. Saved chat evidence remains historical data.
+                        Check Documents and knowledge for progress.
+                      </li>
+                      <li>
+                        Connection references are retained. Choose an authorized
+                        connection if one is unavailable on this instance.
+                      </li>
+                    </ul>
+                    <p className="settings-meta">
+                      Choose a JSON backup: up to 8 MB on disk, 64 MB expanded.
+                    </p>
+                    <label>
+                      Backup file
+                      <input
+                        ref={fileInput}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(event) =>
+                          void choose(event.target.files?.[0])
+                        }
+                      />
+                    </label>
+                    {pending && (
+                      <>
+                        <p role="status">
+                          Ready to import {pending.backup.conversations.length}{' '}
+                          chats and {pending.backup.projects.length} projects.
+                        </p>
+                        <p>
+                          {pending.backup.documents?.length ?? 0} original
+                          documents are included.
+                        </p>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={confirmed}
+                            onChange={(event) =>
+                              setConfirmed(event.target.checked)
+                            }
+                          />
+                          I understand this adds new copies to my account.
+                        </label>
+                      </>
+                    )}
+                    <button
+                      className="primary-button"
+                      type="button"
+                      disabled={!pending || !confirmed}
+                      onClick={() => void restore()}
+                    >
+                      {busy ? 'Working…' : 'Import backup'}
+                    </button>
+                  </fieldset>
+                </section>
+              ),
+            },
+          ]}
+        />
+        {busy && <p role="status">Working with your backup…</p>}
         {result && (
           <p role="status">
             Imported {result.conversationIds.length} chats and{' '}

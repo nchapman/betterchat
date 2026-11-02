@@ -168,6 +168,17 @@ export function LauncherDialog({
       onClose={(event) => {
         onClose?.(event);
         if (!restoreFocus || document.querySelector('dialog[open]')) return;
+        // Native close events are queued. Keep focus if it has already moved
+        // to another visible control instead of pulling it back to the opener.
+        const active = document.activeElement;
+        if (
+          active &&
+          active !== document.body &&
+          !event.currentTarget.contains(active) &&
+          active.getClientRects().length &&
+          !active.closest('[inert]')
+        )
+          return;
         if (
           opener.current?.isConnected &&
           opener.current.getClientRects().length &&

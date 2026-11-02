@@ -1,6 +1,7 @@
 import { LauncherButton, LauncherDialog } from '../../components/options-menu';
 import {
   useRef,
+  useEffect,
   useState,
   useImperativeHandle,
   type Ref,
@@ -40,6 +41,21 @@ export function ProviderSettings({
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string>();
   const [testResult, setTestResult] = useState('');
+  useEffect(() => {
+    if (!dialog.current?.open) return;
+    dialog.current.scrollTop = 0;
+    dialog.current
+      .querySelector<HTMLElement>(
+        editing === undefined
+          ? '.settings-toolbar button'
+          : 'input[name="name"]',
+      )
+      ?.focus({ preventScroll: true });
+  }, [editing]);
+  function cancelEditing() {
+    setEditing(undefined);
+    setError('');
+  }
   async function save(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -163,7 +179,7 @@ export function ProviderSettings({
             Close
           </button>
         </header>
-        <p className="field-help">
+        <p className="settings-notice">
           OpenAI-compatible endpoints. Credentials are encrypted on your server
           and never returned.{' '}
           {canManage
@@ -171,106 +187,129 @@ export function ProviderSettings({
             : 'Only the instance owner can configure endpoints. Shared connections are available to you.'}
         </p>
         {loadError && <p role="alert">{loadError}</p>}
-        <button
-          type="button"
-          className="text-button"
-          disabled={busy}
-          onClick={onReload}
-        >
-          Refresh connections
-        </button>
-        {!providers && !loadError && <p>Loading connections…</p>}
-        {providers?.length === 0 && (
-          <p>
-            No saved connections. The server default, if configured, remains
-            available.
-          </p>
-        )}
-        <ul className="provider-list">
-          {providers?.map((provider) => (
-            <li key={provider.id}>
-              <strong>{provider.name}</strong>{' '}
-              <span className="field-help">
-                {provider.scope} ·{' '}
-                {provider.hasCredentials
-                  ? 'credentials saved'
-                  : 'no credentials'}
-              </span>
-              <div className="chat-actions">
+        {editing === undefined && (
+          <>
+            <div className="settings-toolbar">
+              {canManage && (
                 <button
                   type="button"
+                  className="primary-button"
                   disabled={busy}
-                  className="text-button"
-                  onClick={() => void test(provider)}
+                  onClick={() => {
+                    setEditing(null);
+                    setConfirmDelete(undefined);
+                    setError('');
+                    setTestResult('');
+                  }}
                 >
-                  Test discovery {provider.name}
+                  Add connection
                 </button>
-                {provider.canManage && (
-                  <>
+              )}
+              <button
+                type="button"
+                className="text-button"
+                aria-label="Refresh connections"
+                disabled={busy}
+                onClick={onReload}
+              >
+                Refresh
+              </button>
+            </div>
+            {!providers && !loadError && <p>Loading connections…</p>}
+            {providers?.length === 0 && (
+              <p>
+                No saved connections. The server default, if configured, remains
+                available.
+              </p>
+            )}
+            <ul className="settings-entity-list">
+              {providers?.map((provider) => (
+                <li key={provider.id} className="settings-entity-row">
+                  <strong>{provider.name}</strong>
+                  <p className="settings-meta">
+                    {provider.scope === 'personal' ? 'Personal' : 'Shared'} ·{' '}
+                    {provider.hasCredentials
+                      ? 'Credentials saved'
+                      : 'No credentials'}
+                  </p>
+                  <div className="settings-entity-actions">
                     <button
                       type="button"
                       disabled={busy}
-                      className="text-button"
-                      onClick={() => {
-                        setEditing(provider);
-                        setError('');
-                        setTestResult('');
-                      }}
+                      aria-label={`Test discovery ${provider.name}`}
+                      onClick={() => void test(provider)}
                     >
-                      Edit {provider.name}
+                      Test discovery
                     </button>
-                    {confirmDelete === provider.id ? (
+                    {provider.canManage && (
                       <>
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void remove(provider.id)}
+                          aria-label={`Edit ${provider.name}`}
+                          onClick={() => {
+                            setEditing(provider);
+                            setConfirmDelete(undefined);
+                            setError('');
+                            setTestResult('');
+                          }}
                         >
-                          Confirm delete connection
+                          Edit
                         </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          className="text-button"
-                          onClick={() => setConfirmDelete(undefined)}
-                        >
-                          Keep connection
-                        </button>
+                        {confirmDelete === provider.id ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="danger-button"
+                              onClick={() => void remove(provider.id)}
+                            >
+                              Confirm delete connection
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="text-button"
+                              onClick={() => setConfirmDelete(undefined)}
+                            >
+                              Keep connection
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="danger-button"
+                            aria-label={`Delete ${provider.name}`}
+                            onClick={() => setConfirmDelete(provider.id)}
+                          >
+                            Delete
+                          </button>
+                        )}
                       </>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className="text-button"
-                        onClick={() => setConfirmDelete(provider.id)}
-                      >
-                        Delete {provider.name}
-                      </button>
                     )}
-                  </>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-        {canManage && editing === undefined && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setEditing(null);
-              setError('');
-            }}
-          >
-            Add connection
-          </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
         {canManage && editing !== undefined && (
           <form
             key={editing?.id ?? 'new'}
             onSubmit={(event) => void save(event)}
           >
-            <h3>{editing ? 'Edit connection' : 'New connection'}</h3>
+            <div className="settings-toolbar">
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={cancelEditing}
+              >
+                Back to connections
+              </button>
+              <h3>{editing ? 'Edit connection' : 'New connection'}</h3>
+            </div>
             <fieldset disabled={busy}>
               <label>
                 Connection name
@@ -324,7 +363,7 @@ export function ProviderSettings({
                   }
                 />
               </label>
-              <details>
+              <details className="settings-disclosure">
                 <summary>Advanced headers</summary>
                 <label>
                   Custom headers (JSON)
@@ -346,17 +385,14 @@ export function ProviderSettings({
                   key and all custom headers
                 </label>
               )}
-              <div className="chat-actions">
+              <div className="settings-form-actions">
                 <button type="submit">
                   {busy ? 'Saving…' : 'Save connection'}
                 </button>
                 <button
                   type="button"
                   className="text-button"
-                  onClick={() => {
-                    setEditing(undefined);
-                    setError('');
-                  }}
+                  onClick={cancelEditing}
                 >
                   Cancel editing
                 </button>

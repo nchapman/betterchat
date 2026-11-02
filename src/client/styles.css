@@ -305,6 +305,46 @@ button:disabled:hover {
   border-radius: 0.85rem;
   background: color-mix(in srgb, var(--surface), var(--tint) 24%);
 }
+.connection-summary > summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding-block: 0.5rem;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+.connection-summary > summary::before {
+  content: '▸';
+}
+.connection-summary[open] > summary::before {
+  content: '▾';
+}
+.connection-summary > summary span {
+  color: var(--muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.connection-summary[open] > summary {
+  margin-bottom: 1rem;
+}
+.connection-card:has(.connection-summary) > .account-panel {
+  border: 0;
+  background: transparent;
+  padding: 1rem 0;
+  margin-top: 0.5rem;
+}
+.developer-access {
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.developer-access > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
 .account-panel .field-help {
   margin: 0.5rem 0 0.75rem;
 }

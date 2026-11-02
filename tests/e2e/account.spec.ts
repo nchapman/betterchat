@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { openServerConnection } from './navigation';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { richDocumentFixtures } from '../fixtures/rich-documents';
 import { ocrDocumentFixtures } from '../fixtures/ocr-documents';
@@ -118,10 +119,59 @@ test.describe.configure({ mode: 'default' });
 const setupToken = 'e2e-owner-bootstrap-token-32chars';
 const password = 'a sufficiently long password';
 
+async function startNavigationChat(page: Page) {
+  await page.goto('/');
+  await openServerConnection(page);
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account', exact: true });
+  const setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in', exact: true })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await closeChatsSidebar(account);
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Navigation must preserve this composer draft 🌱');
+  return account;
+}
+
+// Metadata reads are allowed on dialog open. Mutations (including discovery,
+// retrieval, uploads, approvals and execution) require an explicit action.
+function watchNavigationEffects(page: Page) {
+  const effects: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (
+      url.pathname.startsWith('/api/v1/') &&
+      (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()) ||
+        /\/chat\/(models|backup)$/.test(url.pathname) ||
+        (url.pathname.endsWith('/model-tools/catalog') &&
+          url.searchParams.has('connectionId')))
+    )
+      effects.push(`${request.method()} ${url.pathname}${url.search}`);
+  });
+  return effects;
+}
+
 test('scrolls history endlessly and automatically retires idle views without losing drafts, model choices or reading position', async ({
   page,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -407,11 +457,116 @@ test('scrolls history endlessly and automatically retires idle views without los
   }
 });
 
+test('removes deleted images from an unsaved selection and requires renewed consent', async ({
+  page,
+}) => {
+  const created = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/chat/conversations') &&
+      response.request().method() === 'POST',
+  );
+  const account = await startNavigationChat(page);
+  const chatId = (await (await created).json()).id;
+  const base = 'http://127.0.0.1:4176/api/v1';
+  const login = await page.request.post(`${base}/auth/login`, {
+    headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { username: 'browser_owner', password },
+  });
+  expect(login.ok()).toBe(true);
+  const headers = {
+    Authorization: `Bearer ${(await login.json()).sessionToken}`,
+  };
+  const names = [`keep-${Date.now()}.png`, `remove-${Date.now()}.png`];
+  try {
+    await openChatOptions(account, 'Documents & images');
+    const dialog = page.getByRole('dialog', {
+      name: 'Documents and knowledge',
+      exact: true,
+    });
+    const fixture = ocrDocumentFixtures()[0]!;
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
+    for (const name of names) {
+      await dialog
+        .getByLabel('Document file', { exact: true })
+        .setInputFiles({ name, mimeType: 'image/png', buffer: fixture.bytes });
+      await dialog
+        .getByRole('button', { name: 'Upload document', exact: true })
+        .click();
+      await expect(
+        dialog.getByRole('button', { name: `Delete ${name}`, exact: true }),
+      ).toBeEnabled();
+    }
+    await dialog.getByRole('tab', { name: 'Images', exact: true }).click();
+    for (const name of names)
+      await dialog
+        .getByRole('checkbox', { name: `Image pixels: ${name}`, exact: true })
+        .check();
+    const consent = dialog.getByRole('checkbox', {
+      name: 'Send selected image pixels to the model provider',
+      exact: true,
+    });
+    await consent.check();
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
+    page.once('dialog', (confirmation) => confirmation.accept());
+    await dialog
+      .getByRole('button', { name: `Delete ${names[1]}`, exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('button', { name: `Delete ${names[1]}`, exact: true }),
+    ).toHaveCount(0);
+    await dialog.getByRole('tab', { name: 'Images', exact: true }).click();
+    await expect(
+      dialog.getByRole('checkbox', {
+        name: `Image pixels: ${names[0]}`,
+        exact: true,
+      }),
+    ).toBeChecked();
+    await expect(consent).not.toBeChecked();
+    const use = dialog.getByRole('button', { name: 'Use images', exact: true });
+    await expect(use).toBeDisabled();
+    await consent.check();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/images') &&
+        response.request().method() === 'POST',
+    );
+    await use.click();
+    expect((await saved).ok()).toBe(true);
+    await dialog
+      .getByText('Review images included in future sends, edits, and retries', {
+        exact: true,
+      })
+      .click();
+    await expect(dialog.getByLabel('Active vision images')).toContainText(
+      names[0]!,
+    );
+    await expect(dialog.getByLabel('Active vision images')).not.toContainText(
+      names[1]!,
+    );
+  } finally {
+    // These flows share the owner database; leave no selected-image chat for the next test.
+    await page.request.delete(`${base}/chat/conversations/${chatId}`, {
+      headers,
+    });
+    const library = await page.request.get(`${base}/chat/documents`, {
+      headers,
+    });
+    expect(library.ok()).toBe(true);
+    for (const file of await library.json()) {
+      if (names.includes(file.name))
+        await page.request.delete(`${base}/chat/documents/${file.id}`, {
+          headers,
+        });
+    }
+  }
+});
+
 test('sends consented vision pixels and preserves frozen sources after original deletion', async ({
   page,
 }) => {
   test.setTimeout(60_000);
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -496,6 +651,7 @@ test('sends consented vision pixels and preserves frozen sources after original 
     const uploaded = page.waitForResponse(
       (r) => r.url().endsWith('/documents') && r.request().method() === 'POST',
     );
+    await documents.getByRole('tab', { name: 'Upload', exact: true }).click();
     await documents.getByLabel('Document file', { exact: true }).setInputFiles({
       name: fixture.name,
       mimeType: 'image/png',
@@ -506,15 +662,17 @@ test('sends consented vision pixels and preserves frozen sources after original 
       .click();
     documentId = (await (await uploaded).json()).id;
     await documents
+      .getByRole('tab', { name: 'Documents', exact: true })
+      .click();
+    await documents
       .getByRole('checkbox', {
         name: `Select ${fixture.name}`,
         exact: true,
       })
       .check();
+    await documents.getByRole('tab', { name: 'Images', exact: true }).click();
     const vision = documents.getByRole('region', { name: 'Vision images' });
-    await expect(vision.getByLabel('Active vision images')).toContainText(
-      'No active vision images.',
-    );
+    await expect(vision).toContainText('No active vision images.');
     const useImages = vision.getByRole('button', {
       name: 'Use images',
       exact: true,
@@ -534,7 +692,12 @@ test('sends consented vision pixels and preserves frozen sources after original 
       })
       .check();
     await useImages.click();
-    await expect(vision.getByLabel('Active vision images')).toContainText(
+    await documents
+      .getByText('Review images included in future sends, edits, and retries', {
+        exact: true,
+      })
+      .click();
+    await expect(documents.getByLabel('Active vision images')).toContainText(
       fixture.name,
     );
     await documents
@@ -638,12 +801,10 @@ test('sends consented vision pixels and preserves frozen sources after original 
     await expect(composer).toHaveValue(retained);
     expect(await requestCount()).toBe(before);
     await openChatOptions(account, 'Documents & images');
-    await vision
+    await documents
       .getByRole('button', { name: 'Clear selected images', exact: true })
       .click();
-    await expect(vision.getByLabel('Active vision images')).toContainText(
-      'No active vision images.',
-    );
+    await expect(vision).toContainText('No active vision images.');
     await documents
       .getByRole('button', { name: 'Close documents', exact: true })
       .click();
@@ -678,6 +839,7 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
 }) => {
   await page.goto('/');
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -746,7 +908,7 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
   const dialog = page.getByRole('dialog', { name: 'Appearance', exact: true });
   const theme = dialog.getByRole('combobox', { name: 'Theme' });
   await expect(theme).toHaveValue('system');
-  await expect(dialog).toContainText('device setting: on');
+  await expect(dialog).toContainText('Reduced motion: On');
   await theme.selectOption('light');
   await expect.poll(background).toBe('rgb(255, 255, 255)');
   await theme.selectOption('dark');
@@ -758,7 +920,7 @@ test('persists appearance and keyboard/pointer sidebar sizing without losing the
     colorScheme: 'dark',
     reducedMotion: 'no-preference',
   });
-  await expect(dialog).toContainText('device setting: off');
+  await expect(dialog).toContainText('Reduced motion: Off');
   await expect.poll(background).toBe('rgb(33, 33, 33)');
   await theme.selectOption('light');
   await theme.press('Escape');
@@ -886,6 +1048,7 @@ test('searches the full model catalog and preserves connection-scoped favorites 
   page,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -952,6 +1115,12 @@ test('searches the full model catalog and preserves connection-scoped favorites 
   const picker = page.getByRole('dialog', { name: 'Choose a model' });
   await expect(picker).toContainText('250 matching models of 250');
   await expect(
+    picker.getByRole('region', { name: 'Favorite models' }),
+  ).toHaveCount(0);
+  await expect(
+    picker.getByRole('region', { name: 'Recent model selections' }),
+  ).toHaveCount(0);
+  await expect(
     picker.getByRole('region', { name: 'Catalog results' }).getByRole('button'),
   ).toHaveCount(50);
   await picker.getByLabel('Filter models').fill('249');
@@ -959,7 +1128,7 @@ test('searches the full model catalog and preserves connection-scoped favorites 
   await picker
     .getByRole('region', { name: 'Catalog results' })
     .getByRole('button', {
-      name: 'fixture-catalog-249 — fixture-catalog-249',
+      name: 'fixture-catalog-249',
       exact: true,
     })
     .click();
@@ -1111,6 +1280,7 @@ test('manages saved connections and preserves provider selection through reload 
   page,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -1129,8 +1299,20 @@ test('manages saved connections and preserves provider selection through reload 
     .click();
   await openSettings(account, 'AI providers');
   const dialog = page.getByRole('dialog', { name: 'Provider connections' });
+  const navigationEffects = watchNavigationEffects(page);
+  await expect(dialog.getByLabel('Connection name')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Add connection' }).click();
+  await dialog
+    .getByLabel('Connection name')
+    .fill('Discard this unsaved connection');
+  await dialog
+    .getByRole('button', { name: 'Back to connections', exact: true })
+    .click();
+  await expect(dialog.getByLabel('Connection name')).toBeHidden();
+  expect(navigationEffects).toEqual([]);
   await dialog.getByRole('button', { name: 'Add connection' }).click();
   await dialog.getByLabel('Connection name').fill('Fixture saved connection');
+  expect(navigationEffects).toEqual([]);
   await dialog.getByLabel('API base URL').fill('http://127.0.0.1:4175/v1');
   await dialog.getByLabel('Default model ID').fill('fixture-alternate');
   await dialog
@@ -1340,6 +1522,7 @@ test('manages member accounts and requires temporary-password replacement', asyn
 }) => {
   const memberUsername = `member_${crypto.randomUUID().slice(0, 8)}`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const owner = page.getByRole('region', { name: 'Account' });
@@ -1366,6 +1549,10 @@ test('manages member accounts and requires temporary-password replacement', asyn
   await expect(
     settings.getByLabel('Current password', { exact: true }),
   ).toHaveValue('');
+  await settings.getByRole('tab', { name: 'Members', exact: true }).click();
+  await settings
+    .getByRole('button', { name: 'Create member', exact: true })
+    .click();
   await settings.getByLabel('Member username').fill(memberUsername);
   await settings.getByLabel('Member display name').fill('Security Member');
   await settings
@@ -1380,6 +1567,7 @@ test('manages member accounts and requires temporary-password replacement', asyn
   const memberPage = await context.newPage();
   try {
     await memberPage.goto(page.url());
+    await openServerConnection(memberPage);
     await memberPage.getByLabel('Server URL').fill('http://127.0.0.1:4176');
     await memberPage
       .getByRole('button', { name: 'Connect', exact: true })
@@ -1491,6 +1679,7 @@ test('renames, pins, archives, searches, and exports history without losing draf
   const chatTitle = `${marker} notes`;
   const prompt = `history ${marker} search target`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -1619,6 +1808,7 @@ test('organizes project chats and sends inspectable project instructions and mod
   const prompt = `Explain project ${projectName}`;
   const instructions = `Answer concisely for ${projectName}.`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -1637,6 +1827,22 @@ test('organizes project chats and sends inspectable project instructions and mod
     .click();
   await openSettings(account, 'Projects');
   const projects = page.getByRole('dialog', { name: 'Projects', exact: true });
+  const navigationEffects = watchNavigationEffects(page);
+  await expect(projects.getByLabel('Project name')).toBeHidden();
+  await projects
+    .getByRole('button', { name: 'New project', exact: true })
+    .click();
+  await projects
+    .getByLabel('Project name')
+    .fill('Discard this unsaved project');
+  await projects
+    .getByRole('button', { name: 'Back to projects', exact: true })
+    .click();
+  await expect(projects.getByLabel('Project name')).toBeHidden();
+  expect(navigationEffects).toEqual([]);
+  await projects
+    .getByRole('button', { name: 'New project', exact: true })
+    .click();
   await projects.getByLabel('Project name').fill(projectName);
   await projects.getByLabel('Project instructions').fill(instructions);
   await projects.getByLabel('Default model ID').fill('fixture-alternate');
@@ -1702,6 +1908,9 @@ test('organizes project chats and sends inspectable project instructions and mod
     .getByRole('textbox', { name: 'Message' })
     .fill('keep this project draft');
   await openSettings(account, 'Projects');
+  await projects
+    .getByRole('button', { name: `Edit project ${projectName}`, exact: true })
+    .click();
   await projects.getByLabel('Project name').fill(`${projectName} updated`);
   await projects
     .getByLabel('Project instructions')
@@ -1715,6 +1924,12 @@ test('organizes project chats and sends inspectable project instructions and mod
       exact: true,
     }),
   ).toBeVisible();
+  await projects
+    .getByRole('button', {
+      name: `Edit project ${projectName} updated`,
+      exact: true,
+    })
+    .click();
   await projects
     .getByRole('button', { name: 'Delete project', exact: true })
     .click();
@@ -1746,6 +1961,9 @@ test('organizes project chats and sends inspectable project instructions and mod
     'keep this project draft',
   );
   await openSettings(account, 'Projects');
+  await expect(projects.getByLabel('Project name')).toHaveValue(
+    `${projectName} updated`,
+  );
   await projects
     .getByRole('button', { name: 'Delete project', exact: true })
     .click();
@@ -1824,6 +2042,7 @@ test('downloads a private text backup and safely retries an additive import with
     ],
   };
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -1882,6 +2101,7 @@ test('downloads a private text backup and safely retries an additive import with
     'projects',
     'version',
   ]);
+  await dialog.getByRole('tab', { name: 'Import', exact: true }).click();
   await dialog.getByLabel('Backup file').setInputFiles({
     name: 'invalid.json',
     mimeType: 'application/json',
@@ -1891,14 +2111,15 @@ test('downloads a private text backup and safely retries an additive import with
   await expect(
     dialog.getByRole('button', { name: 'Import backup', exact: true }),
   ).toBeDisabled();
+  await dialog.getByRole('tab', { name: 'Import', exact: true }).click();
   await dialog.getByLabel('Backup file').setInputFiles({
     name: 'backup.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(backup)),
   });
-  await expect(dialog.getByRole('status')).toHaveText(
-    'Ready to import 1 chats and 1 projects.',
-  );
+  await expect(
+    dialog.getByRole('status').filter({ hasText: /^Ready to import/ }),
+  ).toHaveText('Ready to import 1 chats and 1 projects.');
   await dialog
     .getByRole('checkbox', {
       name: 'I understand this adds new copies to my account.',
@@ -1921,7 +2142,9 @@ test('downloads a private text backup and safely retries an additive import with
   await dialog
     .getByRole('button', { name: 'Import backup', exact: true })
     .click();
-  await expect(dialog.getByRole('status')).toContainText(
+  await expect(
+    dialog.getByRole('status').filter({ hasText: /^Imported/ }),
+  ).toContainText(
     'Imported 1 chats and 1 projects. Existing chats were not changed.',
   );
   await dialog
@@ -1971,6 +2194,7 @@ test('downloads a private text backup and safely retries an additive import with
     account.getByRole('button', { name: 'Retry history', exact: true }),
   ).toBeVisible();
   await openSettings(account, 'Backup & restore');
+  await dialog.getByRole('tab', { name: 'Import', exact: true }).click();
   await dialog.getByLabel('Backup file').setInputFiles({
     name: 'backup.json',
     mimeType: 'application/json',
@@ -1984,9 +2208,9 @@ test('downloads a private text backup and safely retries an additive import with
   await dialog
     .getByRole('button', { name: 'Import backup', exact: true })
     .click();
-  await expect(dialog.getByRole('status')).toContainText(
-    'Imported 1 chats and 1 projects.',
-  );
+  await expect(
+    dialog.getByRole('status').filter({ hasText: /^Imported/ }),
+  ).toContainText('Imported 1 chats and 1 projects.');
   await dialog
     .getByRole('button', { name: 'Close backup settings', exact: true })
     .click();
@@ -2011,6 +2235,7 @@ test('resolves instructions, compacts only model context, and displays recorded 
     recent = `recent context ${marker}`,
     newest = `new context ${marker}`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' }),
@@ -2035,6 +2260,7 @@ test('resolves instructions, compacts only model context, and displays recorded 
   await global
     .getByLabel('Global instructions')
     .fill(`Global instruction ${marker}`);
+  await global.getByText('Model & generation', { exact: true }).click();
   await global.getByLabel('Temperature', { exact: true }).fill('0.2');
   await global.getByLabel('Maximum output tokens', { exact: true }).fill('64');
   await global
@@ -2070,7 +2296,11 @@ test('resolves instructions, compacts only model context, and displays recorded 
   const preview = context.getByRole('region', {
     name: 'Active context preview',
   });
+  await context
+    .getByRole('tab', { name: 'Context preview', exact: true })
+    .click();
   await expect(preview).toContainText('Instruction source: global');
+  await context.getByRole('tab', { name: 'Instructions', exact: true }).click();
   await context
     .getByRole('checkbox', {
       name: 'Override inherited instructions',
@@ -2080,6 +2310,7 @@ test('resolves instructions, compacts only model context, and displays recorded 
   await context
     .getByLabel('Conversation instructions', { exact: true })
     .fill(`Conversation instruction ${marker}`);
+  await context.getByText('Model & generation', { exact: true }).click();
   await context.getByLabel('Temperature', { exact: true }).fill('0.7');
   let failPreview = true;
   await page.route('**/api/v1/chat/conversations/*/context', (route) => {
@@ -2097,9 +2328,13 @@ test('resolves instructions, compacts only model context, and displays recorded 
   );
   await expect(preview).not.toBeVisible();
   await context
+    .getByRole('tab', { name: 'Context preview', exact: true })
+    .click();
+  await context
     .getByRole('button', { name: 'Reload context', exact: true })
     .click();
   await expect(preview).toContainText('Instruction source: conversation');
+  await context.getByRole('tab', { name: 'Compaction', exact: true }).click();
   await context
     .getByRole('combobox', { name: 'Retain context from', exact: true })
     .selectOption({ label: recent });
@@ -2114,6 +2349,9 @@ test('resolves instructions, compacts only model context, and displays recorded 
     .check();
   await context
     .getByRole('button', { name: 'Apply compaction', exact: true })
+    .click();
+  await context
+    .getByRole('tab', { name: 'Context preview', exact: true })
     .click();
   await expect(
     preview.getByText('Included messages (2)', { exact: true }),
@@ -2166,8 +2404,12 @@ test('resolves instructions, compacts only model context, and displays recorded 
       .filter({ visible: true }),
   ).toBeVisible();
   await openChatOptions(account, 'Instructions & context');
+  await context.getByRole('tab', { name: 'Compaction', exact: true }).click();
   await context
     .getByRole('button', { name: 'Restore full context', exact: true })
+    .click();
+  await context
+    .getByRole('tab', { name: 'Context preview', exact: true })
     .click();
   await expect(
     preview.getByText('Included messages (6)', { exact: true }),
@@ -2182,6 +2424,7 @@ test('resolves instructions, compacts only model context, and displays recorded 
   ).toBeVisible();
   await openSettings(account, 'Default chat settings');
   await global.getByLabel('Global instructions').fill('');
+  await global.getByText('Model & generation', { exact: true }).click();
   for (const field of [
     'Temperature',
     'Maximum output tokens',
@@ -2203,6 +2446,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
     content = 'team,budget\norbital,72\ncafé reserve,0\n',
     prompt = `Explain document budget ${marker}`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' }),
@@ -2233,6 +2477,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
     name: 'Documents and knowledge',
     exact: true,
   });
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
     name,
     mimeType: 'text/csv',
@@ -2241,10 +2486,12 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   await dialog
     .getByRole('button', { name: 'Upload document', exact: true })
     .click();
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await expect(
     dialog.getByRole('checkbox', { name: `Select ${name}`, exact: true }),
   ).toBeChecked();
   const note = `notes-${marker}.md`;
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
     name: note,
     mimeType: 'text/markdown',
@@ -2255,11 +2502,12 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   await dialog
     .getByRole('button', { name: 'Upload document', exact: true })
     .click();
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await expect(
     dialog.getByRole('checkbox', { name: `Select ${note}`, exact: true }),
   ).toBeChecked();
   await expect(dialog).toContainText(
-    'No embedding service receives your files.',
+    'no embedding service receives your files.',
   );
   const query = dialog.getByRole('textbox', {
     name: 'Find document excerpts',
@@ -2268,6 +2516,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   const preview = dialog.getByRole('region', { name: 'Document preview' });
   for (const noMatch of ['udget', '---']) {
     await query.fill(noMatch);
+    await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
     await dialog
       .getByRole('button', { name: 'Preview excerpts', exact: true })
       .click();
@@ -2281,6 +2530,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   }
   // Accent-insensitive prefixes find both files; this is not substring search.
   await query.fill('CAFE');
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await dialog
     .getByRole('button', { name: 'Preview excerpts', exact: true })
     .click();
@@ -2302,6 +2552,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
     dialog.getByRole('region', { name: 'Active document context' }),
   ).toContainText(name);
   const downloadEvent = page.waitForEvent('download');
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog
     .getByRole('button', { name: `Download ${name}`, exact: true })
     .click();
@@ -2355,13 +2606,16 @@ test('uploads private files, previews multi-document evidence, sends it explicit
     account.getByRole('button', { name: 'Inspect source: unapproved' }),
   ).toHaveCount(0);
   await openChatOptions(account, 'Documents & images');
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await expect(
     dialog.getByRole('button', { name: `Delete ${name}`, exact: true }),
   ).toBeEnabled();
   page.once('dialog', (confirmation) => confirmation.accept());
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog
     .getByRole('button', { name: `Delete ${name}`, exact: true })
     .click();
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await expect(
     dialog.getByRole('checkbox', { name: `Select ${name}`, exact: true }),
   ).toHaveCount(0);
@@ -2374,6 +2628,7 @@ test('uploads private files, previews multi-document evidence, sends it explicit
   await expect(dialog).toContainText(
     'No document excerpts are included in future requests.',
   );
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
     name: 'unsupported.doc',
     mimeType: 'application/pdf',
@@ -2453,6 +2708,7 @@ test('searches explicitly with both providers and attaches, inspects, and remove
     prompt = `Use selected web evidence ${marker}`;
   const held = `[hold] Prepare web search ${marker}`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' }),
@@ -2493,6 +2749,7 @@ test('searches explicitly with both providers and attaches, inspects, and remove
       exact: true,
     }),
     preview = dialog.getByRole('region', { name: 'Search preview' });
+  await dialog.getByRole('tab', { name: 'Search web', exact: true }).click();
   await dialog
     .getByRole('textbox', { name: 'Web query', exact: true })
     .fill(`orbit period ${marker}`);
@@ -2501,6 +2758,7 @@ test('searches explicitly with both providers and attaches, inspects, and remove
   await expect(dialog).toContainText(
     'No web sources are included in future requests.',
   );
+  await dialog.getByRole('tab', { name: 'Search web', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Search provider', exact: true })
     .selectOption('brave');
@@ -2522,6 +2780,7 @@ test('searches explicitly with both providers and attaches, inspects, and remove
   await dialog
     .getByRole('button', { name: 'Use selected sources', exact: true })
     .click();
+  await dialog.getByRole('tab', { name: /^Sources/ }).click();
   await expect(
     dialog.getByRole('region', { name: 'Active web context' }),
   ).toContainText('Brave orbital source');
@@ -2563,17 +2822,21 @@ test('searches explicitly with both providers and attaches, inspects, and remove
     }),
   ).toHaveAttribute('rel', 'noopener noreferrer');
   await openChatOptions(account, 'Search the web');
+  await dialog.getByRole('tab', { name: 'Search web', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Search provider', exact: true })
     .selectOption('parallel');
+  await dialog.getByRole('tab', { name: 'Search web', exact: true }).click();
   await dialog
     .getByRole('textbox', { name: 'Web query', exact: true })
     .fill(`[empty] ${marker}`);
   await dialog.getByRole('button', { name: 'Search web', exact: true }).click();
   await expect(preview).toContainText('No usable results.');
+  await dialog.getByRole('tab', { name: /^Sources/ }).click();
   await expect(
     dialog.getByRole('region', { name: 'Active web context' }),
   ).toContainText('Brave orbital source');
+  await dialog.getByRole('tab', { name: 'Search web', exact: true }).click();
   await dialog
     .getByRole('textbox', { name: 'Web query', exact: true })
     .fill(`[fail] ${marker}`);
@@ -2612,6 +2875,7 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
   const marker = crypto.randomUUID().slice(0, 8),
     prompt = `Use explicitly selected MCP result ${marker}`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' }),
@@ -2661,6 +2925,7 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
   await expect(
     dialog.getByLabel('Credential value', { exact: true }),
   ).toHaveValue('');
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('button', { name: 'Discover capabilities', exact: true })
     .click();
@@ -2668,15 +2933,17 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
     name: 'MCP capability catalog',
   });
   await catalog.getByText('Tool: fixture_sum', { exact: true }).click();
-  await catalog
+  await dialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await dialog
     .getByRole('checkbox', { name: 'Enable tool fixture_sum', exact: true })
     .check();
   await expect(
-    catalog.getByRole('checkbox', {
+    dialog.getByRole('checkbox', {
       name: 'Enable tool fixture_sum',
       exact: true,
     }),
   ).toBeEnabled();
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation name', exact: true })
     .selectOption('fixture_sum');
@@ -2699,14 +2966,17 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
     name: 'tool: fixture_sum',
     exact: true,
   });
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(sum).toContainText('Fixture sum: 42');
   await expect(sum).toContainText('Status: completed');
   await expect(dialog).toContainText(
     'No MCP result is included in future requests.',
   );
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation type', exact: true })
     .selectOption('resource');
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation name', exact: true })
     .selectOption('fixture://policy');
@@ -2719,15 +2989,18 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
   await dialog
     .getByRole('button', { name: 'Run approved operation', exact: true })
     .click();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(
     dialog.getByRole('region', {
       name: 'resource: fixture://policy',
       exact: true,
     }),
   ).toContainText('Fixture travel budget is 72 credits.');
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation type', exact: true })
     .selectOption('prompt');
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation name', exact: true })
     .selectOption('fixture_brief');
@@ -2743,14 +3016,20 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
   await dialog
     .getByRole('button', { name: 'Run approved operation', exact: true })
     .click();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(
-    dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
+    dialog.getByRole('region', {
+      name: 'prompt: fixture_brief',
+      exact: true,
+    }),
   ).toContainText('Summarize ORBITAL using supplied evidence.');
   const templateUri = 'notes://projects/{project}/budget',
     resourceUri = 'notes://projects/iris/budget';
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation type', exact: true })
     .selectOption('resource-template');
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation name', exact: true })
     .selectOption({ label: 'Project budget' });
@@ -2779,6 +3058,7 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
     name: `resource-template: ${templateUri}`,
     exact: true,
   });
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(templateResult).toContainText('TEMPLATE_IRIS');
   await expect(templateResult).toContainText(
     `Requested resource URI: ${resourceUri}`,
@@ -2792,6 +3072,7 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
       exact: true,
     })
     .click();
+  await dialog.getByText('Review included result', { exact: true }).click();
   await expect(
     dialog.getByRole('region', { name: 'Active MCP context' }),
   ).toContainText('TEMPLATE_IRIS');
@@ -2838,8 +3119,11 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
       .filter({ visible: true }),
   ).toContainText(`Requested resource URI: ${resourceUri}`);
   await openChatOptions(account, 'Connected tools (MCP)');
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(
-    dialog.getByRole('region', { name: 'MCP execution history' }),
+    dialog.getByRole('region', {
+      name: 'MCP execution history',
+    }),
   ).toContainText('Summarize ORBITAL');
   await dialog
     .getByRole('button', { name: 'Remove MCP context', exact: true })
@@ -2851,14 +3135,22 @@ test('discovers HTTP MCP tools/resources/templates/prompts, approves actions, an
   await dialog
     .getByRole('button', { name: 'Archive result fixture_brief', exact: true })
     .click();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(
-    dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
+    dialog.getByRole('region', {
+      name: 'prompt: fixture_brief',
+      exact: true,
+    }),
   ).toHaveCount(0);
   await dialog
     .getByRole('button', { name: 'Reload MCP history', exact: true })
     .click();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(
-    dialog.getByRole('region', { name: 'prompt: fixture_brief', exact: true }),
+    dialog.getByRole('region', {
+      name: 'prompt: fixture_brief',
+      exact: true,
+    }),
   ).toHaveCount(0);
 });
 
@@ -2866,6 +3158,7 @@ test('preserves composer and edit drafts across reloads and clears only the chos
   page,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -3056,6 +3349,7 @@ test('recovers an uncertain submission after reload without repeating the model 
   page,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -3143,6 +3437,7 @@ test('opens the command palette by keyboard, finds message text, and keeps draft
   page,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -3159,6 +3454,26 @@ test('opens the command palette by keyboard, finds message text, and keeps draft
   await account
     .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
     .click();
+  // More than eight loaded chats makes the blank-query bound observable.
+  for (let i = 0; i < 8; i++) {
+    await account
+      .getByRole('button', { name: 'New chat', exact: true })
+      .click();
+    await expect(
+      account.getByRole('button', { name: 'New chat', exact: true }),
+    ).toBeEnabled();
+    await openChatOptions(account, 'Chat details');
+    const details = page.getByRole('dialog', {
+      name: 'Chat details',
+      exact: true,
+    });
+    const recentTitle = `Palette recent ${i} ${crypto.randomUUID().slice(0, 8)}`;
+    await details.getByLabel('Chat title').fill(recentTitle);
+    await details
+      .getByRole('button', { name: 'Save title', exact: true })
+      .click();
+    await expect(details).toBeHidden();
+  }
   await account.getByRole('button', { name: 'New chat', exact: true }).click();
   await expect(
     account.getByRole('button', { name: 'New chat', exact: true }),
@@ -3193,6 +3508,40 @@ test('opens the command palette by keyboard, finds message text, and keeps draft
     exact: true,
   });
   await expect(query).toBeFocused();
+  await expect(
+    palette.getByRole('heading', { name: 'Search chats', exact: true }),
+  ).toBeVisible();
+  await expect(
+    palette
+      .getByRole('region', { name: 'Local title matches', exact: true })
+      .getByRole('button'),
+  ).toHaveCount(8);
+  await query.fill(title);
+  await expect(
+    palette.getByRole('button', { name: `Open ${title}`, exact: true }),
+  ).toBeVisible();
+  await palette
+    .getByRole('button', { name: 'Search all messages', exact: true })
+    .click();
+  const allMessages = palette.getByRole('region', {
+    name: 'All-message search results',
+    exact: true,
+  });
+  await expect(allMessages.getByRole('button')).toHaveCount(2);
+  await expect(
+    palette.getByRole('region', {
+      name: 'Local title matches',
+      includeHidden: true,
+    }),
+  ).toBeHidden();
+  await query.focus();
+  await query.press('ArrowDown');
+  await expect(allMessages.getByRole('button').first()).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(allMessages.getByRole('button').last()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(allMessages.getByRole('button').first()).toBeFocused();
+
   await page.keyboard.press('Escape');
   await expect(palette).not.toBeVisible();
   await expect(composer).toBeFocused();
@@ -3253,6 +3602,7 @@ test('sets up the owner and resumes remote authentication through bearer session
   page,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -3534,6 +3884,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     name: `${marker}-${file.name}`,
   }));
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' }),
@@ -3560,6 +3911,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     exact: true,
   });
   for (const fixture of fixtures) {
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
       name: fixture.name,
       mimeType: fixture.name.endsWith('.pdf')
@@ -3577,10 +3929,12 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
         .getByRole('region', { name: fixture.name, exact: true })
         .getByRole('status'),
     ).toHaveText('Processing: ready', { timeout: 45000 });
+    await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
     await dialog
       .getByRole('checkbox', { name: `Select ${fixture.name}`, exact: true })
       .check();
   }
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog
     .getByRole('button', {
       name: `Preview image ${fixtures[0]!.name}`,
@@ -3599,9 +3953,11 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     .getByRole('button', { name: 'Close image preview', exact: true })
     .click();
   await expect(image).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await dialog
     .getByRole('textbox', { name: 'Find document excerpts', exact: true })
     .fill('');
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await dialog
     .getByRole('button', { name: 'Preview excerpts', exact: true })
     .click();
@@ -3631,6 +3987,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     .getByRole('button', { name: 'Open chats sidebar', exact: true })
     .click();
   await openChatOptions(account, 'Documents & images');
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog
     .getByRole('button', {
       name: `Preview image ${fixtures[0]!.name}`,
@@ -3702,6 +4059,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
   await openChatOptions(account, 'Documents & images');
   for (const fixture of fixtures) {
     page.once('dialog', (d) => d.accept());
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog
       .getByRole('button', { name: `Delete ${fixture.name}`, exact: true })
       .click();
@@ -3713,6 +4071,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
     .getByRole('button', { name: 'Close documents', exact: true })
     .click();
   await openSettings(account, 'Backup & restore');
+  await backup.getByRole('tab', { name: 'Import', exact: true }).click();
   await backup.getByLabel('Backup file').setInputFiles({
     name: 'ocr-backup.json',
     mimeType: 'application/json',
@@ -3734,9 +4093,9 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
   await backup
     .getByRole('button', { name: 'Import backup', exact: true })
     .click();
-  await expect(backup.getByRole('status')).toContainText(
-    '3 documents imported.',
-  );
+  await expect(
+    backup.getByRole('status').filter({ hasText: /^Imported/ }),
+  ).toContainText('3 documents imported.');
   await backup.getByRole('button', { name: 'Close backup settings' }).click();
   await openChatOptions(account, 'Documents & images');
   for (const fixture of fixtures) {
@@ -3746,6 +4105,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
         .getByRole('status'),
     ).toHaveText('Processing: ready', { timeout: 45000 });
     const downloading = page.waitForEvent('download');
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog
       .getByRole('button', { name: `Download ${fixture.name}`, exact: true })
       .click();
@@ -3753,6 +4113,7 @@ test('extracts local OCR, previews images, cites approved text, and restores ima
       fixture.bytes,
     );
     page.once('dialog', (d) => d.accept());
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog
       .getByRole('button', { name: `Delete ${fixture.name}`, exact: true })
       .click();
@@ -3767,6 +4128,7 @@ test('keeps document selection, dialog navigation, and chat drafts usable on nar
 }) => {
   const name = `ux-${Date.now()}-a-long-filename-for-the-mission-planning-and-budget-notes.txt`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' }),
@@ -3807,6 +4169,7 @@ test('keeps document selection, dialog navigation, and chat drafts usable on nar
     name: 'Documents and knowledge',
     exact: true,
   });
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
     name,
     mimeType: 'text/plain',
@@ -3821,11 +4184,23 @@ test('keeps document selection, dialog navigation, and chat drafts usable on nar
       exact: true,
     });
   await expect(row.getByRole('status')).toHaveText('Processing: ready');
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   expect((await checkbox.boundingBox())!.width).toBeLessThanOrEqual(24);
   expect((await row.boundingBox())!.height).toBeLessThan(260);
-  await dialog
-    .getByRole('button', { name: 'Preview excerpts', exact: true })
-    .click();
+  const previewButton = dialog.getByRole('button', {
+    name: 'Preview excerpts',
+    exact: true,
+  });
+  const finalSelection = dialog
+    .getByRole('checkbox', { name: /^Select / })
+    .last();
+  expect((await previewButton.boundingBox())!.y).toBeGreaterThan(
+    (await finalSelection.boundingBox())!.y,
+  );
+  await previewButton.click();
+  await expect(
+    dialog.getByRole('region', { name: 'Document preview', exact: true }),
+  ).toBeFocused();
   const approval = dialog.getByRole('checkbox', {
       name: 'Store these excerpts and send them to this chat’s model',
       exact: true,
@@ -3895,6 +4270,7 @@ test('keeps document selection, dialog navigation, and chat drafts usable on nar
   expect(sidebar.x + sidebar.width).toBeLessThanOrEqual(viewport.width);
   await openChatOptions(account, 'Documents & images');
   page.once('dialog', (d) => d.accept());
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog
     .getByRole('button', { name: `Delete ${name}`, exact: true })
     .click();
@@ -3922,6 +4298,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
     name: `${marker}-${fixture.name}`,
   }));
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -3948,6 +4325,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
     exact: true,
   });
   for (const fixture of fixtures) {
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
       name: fixture.name,
       mimeType: 'application/octet-stream',
@@ -3961,10 +4339,12 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
         .getByRole('region', { name: fixture.name, exact: true })
         .getByRole('status'),
     ).toHaveText('Processing: ready', { timeout: 20_000 });
+    await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
     await dialog
       .getByRole('checkbox', { name: `Select ${fixture.name}`, exact: true })
       .check();
     const downloading = page.waitForEvent('download');
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog
       .getByRole('button', { name: `Download ${fixture.name}`, exact: true })
       .click();
@@ -3972,6 +4352,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
     expect(downloaded.suggestedFilename()).toBe(fixture.name);
     expect(await readFile((await downloaded.path())!)).toEqual(fixture.bytes);
   }
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await dialog
     .getByRole('button', { name: 'Preview excerpts', exact: true })
     .click();
@@ -4039,6 +4420,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   await openChatOptions(account, 'Documents & images');
   for (const fixture of fixtures) {
     page.once('dialog', (confirmation) => confirmation.accept());
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog
       .getByRole('button', { name: `Delete ${fixture.name}`, exact: true })
       .click();
@@ -4050,6 +4432,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
     .getByRole('button', { name: 'Close documents', exact: true })
     .click();
   await openSettings(account, 'Backup & restore');
+  await backupDialog.getByRole('tab', { name: 'Import', exact: true }).click();
   await backupDialog.getByLabel('Backup file').setInputFiles({
     name: 'rich-backup.json',
     mimeType: 'application/json',
@@ -4074,9 +4457,9 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   await backupDialog
     .getByRole('button', { name: 'Import backup', exact: true })
     .click();
-  await expect(backupDialog.getByRole('status')).toContainText(
-    '3 documents imported.',
-  );
+  await expect(
+    backupDialog.getByRole('status').filter({ hasText: /^Imported/ }),
+  ).toContainText('3 documents imported.');
   await backupDialog
     .getByRole('button', { name: 'Close backup settings', exact: true })
     .click();
@@ -4087,10 +4470,12 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
         .getByRole('region', { name: fixture.name, exact: true })
         .getByRole('status'),
     ).toHaveText('Processing: ready', { timeout: 20_000 });
+    await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
     await dialog
       .getByRole('checkbox', { name: `Select ${fixture.name}`, exact: true })
       .check();
     const downloading = page.waitForEvent('download');
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog
       .getByRole('button', { name: `Download ${fixture.name}`, exact: true })
       .click();
@@ -4098,6 +4483,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
       fixture.bytes,
     );
   }
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await dialog
     .getByRole('button', { name: 'Preview excerpts', exact: true })
     .click();
@@ -4106,6 +4492,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
     await expect(preview).toContainText(fixture.text);
   // Failed jobs keep originals and can be retried without another upload.
   const malformed = `${marker}-malformed.pdf`;
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   await dialog.getByLabel('Document file', { exact: true }).setInputFiles({
     name: malformed,
     mimeType: 'application/pdf',
@@ -4118,7 +4505,9 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   await expect(failed.getByRole('status')).toHaveText('Processing: failed', {
     timeout: 20_000,
   });
+  await dialog.getByRole('tab', { name: 'Documents', exact: true }).click();
   await expect(failed.getByRole('checkbox')).toBeDisabled();
+  await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
   const retried = page.waitForResponse(
     (response) =>
       response.url().endsWith('/retry') &&
@@ -4133,6 +4522,7 @@ test('processes PDF and Office files, consents to evidence, and restores exact b
   });
   for (const name of [...fixtures.map((fixture) => fixture.name), malformed]) {
     page.once('dialog', (confirmation) => confirmation.accept());
+    await dialog.getByRole('tab', { name: 'Upload', exact: true }).click();
     await dialog
       .getByRole('button', { name: `Delete ${name}`, exact: true })
       .click();
@@ -4147,6 +4537,7 @@ test('reads a public URL only with explicit consent and preserves frozen extract
   request,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' });
@@ -4196,6 +4587,7 @@ test('reads a public URL only with explicit consent and preserves frozen extract
     exact: true,
   });
   const active = dialog.getByRole('region', { name: 'Active web context' });
+  await dialog.getByRole('tab', { name: 'Read URL', exact: true }).click();
   await dialog
     .getByLabel('Public URL', { exact: true })
     .fill('http://127.0.0.1/');
@@ -4205,6 +4597,7 @@ test('reads a public URL only with explicit consent and preserves frozen extract
   await dialog.getByRole('button', { name: 'Read URL', exact: true }).click();
   await rejected;
   await expect(dialog.getByRole('alert')).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Read URL', exact: true }).click();
   await dialog
     .getByLabel('Public URL', { exact: true })
     .fill('https://example.com/');
@@ -4227,6 +4620,7 @@ test('reads a public URL only with explicit consent and preserves frozen extract
     })
     .check();
   await use.click();
+  await dialog.getByRole('tab', { name: /^Sources/ }).click();
   await expect(active).toContainText('URL reading fixture');
   await dialog.getByRole('button', { name: 'Close web search' }).click();
   await expect(composer).toHaveValue(prompt);
@@ -4234,7 +4628,9 @@ test('reads a public URL only with explicit consent and preserves frozen extract
   await login();
   await expect(composer).toHaveValue(prompt);
   await open();
+  await dialog.getByRole('tab', { name: /^Sources/ }).click();
   await expect(active).toContainText('URL reading fixture');
+  await dialog.getByRole('tab', { name: /^Sources/ }).click();
   await expect(active).toContainText('Requested URL: https://example.com/');
   await dialog.getByRole('button', { name: 'Close web search' }).click();
   await account
@@ -4290,6 +4686,7 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
   const marker = crypto.randomUUID().slice(0, 8),
     prompt = `Use OAuth fixture result ${marker}`;
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account' }),
@@ -4355,6 +4752,7 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
   await expect(
     dialog.getByText('MCP authorized for your account.', { exact: false }),
   ).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('button', { name: 'Discover capabilities', exact: true })
     .click();
@@ -4362,12 +4760,14 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
     name: 'MCP capability catalog',
   });
   await catalog.getByText('Tool: oauth_identity', { exact: true }).click();
-  await catalog
+  await dialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await dialog
     .getByRole('checkbox', { name: 'Enable tool oauth_identity', exact: true })
     .check();
   await expect(
     dialog.getByText('MCP authorized for your account.', { exact: false }),
   ).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Operation name', exact: true })
     .selectOption('oauth_identity');
@@ -4384,6 +4784,7 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
     name: 'tool: oauth_identity',
     exact: true,
   });
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
   await expect(result).toContainText(
     'OAuth fixture subject fixture-user budget 149 code OAUTH_IRIS',
   );
@@ -4396,6 +4797,7 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
       exact: true,
     })
     .click();
+  await dialog.getByText('Review included result', { exact: true }).click();
   await expect(
     dialog.getByRole('region', { name: 'Active MCP context' }),
   ).toContainText('OAUTH_IRIS');
@@ -4415,6 +4817,7 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
   expect(recorded).toContain('OAUTH_IRIS');
   // Actual token redaction and encrypted storage are asserted by the service tests.
   await openChatOptions(account, 'Connected tools (MCP)');
+  await dialog.getByRole('tab', { name: 'Connections', exact: true }).click();
   await dialog
     .getByRole('button', { name: 'Disconnect MCP authorization', exact: true })
     .click();
@@ -4422,12 +4825,17 @@ test('OAuth popup preserves parent session and draft, explicitly attaches identi
     dialog.getByRole('region', { name: 'MCP authorization status' }),
   ).toContainText('MCP is not authorized for your account.');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
   await expect(
     dialog.getByRole('button', { name: 'Discover capabilities', exact: true }),
   ).toBeDisabled();
-  await expect(
-    dialog.getByRole('button', { name: 'Run approved operation', exact: true }),
-  ).toBeDisabled();
+  const unavailableOperation = dialog.getByRole('button', {
+    name: 'Run approved operation',
+    exact: true,
+    includeHidden: true,
+  });
+  await expect(unavailableOperation).toBeHidden();
+  await expect(unavailableOperation).toBeDisabled();
 });
 
 test('model tools require inspected selection and per-call approval, preserve drafts, and never execute denial or Stop', async ({
@@ -4438,6 +4846,7 @@ test('model tools require inspected selection and per-call approval, preserve dr
   const marker = crypto.randomUUID().slice(0, 8);
   const base = 'http://127.0.0.1:4176/api/v1';
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account', exact: true });
@@ -4712,6 +5121,7 @@ test('progressive workspace hides secondary controls, supports keyboard launcher
   browserName,
 }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const account = page.getByRole('region', { name: 'Account', exact: true });
@@ -5010,4 +5420,588 @@ test('progressive workspace hides secondary controls, supports keyboard launcher
     expect(box!.x + box!.width).toBeLessThanOrEqual(375);
   }
   await expect(composer).toHaveValue(draft);
+});
+
+test('dismissing a project editor preserves its unsaved fields', async ({
+  page,
+}) => {
+  const account = await startNavigationChat(page);
+  await openSettings(account, 'Projects');
+  const dialog = page.getByRole('dialog', { name: 'Projects', exact: true });
+  await dialog
+    .getByRole('button', { name: 'New project', exact: true })
+    .click();
+  await dialog
+    .getByLabel('Project name', { exact: true })
+    .fill('Unsaved project');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await openSettings(account, 'Projects');
+  await expect(dialog.getByLabel('Project name', { exact: true })).toHaveValue(
+    'Unsaved project',
+  );
+  await dialog
+    .getByRole('button', { name: 'Close projects', exact: true })
+    .click();
+  await openSettings(account, 'Projects');
+  await expect(dialog.getByLabel('Project name', { exact: true })).toHaveValue(
+    'Unsaved project',
+  );
+});
+
+test('account task tabs retain unsaved profile, password and member drafts without submitting them', async ({
+  page,
+}) => {
+  const account = await startNavigationChat(page);
+  const effects = watchNavigationEffects(page);
+  await openSettings(account, 'Account & security');
+  const dialog = page.getByRole('dialog', {
+    name: 'Account settings',
+    exact: true,
+  });
+  await expect(dialog.getByRole('tabpanel')).toHaveCount(1);
+  await expect(
+    dialog.getByRole('tabpanel', { includeHidden: true }),
+  ).toHaveCount(2);
+  await expect(dialog.getByLabel('Member username')).toBeHidden();
+  await dialog
+    .getByLabel('Display name', { exact: true })
+    .fill('Unsaved profile');
+  await dialog
+    .getByLabel('Current password', { exact: true })
+    .fill('unsaved current password');
+  await dialog
+    .getByLabel('New password', { exact: true })
+    .fill('unsaved new password');
+  await dialog
+    .getByLabel('Confirm new password', { exact: true })
+    .fill('unsaved new password');
+  const own = dialog.getByRole('tab', { name: 'Your account', exact: true });
+  const members = dialog.getByRole('tab', { name: 'Members', exact: true });
+  await own.focus();
+  await own.press('ArrowRight');
+  await expect(members).toBeFocused();
+  await expect(members).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByLabel('Member username')).toBeHidden();
+  await dialog
+    .getByRole('button', { name: 'Create member', exact: true })
+    .click();
+  await expect(dialog.getByLabel('Member username')).toBeFocused();
+  await dialog.getByLabel('Member username').fill('unsaved_member');
+  await dialog.getByLabel('Member display name').fill('Unsaved member');
+  await dialog
+    .getByLabel('Temporary password', { exact: true })
+    .fill('unsaved temporary password');
+  await members.dispatchEvent('keydown', { key: 'ArrowLeft', ctrlKey: true });
+  await expect(members).toHaveAttribute('aria-selected', 'true');
+  await members.press('Home');
+  await expect(own).toBeFocused();
+  await expect(dialog.getByLabel('Display name', { exact: true })).toHaveValue(
+    'Unsaved profile',
+  );
+  await expect(
+    dialog.getByLabel('Current password', { exact: true }),
+  ).toHaveValue('unsaved current password');
+  await expect(dialog.getByLabel('New password', { exact: true })).toHaveValue(
+    'unsaved new password',
+  );
+  await expect(
+    dialog.getByLabel('Confirm new password', { exact: true }),
+  ).toHaveValue('unsaved new password');
+  await own.press('End');
+  await expect(members).toBeFocused();
+  await expect(dialog.getByLabel('Member username')).toHaveValue(
+    'unsaved_member',
+  );
+  await expect(dialog.getByLabel('Member display name')).toHaveValue(
+    'Unsaved member',
+  );
+  await expect(
+    dialog.getByLabel('Temporary password', { exact: true }),
+  ).toHaveValue('unsaved temporary password');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const create = dialog.getByRole('button', {
+    name: 'Create member',
+    exact: true,
+  });
+  await expect(create).toBeFocused();
+  await create.click();
+  await expect(dialog.getByLabel('Member username')).toHaveValue('');
+  await expect(
+    dialog.getByLabel('Temporary password', { exact: true }),
+  ).toHaveValue('');
+  expect(effects).toEqual([]);
+  await dialog
+    .getByRole('button', { name: 'Close account settings', exact: true })
+    .click();
+  await openSettings(account, 'Account & security');
+  await expect(
+    dialog.getByLabel('Current password', { exact: true }),
+  ).toHaveValue('');
+  await expect(dialog.getByLabel('New password', { exact: true })).toHaveValue(
+    '',
+  );
+  await expect(
+    dialog.getByLabel('Confirm new password', { exact: true }),
+  ).toHaveValue('');
+  await members.click();
+  await expect(
+    dialog.getByLabel('Temporary password', { exact: true }),
+  ).toHaveValue('');
+  await dialog
+    .getByRole('button', { name: 'Close account settings', exact: true })
+    .click();
+  await closeChatsSidebar(account);
+  await expect(
+    account.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toHaveValue('Navigation must preserve this composer draft 🌱');
+  expect(effects).toEqual([]);
+});
+
+test('context, document and web task tabs preserve drafts without executing, retrieving, uploading or sharing', async ({
+  page,
+}) => {
+  const account = await startNavigationChat(page);
+  const effects = watchNavigationEffects(page);
+  await openChatOptions(account, 'Instructions & context');
+  const context = page.getByRole('dialog', {
+    name: 'Context and instructions',
+    exact: true,
+  });
+  await context
+    .getByLabel('Override inherited instructions', { exact: true })
+    .check();
+  await context
+    .getByRole('textbox', { name: 'Conversation instructions', exact: true })
+    .fill('Unsaved instructions');
+  await context.getByText('Model & generation', { exact: true }).click();
+  await context
+    .getByRole('textbox', { name: 'Conversation model default', exact: true })
+    .fill('unsaved-model');
+  await context
+    .getByRole('spinbutton', { name: 'Temperature', exact: true })
+    .fill('0.6');
+  await context.getByRole('tab', { name: 'Compaction', exact: true }).click();
+  await context
+    .getByRole('textbox', { name: 'Earlier context summary', exact: true })
+    .fill('Unsaved summary');
+  await context
+    .getByLabel(
+      'Replace earlier model context with this summary; keep the transcript.',
+      { exact: true },
+    )
+    .check();
+  await context
+    .getByRole('tab', { name: 'Context preview', exact: true })
+    .click();
+  await expect(
+    context.getByRole('region', { name: 'Active context preview' }),
+  ).not.toContainText('Unsaved instructions');
+  await context.getByRole('tab', { name: 'Instructions', exact: true }).click();
+  await expect(
+    context.getByRole('textbox', {
+      name: 'Conversation instructions',
+      exact: true,
+    }),
+  ).toHaveValue('Unsaved instructions');
+  await expect(
+    context.getByRole('textbox', {
+      name: 'Conversation model default',
+      exact: true,
+    }),
+  ).toHaveValue('unsaved-model');
+  await expect(
+    context.getByRole('spinbutton', { name: 'Temperature', exact: true }),
+  ).toHaveValue('0.6');
+  await context.getByRole('tab', { name: 'Compaction', exact: true }).click();
+  await expect(
+    context.getByRole('textbox', {
+      name: 'Earlier context summary',
+      exact: true,
+    }),
+  ).toHaveValue('Unsaved summary');
+  await expect(
+    context.getByLabel(
+      'Replace earlier model context with this summary; keep the transcript.',
+      { exact: true },
+    ),
+  ).toBeChecked();
+  await expect(
+    context.getByRole('button', { name: 'Apply compaction', exact: true }),
+  ).toBeDisabled();
+  await context
+    .getByRole('button', { name: 'Close context', exact: true })
+    .click();
+
+  await openChatOptions(account, 'Documents & images');
+  const documents = page.getByRole('dialog', {
+    name: 'Documents and knowledge',
+    exact: true,
+  });
+  await documents
+    .getByRole('textbox', { name: 'Find document excerpts', exact: true })
+    .fill('Unsaved excerpt query');
+  await documents.getByRole('tab', { name: 'Upload', exact: true }).click();
+  await documents.getByLabel('Document file', { exact: true }).setInputFiles({
+    name: 'not-uploaded.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Must stay in the browser'),
+  });
+  await documents.getByRole('tab', { name: 'Images', exact: true }).click();
+  await documents
+    .getByLabel('Send selected image pixels to the model provider', {
+      exact: true,
+    })
+    .check();
+  await expect(
+    documents.getByRole('button', { name: 'Use images', exact: true }),
+  ).toBeDisabled();
+  await documents.getByRole('tab', { name: 'Documents', exact: true }).click();
+  await expect(
+    documents.getByRole('textbox', {
+      name: 'Find document excerpts',
+      exact: true,
+    }),
+  ).toHaveValue('Unsaved excerpt query');
+  await expect(
+    documents.getByRole('button', { name: 'Preview excerpts', exact: true }),
+  ).toBeDisabled();
+  await documents.getByRole('tab', { name: 'Upload', exact: true }).click();
+  expect(
+    await documents
+      .getByLabel('Document file', { exact: true })
+      .evaluate((input) => (input as HTMLInputElement).files?.[0]?.name),
+  ).toBe('not-uploaded.txt');
+  await expect(
+    documents.getByRole('button', { name: 'Upload document', exact: true }),
+  ).toBeEnabled();
+  await documents.getByRole('tab', { name: 'Images', exact: true }).click();
+  await expect(
+    documents.getByLabel('Send selected image pixels to the model provider', {
+      exact: true,
+    }),
+  ).toBeChecked();
+  await documents
+    .getByRole('button', { name: 'Close documents', exact: true })
+    .click();
+
+  await openChatOptions(account, 'Search the web');
+  const web = page.getByRole('dialog', {
+    name: 'Web search and sources',
+    exact: true,
+  });
+  await web
+    .getByRole('textbox', { name: 'Web query', exact: true })
+    .fill('Unsaved search query');
+  await web
+    .getByRole('combobox', { name: 'Search provider', exact: true })
+    .selectOption('brave');
+  await web.getByRole('tab', { name: 'Read URL', exact: true }).click();
+  await web
+    .getByRole('textbox', { name: 'Public URL', exact: true })
+    .fill('https://example.com/unsent');
+  await web.getByRole('tab', { name: /^Sources/ }).click();
+  await expect(
+    web.getByText('No web sources are included in future requests.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await web.getByRole('tab', { name: 'Search web', exact: true }).click();
+  await expect(
+    web.getByRole('textbox', { name: 'Web query', exact: true }),
+  ).toHaveValue('Unsaved search query');
+  await expect(
+    web.getByRole('combobox', { name: 'Search provider', exact: true }),
+  ).toHaveValue('brave');
+  await web.getByRole('tab', { name: 'Read URL', exact: true }).click();
+  await expect(
+    web.getByRole('textbox', { name: 'Public URL', exact: true }),
+  ).toHaveValue('https://example.com/unsent');
+  await expect(
+    web.getByRole('region', { name: /^(Search preview|URL reading preview)$/ }),
+  ).toHaveCount(0);
+  await web
+    .getByRole('button', { name: 'Close web search', exact: true })
+    .click();
+  await expect(
+    account.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toHaveValue('Navigation must preserve this composer draft 🌱');
+  expect(effects).toEqual([]);
+});
+
+test('MCP tabs preserve connection and approved-operation drafts without discovery or execution on navigation', async ({
+  page,
+}) => {
+  const account = await startNavigationChat(page);
+  const effects = watchNavigationEffects(page);
+  await openChatOptions(account, 'Connected tools (MCP)');
+  const dialog = page.getByRole('dialog', {
+    name: 'MCP servers and actions',
+    exact: true,
+  });
+  const name = `Navigation MCP ${crypto.randomUUID().slice(0, 8)}`;
+  await dialog
+    .getByRole('textbox', { name: 'MCP server name', exact: true })
+    .fill(name);
+  await dialog
+    .getByRole('textbox', { name: 'MCP endpoint', exact: true })
+    .fill('http://127.0.0.1:4178/mcp');
+  await dialog
+    .getByLabel('Credential value', { exact: true })
+    .fill('Bearer fixture-mcp-secret');
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
+  const unavailableOperation = dialog.getByRole('button', {
+    name: 'Run approved operation',
+    exact: true,
+    includeHidden: true,
+  });
+  await expect(unavailableOperation).toBeHidden();
+  await expect(unavailableOperation).toBeDisabled();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await expect(
+    dialog.getByRole('textbox', { name: 'MCP server name', exact: true }),
+  ).toHaveValue(name);
+  await expect(
+    dialog.getByRole('textbox', { name: 'MCP endpoint', exact: true }),
+  ).toHaveValue('http://127.0.0.1:4178/mcp');
+  await expect(
+    dialog.getByLabel('Credential value', { exact: true }),
+  ).toHaveValue('Bearer fixture-mcp-secret');
+  expect(effects).toEqual([]);
+  await dialog
+    .getByRole('button', { name: 'Save MCP connection', exact: true })
+    .click();
+  await expect(
+    dialog.getByLabel('Credential value', { exact: true }),
+  ).toHaveValue('');
+  expect(effects).toHaveLength(1);
+  expect(effects[0]).toBe('POST /api/v1/chat/mcp/connections');
+  effects.length = 0;
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
+  await expect(
+    dialog.getByRole('region', { name: 'MCP capability catalog', exact: true }),
+  ).toHaveCount(0);
+  expect(effects).toEqual([]);
+  await dialog
+    .getByRole('button', { name: 'Discover capabilities', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'MCP capability catalog', exact: true }),
+  ).toContainText('Advertised capabilities loaded.');
+  expect(effects).toHaveLength(1);
+  expect(effects[0]).toMatch(
+    /^POST \/api\/v1\/chat\/mcp\/connections\/[^/]+\/catalog$/,
+  );
+  effects.length = 0;
+  await dialog
+    .getByRole('combobox', { name: 'Operation type', exact: true })
+    .selectOption('prompt');
+  await dialog
+    .getByRole('combobox', { name: 'Operation name', exact: true })
+    .selectOption('fixture_brief');
+  await dialog
+    .getByRole('textbox', { name: 'Operation arguments (JSON)', exact: true })
+    .fill('{"topic":"UNSENT"}');
+  await dialog
+    .getByLabel('Approve this one operation on the selected server', {
+      exact: true,
+    })
+    .check();
+  await dialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
+  await expect(
+    dialog.getByRole('combobox', { name: 'Operation type', exact: true }),
+  ).toHaveValue('prompt');
+  await expect(
+    dialog.getByRole('combobox', { name: 'Operation name', exact: true }),
+  ).toHaveValue('fixture_brief');
+  await expect(
+    dialog.getByRole('textbox', {
+      name: 'Operation arguments (JSON)',
+      exact: true,
+    }),
+  ).toHaveValue('{"topic":"UNSENT"}');
+  await expect(
+    dialog.getByLabel('Approve this one operation on the selected server', {
+      exact: true,
+    }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByRole('button', { name: 'Run approved operation', exact: true }),
+  ).toBeEnabled();
+  expect(effects).toEqual([]);
+  // Editing arguments still invalidates approval after a round trip through tabs.
+  await dialog
+    .getByRole('textbox', { name: 'Operation arguments (JSON)', exact: true })
+    .fill('{"topic":"CHANGED"}');
+  await expect(
+    dialog.getByLabel('Approve this one operation on the selected server', {
+      exact: true,
+    }),
+  ).not.toBeChecked();
+  await expect(
+    dialog.getByRole('button', { name: 'Run approved operation', exact: true }),
+  ).toBeDisabled();
+  expect(effects).toEqual([]);
+  // Explicitly start one slow operation; changing tasks must neither cancel it
+  // nor hide the only way to cancel it. No navigation may replay the action.
+  await dialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await dialog.getByLabel('Enable tool fixture_delay', { exact: true }).check();
+  await expect(
+    dialog.getByLabel('Enable tool fixture_delay', { exact: true }),
+  ).toBeEnabled();
+  await dialog.getByRole('tab', { name: 'Run operation', exact: true }).click();
+  await dialog
+    .getByRole('combobox', { name: 'Operation type', exact: true })
+    .selectOption('tool');
+  await dialog
+    .getByRole('combobox', { name: 'Operation name', exact: true })
+    .selectOption('fixture_delay');
+  await dialog
+    .getByLabel('Approve this one operation on the selected server', {
+      exact: true,
+    })
+    .check();
+  effects.length = 0;
+  const executed = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/chat/mcp/executions') &&
+      response.request().method() === 'POST',
+  );
+  await dialog
+    .getByRole('button', { name: 'Run approved operation', exact: true })
+    .click();
+  const active = dialog.getByRole('region', {
+    name: 'Active MCP operations',
+    exact: true,
+  });
+  await expect(active).toBeVisible();
+  await expect(active).toContainText(
+    'cannot guarantee a remote action did not complete',
+  );
+  for (const section of ['Connections', 'History']) {
+    await dialog.getByRole('tab', { name: section, exact: true }).click();
+    await expect(
+      active.getByRole('button', {
+        name: 'Cancel active MCP operation',
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
+  expect(effects).toEqual(['POST /api/v1/chat/mcp/executions']);
+  await active
+    .getByRole('button', { name: 'Cancel active MCP operation', exact: true })
+    .click();
+  expect((await executed).ok()).toBe(true);
+  await expect(
+    dialog.getByRole('region', { name: 'tool: fixture_delay', exact: true }),
+  ).toContainText('Status: cancelled');
+  await dialog.getByRole('tab', { name: 'Connections', exact: true }).click();
+  await expect(
+    dialog.getByRole('region', { name: 'MCP recovery notice', exact: true }),
+  ).toBeVisible();
+  expect(effects).toHaveLength(2);
+  expect(effects[1]).toMatch(
+    /^POST \/api\/v1\/chat\/mcp\/executions\/[^/]+\/cancel$/,
+  );
+  effects.length = 0;
+  await dialog.getByRole('button', { name: 'Close MCP', exact: true }).click();
+  await openChatOptions(account, 'Tools for this chat');
+  const tools = page.getByRole('dialog', {
+    name: 'Model tool selection',
+    exact: true,
+  });
+  const catalog = tools.getByRole('combobox', {
+    name: 'Tool catalog',
+    exact: true,
+  });
+  await catalog.selectOption({ label: name });
+  await expect(
+    tools.getByRole('button', {
+      name: 'Discover selected server',
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await tools
+    .getByRole('button', { name: 'Manage connected tools', exact: true })
+    .click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('tab', { name: 'History', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close MCP', exact: true }).click();
+  await expect(
+    account.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toHaveValue('Navigation must preserve this composer draft 🌱');
+  expect(effects).toEqual([]);
+});
+
+test('backup task navigation retains a locally selected file and consent without downloading or importing', async ({
+  page,
+}) => {
+  const account = await startNavigationChat(page);
+  const effects = watchNavigationEffects(page);
+  const downloads: string[] = [];
+  page.on('download', (download) =>
+    downloads.push(download.suggestedFilename()),
+  );
+  await openSettings(account, 'Backup & restore');
+  const dialog = page.getByRole('dialog', {
+    name: 'Backup and restore',
+    exact: true,
+  });
+  await expect(
+    dialog.getByRole('tab', { name: 'Download', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByLabel('Backup file')).toBeHidden();
+  await dialog.getByRole('tab', { name: 'Import', exact: true }).click();
+  await dialog.getByLabel('Backup file').setInputFiles({
+    name: 'local-only.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'betterchat.backup',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        projects: [],
+        conversations: [],
+      }),
+    ),
+  });
+  await expect(
+    dialog.getByRole('status').filter({ hasText: /^Ready to import/ }),
+  ).toContainText('Ready to import 0 chats and 0 projects.');
+  const consent = dialog.getByLabel(
+    'I understand this adds new copies to my account.',
+    { exact: true },
+  );
+  await expect(
+    dialog.getByRole('button', { name: 'Import backup', exact: true }),
+  ).toBeDisabled();
+  await consent.check();
+  await dialog.getByRole('tab', { name: 'Download', exact: true }).click();
+  await expect(
+    dialog.getByRole('button', { name: 'Download JSON backup', exact: true }),
+  ).toBeEnabled();
+  await dialog.getByRole('tab', { name: 'Import', exact: true }).click();
+  await expect(consent).toBeChecked();
+  expect(
+    await dialog
+      .getByLabel('Backup file')
+      .evaluate((input) => (input as HTMLInputElement).files?.[0]?.name),
+  ).toBe('local-only.json');
+  await expect(
+    dialog.getByRole('button', { name: 'Import backup', exact: true }),
+  ).toBeEnabled();
+  await dialog
+    .getByRole('button', { name: 'Close backup settings', exact: true })
+    .click();
+  await closeChatsSidebar(account);
+  await expect(
+    account.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toHaveValue('Navigation must preserve this composer draft 🌱');
+  expect(effects).toEqual([]);
+  expect(downloads).toEqual([]);
 });

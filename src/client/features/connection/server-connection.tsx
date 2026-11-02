@@ -106,8 +106,10 @@ export function ServerConnection() {
     connection.info.capabilities.chat;
   const settings = (
     <>
-      <div className="card-heading">
-        <h2 id="connection-heading">Your server</h2>
+      <header className={workspace ? 'dialog-header' : 'card-heading'}>
+        <h2 id="connection-heading">
+          {workspace ? 'Server connection' : 'Your server'}
+        </h2>
         <span className={`status-pill ${connection.status}`} role="status">
           <span className="status-dot" aria-hidden="true" />
           {connection.status === 'connected'
@@ -116,7 +118,16 @@ export function ServerConnection() {
               ? 'Connecting'
               : 'Unavailable'}
         </span>
-      </div>
+        {workspace && (
+          <button
+            type="button"
+            aria-label="Close settings"
+            onClick={() => settingsDialog.current?.close()}
+          >
+            Close
+          </button>
+        )}
+      </header>
       <p className="muted">
         Use this instance or connect to another BetterChat server.
       </p>
@@ -162,7 +173,7 @@ export function ServerConnection() {
         </p>
       )}
       <button type="button" className="text-button" onClick={useThisServer}>
-        Use this server
+        Use this app’s default server
       </button>
     </>
   );
@@ -178,15 +189,16 @@ export function ServerConnection() {
           ref={settingsDialog}
           aria-label="Server settings"
         >
-          <button
-            type="button"
-            className="text-button close-settings"
-            onClick={() => settingsDialog.current?.close()}
-          >
-            Close settings
-          </button>
           {settings}
         </dialog>
+      ) : connection.status === 'connected' &&
+        connection.info.capabilities.authentication ? (
+        <details className="connection-summary">
+          <summary>
+            Server connection <span>{new URL(serverUrl).host}</span>
+          </summary>
+          {settings}
+        </details>
       ) : (
         settings
       )}
@@ -204,15 +216,21 @@ export function ServerConnection() {
       {connection.status === 'connected' &&
         connection.info.capabilities.chat &&
         !accountAuthenticated && (
-          <FeatureBoundary>
-            <Suspense fallback={<p className="field-help">Loading chat…</p>}>
-              <SpikeChat
-                key={serverUrl}
-                serverUrl={serverUrl}
-                serverId={connection.info.serverId}
-              />
-            </Suspense>
-          </FeatureBoundary>
+          <details
+            className="developer-access"
+            open={!connection.info.capabilities.authentication}
+          >
+            <summary>Developer access</summary>
+            <FeatureBoundary>
+              <Suspense fallback={<p className="field-help">Loading chat…</p>}>
+                <SpikeChat
+                  key={serverUrl}
+                  serverUrl={serverUrl}
+                  serverId={connection.info.serverId}
+                />
+              </Suspense>
+            </FeatureBoundary>
+          </details>
         )}
     </section>
   );

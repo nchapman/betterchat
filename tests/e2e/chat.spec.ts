@@ -1,3 +1,4 @@
+import { openServerConnection, openDeveloperAccess } from './navigation';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { FIXTURE_REASONING } from '../fixtures/openai.js';
@@ -7,6 +8,7 @@ test.describe.configure({ mode: 'default' });
 
 const token = 'test-access-token-with-at-least-32-characters';
 async function unlock(page: Page) {
+  await openDeveloperAccess(page);
   await page.getByLabel('Spike access token').fill(token);
   await page.getByRole('button', { name: 'Open chat' }).click();
   await expect(
@@ -15,6 +17,7 @@ async function unlock(page: Page) {
 }
 async function openChat(page: Page) {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4174');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await unlock(page);
@@ -319,6 +322,7 @@ test('shows explicit reasoning separately, reconnects during reasoning, and neve
   await expect(pending.locator('pre')).toHaveText(FIXTURE_REASONING);
   await expect(pending.locator('script, img, a')).toHaveCount(0);
   await page.reload();
+  await openDeveloperAccess(page);
   await page.getByLabel('Spike access token').fill(token);
   await page.getByRole('button', { name: 'Open chat' }).click();
   await expect(status(page)).toHaveText('Receiving reasoning');
@@ -458,6 +462,7 @@ test('reloads and reconnects to a running generation on the separate backend', a
   await page.reload();
   // The access token is intentionally not persisted.
   await expect(page.getByLabel('Spike access token')).toHaveValue('');
+  await openDeveloperAccess(page);
   await page.getByLabel('Spike access token').fill(token);
   await page.getByRole('button', { name: 'Open chat' }).click();
   await expect(status(page)).toHaveText('Generating');
@@ -629,17 +634,22 @@ test('keeps the connection screen usable if the chat chunk cannot load', async (
 }) => {
   await page.route('**/assets/spike-chat-*.js', (route) => route.abort());
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4174');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByText('Developer access', { exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Chat could not load');
+  await openServerConnection(page);
   await expect(page.getByLabel('Server URL')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Reload app' })).toBeVisible();
 });
 
 test('rejects a wrong spike token without opening a chat', async ({ page }) => {
   await page.goto('/');
+  await openServerConnection(page);
   await page.getByLabel('Server URL').fill('http://127.0.0.1:4174');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await openDeveloperAccess(page);
   await page.getByLabel('Spike access token').fill('wrong-token');
   await page.getByRole('button', { name: 'Open chat' }).click();
   await expect(page.getByRole('alert')).toContainText('spike access token');

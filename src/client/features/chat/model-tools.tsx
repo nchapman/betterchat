@@ -367,6 +367,16 @@ export function ModelTools({
           aria-label="Model tool selection"
           className="provider-dialog model-tools-selection model-tools-dialog"
         >
+          <header className="dialog-header">
+            <h2>Tools for this chat</h2>
+            <button
+              type="button"
+              aria-label="Close tools"
+              onClick={() => configuration.current?.close()}
+            >
+              Close
+            </button>
+          </header>
           {onManageConnectedTools && (
             <button
               type="button"
@@ -378,10 +388,7 @@ export function ModelTools({
               Manage connected tools
             </button>
           )}
-          <h3>
-            <UiIcon name="plug" size={16} /> Tools for this chat
-          </h3>
-          <p>
+          <p className="settings-notice">
             Only selected tools are offered to the model. Every call needs your
             approval. Tools may have side effects; approved results are sent to
             the model and stored privately in this chat.
@@ -566,14 +573,6 @@ export function ModelTools({
           >
             <UiIcon name="check" size={16} />
             Save tool policy
-          </button>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => configuration.current?.close()}
-          >
-            <UiIcon name="close" size={16} />
-            Close tools
           </button>
         </LauncherDialog>
       </div>

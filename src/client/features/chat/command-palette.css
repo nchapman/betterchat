@@ -20,7 +20,7 @@
 }
 .command-palette h2 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
 }
 .command-palette form,
 .command-palette label {
@@ -40,10 +40,32 @@
   gap: 0.5rem;
 }
 .command-palette li button {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  line-height: 1.45;
+  padding: 0.65rem 0.75rem;
   width: 100%;
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.command-palette li button:hover {
+  background: var(--tint);
+  border-color: var(--border);
+}
+.command-palette h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.command-palette section > p {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.command-palette [aria-label='Commands'] > button {
+  background: var(--tint);
+  color: var(--text);
 }
 .command-palette li span {
   display: block;

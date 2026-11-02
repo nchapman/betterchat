@@ -26,14 +26,16 @@ export function AppearanceSettings() {
         aria-label="Appearance"
         onClose={() => restoreDialogFocus(dialog.current, trigger.current)}
       >
-        <button
-          type="button"
-          className="text-button close-settings"
-          onClick={() => dialog.current?.close()}
-        >
-          Close appearance
-        </button>
-        <h2>Appearance</h2>
+        <header className="dialog-header">
+          <h2>Appearance</h2>
+          <button
+            type="button"
+            aria-label="Close appearance"
+            onClick={() => dialog.current?.close()}
+          >
+            Close
+          </button>
+        </header>
         <p className="field-help">
           Applies only to this browser, across accounts and servers. No
           conversation data is stored with these preferences.
@@ -54,11 +56,13 @@ export function AppearanceSettings() {
           System follows your device’s light or dark appearance, including
           changes while this tab is open.
         </p>
-        <p className="field-help">
-          Reduced motion follows your device setting:{' '}
-          {reducedMotion ? 'on' : 'off'}. With reduced motion enabled, animated
-          transitions and smooth scrolling are disabled.
-        </p>
+        <section className="settings-section">
+          <h3>Reduced motion: {reducedMotion ? 'On' : 'Off'}</h3>
+          <p className="field-help">
+            Follows your device. When enabled, animated transitions and smooth
+            scrolling are disabled.
+          </p>
+        </section>
         {error && (
           <p role="alert" className="error-message">
             {error}

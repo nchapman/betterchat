@@ -53,6 +53,14 @@
 }
 .provider-dialog .danger-button {
   color: var(--error);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--error) 40%, var(--border));
+}
+.provider-dialog
+  p:where(:not(.field-help):not(.settings-meta):not(.settings-notice)),
+.provider-dialog li {
+  font-size: 0.875rem;
+  line-height: 1.6;
 }
 .provider-dialog label:has(> input:is([type='checkbox'], [type='radio'])) {
   display: flex;
@@ -81,6 +89,16 @@
 }
 .provider-dialog > :is(form, fieldset, section) {
   margin-block: 1.25rem;
+}
+.provider-dialog fieldset {
+  gap: 0;
+}
+.provider-dialog fieldset > label {
+  margin-top: 1rem;
+  margin-bottom: 0.35rem;
+}
+.provider-dialog fieldset > button {
+  margin-top: 1rem;
 }
 .provider-dialog legend {
   font-size: 0.9rem;

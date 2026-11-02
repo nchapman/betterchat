@@ -23,7 +23,11 @@ export function McpOAuthCallback() {
     <main>
       <h1>MCP authorization</h1>
       <p role="status">{message}</p>
-      <p>Return to BetterChat. You may close this tab.</p>
+      <p>Return to your original BetterChat tab. You may close this tab.</p>
+      <p>
+        If authorization failed, open Chat options → Connected tools (MCP),
+        select the connection, and choose Authorize MCP to start again.
+      </p>
     </main>
   );
 }

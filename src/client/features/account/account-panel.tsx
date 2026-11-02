@@ -250,9 +250,15 @@ export function AccountPanel({
   }
 
   return (
-    <section className="account-panel" aria-labelledby="account-heading">
+    <section className="account-panel" aria-label="Account">
       <div className="card-heading">
-        <h2 id="account-heading">Account</h2>
+        <h2 id="account-heading">
+          {state.status === 'login'
+            ? 'Sign in'
+            : state.status === 'setup'
+              ? 'Create your owner account'
+              : 'Account'}
+        </h2>
         {state.status === 'authenticated' && (
           <span className="status-pill">Signed in</span>
         )}
