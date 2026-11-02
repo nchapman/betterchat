@@ -2,8 +2,8 @@
 
 This is an integrated, bounded MCP slice using `@modelcontextprotocol/sdk` 1.32.1,
 not completion of Stage 5. It supports Streamable HTTP, unauthenticated or encrypted
-header credentials, tools, advertised resources/resource templates, and text
-prompts. It does **not** support OAuth, stdio, automatic model-driven tool
+header credentials or [per-user OAuth](mcp-oauth.md), tools, advertised
+resources/resource templates, and text prompts. It does **not** support stdio, automatic model-driven tool
 calls/loops, legacy SSE endpoints, or embedded MCP apps. Resource-template
 behavior and current verification are recorded in [resource templates](mcp-resource-templates.md).
 
@@ -127,3 +127,12 @@ fabricating action outcomes; restore/repair is required. Generic errors keep
 uncertainty guidance and avoid logging raw secret-bearing upstream exceptions;
 structured redacted diagnostics remain future work. Unsaved connection-form edits
 can reset on a separately saved tool toggle, as documented above.
+
+## Current OAuth verification
+
+The bounded DCR/PKCE profile is implemented and verified, including manual
+production-app authorization, explicit execution/attachment and live-model evidence.
+Current full checks pass 558 tests across 63 files, build, and 44 browser cases
+per engine (132 total). See [OAuth boundaries and evidence](mcp-oauth.md); the
+counts above describe the original explicit-MCP milestone, not the current suite.
+Third-party interoperability and automatic tool loops remain unverified/unfinished.

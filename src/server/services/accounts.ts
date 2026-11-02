@@ -6,7 +6,7 @@ import {
 } from 'node:crypto';
 import argon2 from 'argon2';
 import { and, eq, gt, lte, sql } from 'drizzle-orm';
-import { sessions, users, type UserRow } from '../db/schema.js';
+import { mcpOAuthGrants, sessions, users, type UserRow } from '../db/schema.js';
 import type { openDatabase } from '../db/database.js';
 import {
   memberInputSchema,
@@ -206,7 +206,12 @@ export class AccountService {
   }
 
   revokeUserSessions(userId: string) {
-    this.db.delete(sessions).where(eq(sessions.userId, userId)).run();
+    this.db.transaction((tx) => {
+      tx.delete(sessions).where(eq(sessions.userId, userId)).run();
+      // Security transitions must also invalidate in-flight OAuth refreshes.
+      // Re-enabling an account cannot make a revoked grant's version valid again.
+      tx.delete(mcpOAuthGrants).where(eq(mcpOAuthGrants.ownerId, userId)).run();
+    });
   }
 
   private owner(actorId: string) {

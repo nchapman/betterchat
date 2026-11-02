@@ -4056,3 +4056,156 @@ test('reads a public URL only with explicit consent and preserves frozen extract
     'Keep this draft while inspecting frozen URL evidence',
   );
 });
+
+test('OAuth popup preserves parent session and draft, explicitly attaches identity and disconnects', async ({
+  page,
+  request,
+}) => {
+  const marker = crypto.randomUUID().slice(0, 8),
+    prompt = `Use OAuth fixture result ${marker}`;
+  await page.goto('/');
+  await page.getByLabel('Server URL').fill('http://127.0.0.1:4176');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const account = page.getByRole('region', { name: 'Account' }),
+    setup = account.getByLabel('One-time setup token');
+  await expect(
+    setup.or(account.getByRole('button', { name: 'Sign in' })),
+  ).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.fill(setupToken);
+    await account.getByLabel('Display name').fill('Browser Owner');
+  }
+  await account.getByLabel('Username').fill('browser_owner');
+  await account.getByLabel('Password').fill(password);
+  await account
+    .getByRole('button', { name: /^(Create owner account|Sign in)$/ })
+    .click();
+  await account.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(
+    account.getByRole('button', { name: 'New chat', exact: true }),
+  ).toBeEnabled();
+  await expect(
+    account
+      .getByRole('button', { name: 'New conversation', exact: true })
+      .and(page.locator('[aria-current="page"]')),
+  ).toBeVisible();
+  await account
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .filter({ visible: true })
+    .fill(prompt);
+  await account
+    .getByRole('button', { name: 'MCP servers and actions', exact: true })
+    .filter({ visible: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'MCP servers and actions',
+    exact: true,
+  });
+  await dialog
+    .getByRole('textbox', { name: 'MCP server name', exact: true })
+    .fill(`OAuth fixture ${marker}`);
+  await dialog
+    .getByRole('textbox', { name: 'MCP endpoint', exact: true })
+    .fill('http://127.0.0.1:4188/mcp');
+  await dialog
+    .getByRole('combobox', { name: 'MCP authorization', exact: true })
+    .selectOption('oauth');
+  await dialog
+    .getByLabel('OAuth issuer', { exact: true })
+    .fill('http://127.0.0.1:4188');
+  await dialog.getByLabel('OAuth scopes', { exact: true }).fill('mcp:read');
+  await dialog
+    .getByRole('combobox', { name: 'MCP scope', exact: true })
+    .selectOption('shared');
+  await dialog.getByLabel('Enable MCP connection', { exact: true }).check();
+  await dialog
+    .getByRole('button', { name: 'Save MCP connection', exact: true })
+    .click();
+  const popupPromise = page.waitForEvent('popup');
+  await dialog
+    .getByRole('button', { name: 'Authorize MCP', exact: true })
+    .click();
+  const popup = await popupPromise;
+  await popup
+    .getByRole('button', { name: 'Approve fixture access', exact: true })
+    .click();
+  await expect(
+    dialog.getByText('MCP authorized for your account.', { exact: false }),
+  ).toBeVisible();
+  await dialog
+    .getByRole('button', { name: 'Discover capabilities', exact: true })
+    .click();
+  const catalog = dialog.getByRole('region', {
+    name: 'MCP capability catalog',
+  });
+  await catalog.getByText('Tool: oauth_identity', { exact: true }).click();
+  await catalog
+    .getByRole('checkbox', { name: 'Enable tool oauth_identity', exact: true })
+    .check();
+  await expect(
+    dialog.getByText('MCP authorized for your account.', { exact: false }),
+  ).toBeVisible();
+  await dialog
+    .getByRole('combobox', { name: 'Operation name', exact: true })
+    .selectOption('oauth_identity');
+  await dialog
+    .getByRole('checkbox', {
+      name: 'Approve this one operation on the selected server',
+      exact: true,
+    })
+    .check();
+  await dialog
+    .getByRole('button', { name: 'Run approved operation', exact: true })
+    .click();
+  const result = dialog.getByRole('region', {
+    name: 'tool: oauth_identity',
+    exact: true,
+  });
+  await expect(result).toContainText(
+    'OAuth fixture subject fixture-user budget 149 code OAUTH_IRIS',
+  );
+  await expect(dialog).toContainText(
+    'No MCP result is included in future requests.',
+  );
+  await result
+    .getByRole('button', {
+      name: 'Use result oauth_identity in chat',
+      exact: true,
+    })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'Active MCP context' }),
+  ).toContainText('OAUTH_IRIS');
+  await dialog.getByRole('button', { name: 'Close MCP', exact: true }).click();
+  await expect(
+    account
+      .getByRole('textbox', { name: 'Message', exact: true })
+      .filter({ visible: true }),
+  ).toHaveValue(prompt);
+  await account.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(
+    account.getByText(`Fixture: ${prompt} — done.`, { exact: true }),
+  ).toBeVisible();
+  const recorded = JSON.stringify(
+    await (await request.get('http://127.0.0.1:4175/requests')).json(),
+  );
+  expect(recorded).toContain('OAUTH_IRIS');
+  // Actual token redaction and encrypted storage are asserted by the service tests.
+  await account
+    .getByRole('button', { name: 'MCP servers and actions', exact: true })
+    .filter({ visible: true })
+    .click();
+  await dialog
+    .getByRole('button', { name: 'Disconnect MCP authorization', exact: true })
+    .click();
+  await expect(
+    dialog.getByRole('region', { name: 'MCP authorization status' }),
+  ).toContainText('MCP is not authorized for your account.');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(
+    dialog.getByRole('button', { name: 'Discover capabilities', exact: true }),
+  ).toBeDisabled();
+  await expect(
+    dialog.getByRole('button', { name: 'Run approved operation', exact: true }),
+  ).toBeDisabled();
+});

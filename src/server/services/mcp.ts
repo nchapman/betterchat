@@ -1,3 +1,4 @@
+import { McpOAuth } from './mcp-oauth.js';
 import {
   resourceTemplateVariables,
   expandResourceTemplate,
@@ -16,7 +17,12 @@ import {
   type McpExecutionInput,
   type McpContext,
 } from '../../shared/mcp.js';
-import { mcpConnections, mcpExecutions, users } from '../db/schema.js';
+import {
+  mcpConnections,
+  mcpExecutions,
+  mcpOAuthGrants,
+  users,
+} from '../db/schema.js';
 import type { openDatabase } from '../db/database.js';
 import type { SecretBox } from './secret-box.js';
 export class McpError extends Error {
@@ -49,11 +55,30 @@ export class McpService {
     { owner: string; controller: AbortController }
   >();
   private closed = false;
+  private oauth: McpOAuth;
+  oauthStart(...args: Parameters<McpOAuth['start']>) {
+    return this.oauth.start(...args);
+  }
+  oauthComplete(...args: Parameters<McpOAuth['complete']>) {
+    return this.oauth.complete(...args);
+  }
+  oauthStatus(owner: string, id: string) {
+    return this.oauth.status(owner, id);
+  }
+  oauthDisconnect(owner: string, id: string, signal: AbortSignal) {
+    return this.oauth.disconnect(owner, id, signal);
+  }
   constructor(
     private db: ReturnType<typeof openDatabase>['db'],
     private secrets: SecretBox,
     private fetcher: typeof fetch = fetch,
   ) {
+    this.oauth = new McpOAuth(
+      db,
+      secrets,
+      (owner, id) => this.connection(owner, id),
+      fetcher,
+    );
     for (const row of db.select().from(mcpExecutions).all()) {
       const record = JSON.parse(row.record) as McpExecution;
       if (record.status === 'running')
@@ -100,6 +125,9 @@ export class McpService {
       scope: row.scope,
       enabled: row.enabled,
       headerName: row.headerName,
+      authType: row.authType,
+      oauthIssuer: row.oauthIssuer,
+      oauthScopes: JSON.parse(row.oauthScopes),
       enabledTools: JSON.parse(row.enabledTools),
       hasSecret: !!row.secret,
       editable,
@@ -129,6 +157,11 @@ export class McpService {
     if (!parsed.success) throw new McpError(400, 'Invalid MCP connection.');
     const old = id ? this.connection(owner, id) : undefined;
     const value = parsed.data;
+    if (value.authType === 'oauth' && (!value.oauthIssuer || value.secret))
+      throw new McpError(
+        400,
+        'OAuth requires an issuer and does not accept a header secret.',
+      );
     if (value.clearSecret && value.secret)
       throw new McpError(400, 'Cannot both clear and replace the credential.');
     if (
@@ -152,6 +185,23 @@ export class McpService {
       throw new McpError(409, 'MCP connection limit reached.');
     const key = id ?? randomUUID();
     const row: Connection = {
+      authType: value.authType,
+      oauthIssuer: value.oauthIssuer,
+      oauthScopes: JSON.stringify(value.oauthScopes),
+      authGeneration:
+        (old?.authGeneration ?? 0) +
+        (old &&
+        (old.url !== value.url ||
+          old.enabled !== value.enabled ||
+          old.headerName !== value.headerName ||
+          !!value.secret ||
+          !!(value.clearSecret && old.secret) ||
+          old.scope !== value.scope ||
+          old.authType !== value.authType ||
+          old.oauthIssuer !== value.oauthIssuer ||
+          old.oauthScopes !== JSON.stringify(value.oauthScopes))
+          ? 1
+          : 0),
       id: key,
       ownerId: old?.ownerId ?? owner,
       name: value.name,
@@ -160,11 +210,12 @@ export class McpService {
       enabled: value.enabled,
       enabledTools: JSON.stringify(value.enabledTools),
       headerName: value.headerName,
-      secret: value.clearSecret
-        ? ''
-        : value.secret
-          ? this.secrets.seal(value.secret, key)
-          : (old?.secret ?? ''),
+      secret:
+        value.authType === 'oauth' || value.clearSecret
+          ? ''
+          : value.secret
+            ? this.secrets.seal(value.secret, key)
+            : (old?.secret ?? ''),
     };
     if (old)
       this.db
@@ -173,6 +224,13 @@ export class McpService {
         .where(eq(mcpConnections.id, key))
         .run();
     else this.db.insert(mcpConnections).values(row).run();
+    if (old && old.authGeneration !== row.authGeneration) {
+      this.oauth.invalidateConnection(key);
+      this.db
+        .delete(mcpOAuthGrants)
+        .where(eq(mcpOAuthGrants.connectionId, key))
+        .run();
+    }
     return this.summary(owner, row);
   }
   delete(owner: string, id: string): void {
@@ -182,15 +240,25 @@ export class McpService {
         403,
         'Only the instance owner can delete MCP connections.',
       );
+    this.oauth.invalidateConnection(id);
     this.db.delete(mcpConnections).where(eq(mcpConnections.id, id)).run();
   }
   private async session<T>(
     row: Connection,
     signal: AbortSignal,
-    fn: (client: Client) => Promise<T>,
+    fn: (client: Client, credentials: string[]) => Promise<T>,
+    owner: string,
   ): Promise<T> {
     const endpoint = new URL(row.url);
-    const secret = row.secret ? this.secrets.open(row.secret, row.id) : '';
+    const tokens =
+      row.authType === 'oauth'
+        ? await this.oauth.credentials(owner, row.id, signal)
+        : undefined;
+    const secret = tokens
+      ? `Bearer ${tokens.access_token}`
+      : row.secret
+        ? this.secrets.open(row.secret, row.id)
+        : '';
     const client = new Client({ name: 'betterchat', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(endpoint, {
       reconnectionOptions: {
@@ -200,13 +268,22 @@ export class McpService {
         reconnectionDelayGrowFactor: 1,
       },
       fetch: async (url, init) => {
+        if (tokens) {
+          const current = this.connection(owner, row.id);
+          if (!current.enabled || current.authGeneration !== row.authGeneration)
+            throw new McpError(409, 'OAuth configuration changed.');
+        }
         if (
           new URL(url instanceof Request ? url.url : String(url)).origin !==
-          endpoint.origin
+            endpoint.origin ||
+          (tokens &&
+            new URL(url instanceof Request ? url.url : String(url)).href !==
+              endpoint.href)
         )
           throw new McpError(502, 'Cross-origin MCP request blocked.');
         const headers = new Headers(init?.headers);
-        if (secret) headers.set(row.headerName, secret);
+        if (secret)
+          headers.set(tokens ? 'Authorization' : row.headerName, secret);
         const response = await this.fetcher(url, {
           ...init,
           headers,
@@ -217,10 +294,12 @@ export class McpService {
           ]),
         });
         if (response.status === 401 || response.status === 403) {
+          if (tokens)
+            this.oauth.rejectCredentials(owner, row.id, tokens.access_token);
           await response.body?.cancel();
           throw new McpError(
             502,
-            'MCP authentication failed. Check the configured header; OAuth is not supported.',
+            'MCP authentication failed. Check the configured header; reauthorization may be required.',
           );
         }
         if (!response.body) return response;
@@ -266,7 +345,12 @@ export class McpService {
         transport as import('@modelcontextprotocol/sdk/shared/transport.js').Transport,
         { signal, timeout: 20000 },
       );
-      return await fn(client);
+      return await fn(
+        client,
+        [tokens?.access_token, tokens?.refresh_token].filter(
+          (v): v is string => !!v,
+        ),
+      );
     } finally {
       signal.removeEventListener('abort', abort);
       await client.close().catch(() => {});
@@ -377,15 +461,18 @@ export class McpService {
       AbortSignal.timeout(20000),
     ]);
     try {
-      return await this.session(row, combined, (c) =>
-        this.discover(c, combined),
+      return await this.session(
+        row,
+        combined,
+        (c) => this.discover(c, combined),
+        owner,
       );
     } catch (error) {
       throw error instanceof McpError
         ? error
         : new McpError(
             502,
-            'MCP discovery failed. Check endpoint and authentication; OAuth is not supported.',
+            'MCP discovery failed. Check endpoint and authentication; reauthorization may be required.',
           );
     } finally {
       this.active.delete(key);
@@ -513,114 +600,127 @@ export class McpService {
         })
         .run();
       try {
-        const result = await this.session(row, signal, async (client) => {
-          // Template discovery is only required for template actions. Legacy or
-          // partial template endpoints must not block tools/resources/prompts.
-          const catalog = await this.discover(
-            client,
-            signal,
-            input.kind === 'resource-template',
-          );
-          const options = { signal, timeout: 20000 };
-          let texts: string[];
-          let isError = false;
-          if (input.kind === 'tool') {
-            if (!catalog.tools.some((t) => t.name === input.name))
-              throw new McpError(400, 'Tool not advertised.');
-            const result = await client.callTool(
-              { name: input.name, arguments: input.arguments },
-              undefined,
-              options,
+        const result = await this.session(
+          row,
+          signal,
+          async (client, credentials) => {
+            // Template discovery is only required for template actions. Legacy or
+            // partial template endpoints must not block tools/resources/prompts.
+            const catalog = await this.discover(
+              client,
+              signal,
+              input.kind === 'resource-template',
             );
-            if (!Array.isArray(result.content))
-              throw new McpError(502, 'Unsupported MCP result.');
-            texts = result.content.map((item) => {
-              if (item.type !== 'text' || typeof item.text !== 'string')
-                throw new McpError(502, 'Only text MCP results are supported.');
-              return item.text;
-            });
-            if (result.structuredContent !== undefined)
-              texts.push(
-                'Structured content (JSON):\n' +
-                  JSON.stringify(result.structuredContent),
+            const options = { signal, timeout: 20000 };
+            let texts: string[];
+            let isError = false;
+            if (input.kind === 'tool') {
+              if (!catalog.tools.some((t) => t.name === input.name))
+                throw new McpError(400, 'Tool not advertised.');
+              const result = await client.callTool(
+                { name: input.name, arguments: input.arguments },
+                undefined,
+                options,
               );
-            isError = !!result.isError;
-          } else if (
-            input.kind === 'resource' ||
-            input.kind === 'resource-template'
-          ) {
-            let uri = input.name;
-            if (input.kind === 'resource-template') {
+              if (!Array.isArray(result.content))
+                throw new McpError(502, 'Unsupported MCP result.');
+              texts = result.content.map((item) => {
+                if (item.type !== 'text' || typeof item.text !== 'string')
+                  throw new McpError(
+                    502,
+                    'Only text MCP results are supported.',
+                  );
+                return item.text;
+              });
+              if (result.structuredContent !== undefined)
+                texts.push(
+                  'Structured content (JSON):\n' +
+                    JSON.stringify(result.structuredContent),
+                );
+              isError = !!result.isError;
+            } else if (
+              input.kind === 'resource' ||
+              input.kind === 'resource-template'
+            ) {
+              let uri = input.name;
+              if (input.kind === 'resource-template') {
+                if (
+                  !catalog.resourceTemplates.some(
+                    (t) => t.uriTemplate === input.name,
+                  )
+                )
+                  throw new McpError(400, 'Resource template not advertised.');
+                try {
+                  uri = expandResourceTemplate(input.name, input.arguments);
+                } catch {
+                  throw new McpError(
+                    400,
+                    'Invalid resource template arguments or URI.',
+                  );
+                }
+                signal.throwIfAborted();
+                record = this.store(owner, { ...record, resourceUri: uri });
+              }
               if (
-                !catalog.resourceTemplates.some(
-                  (t) => t.uriTemplate === input.name,
+                input.kind === 'resource' &&
+                !catalog.resources.some((r) => r.uri === input.name)
+              )
+                throw new McpError(400, 'Resource not advertised.');
+              const result = await client.readResource({ uri }, options);
+              texts = result.contents.map((item) => {
+                if (
+                  !('text' in item) ||
+                  typeof item.text !== 'string' ||
+                  'blob' in item
+                )
+                  throw new McpError(502, 'Only text resources are supported.');
+                return item.text;
+              });
+            } else {
+              if (!catalog.prompts.some((p) => p.name === input.name))
+                throw new McpError(400, 'Prompt not advertised.');
+              if (
+                Object.values(input.arguments).some(
+                  (v) => typeof v !== 'string',
                 )
               )
-                throw new McpError(400, 'Resource template not advertised.');
-              try {
-                uri = expandResourceTemplate(input.name, input.arguments);
-              } catch {
-                throw new McpError(
-                  400,
-                  'Invalid resource template arguments or URI.',
-                );
-              }
-              signal.throwIfAborted();
-              record = this.store(owner, { ...record, resourceUri: uri });
+                throw new McpError(400, 'Prompt arguments must be strings.');
+              const result = await client.getPrompt(
+                {
+                  name: input.name,
+                  arguments: input.arguments as Record<string, string>,
+                },
+                options,
+              );
+              texts = result.messages.map((m) => {
+                if (m.content.type !== 'text')
+                  throw new McpError(502, 'Only text prompts are supported.');
+                return m.content.text;
+              });
             }
-            if (
-              input.kind === 'resource' &&
-              !catalog.resources.some((r) => r.uri === input.name)
-            )
-              throw new McpError(400, 'Resource not advertised.');
-            const result = await client.readResource({ uri }, options);
-            texts = result.contents.map((item) => {
-              if (
-                !('text' in item) ||
-                typeof item.text !== 'string' ||
-                'blob' in item
-              )
-                throw new McpError(502, 'Only text resources are supported.');
-              return item.text;
-            });
-          } else {
-            if (!catalog.prompts.some((p) => p.name === input.name))
-              throw new McpError(400, 'Prompt not advertised.');
-            if (
-              Object.values(input.arguments).some((v) => typeof v !== 'string')
-            )
-              throw new McpError(400, 'Prompt arguments must be strings.');
-            const result = await client.getPrompt(
-              {
-                name: input.name,
-                arguments: input.arguments as Record<string, string>,
-              },
-              options,
-            );
-            texts = result.messages.map((m) => {
-              if (m.content.type !== 'text')
-                throw new McpError(502, 'Only text prompts are supported.');
-              return m.content.text;
-            });
-          }
-          // Upstream tool errors are never displayed verbatim.
-          if (isError) throw new McpError(502, 'MCP tool reported failure.');
-          let text = texts.join('\n');
-          const secret = row.secret
-            ? this.secrets.open(row.secret, row.id)
-            : '';
-          if (secret) {
-            for (const value of [
-              ...new Set([secret, JSON.stringify(secret).slice(1, -1)]),
-            ].sort((a, b) => b.length - a.length))
-              text = text.split(value).join('[redacted]');
-          }
-          return {
-            text: text.slice(0, 16000),
-            limited: text.length > 16000,
-            isError,
-          };
-        });
+            // Upstream tool errors are never displayed verbatim.
+            if (isError) throw new McpError(502, 'MCP tool reported failure.');
+            let text = texts.join('\n');
+            const secret = row.secret
+              ? this.secrets.open(row.secret, row.id)
+              : '';
+            for (const credential of [secret, ...credentials].filter(
+              (v): v is string => !!v,
+            )) {
+              const secret = credential;
+              for (const value of [
+                ...new Set([secret, JSON.stringify(secret).slice(1, -1)]),
+              ].sort((a, b) => b.length - a.length))
+                text = text.split(value).join('[redacted]');
+            }
+            return {
+              text: text.slice(0, 16000),
+              limited: text.length > 16000,
+              isError,
+            };
+          },
+          owner,
+        );
         if (this.closed)
           return {
             ...record,
@@ -707,6 +807,7 @@ export class McpService {
   }
   close(): void {
     this.closed = true;
+    this.oauth.close();
     for (const [key, active] of this.active) {
       if (key.startsWith(active.owner + ':')) {
         const id = key.slice(active.owner.length + 1);

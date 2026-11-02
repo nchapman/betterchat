@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   index,
+  primaryKey,
   integer,
   sqliteTable,
   text,
@@ -199,6 +200,12 @@ export const mcpConnections = sqliteTable('mcp_connections', {
   headerName: text('header_name', {
     enum: ['Authorization', 'X-API-Key'],
   }).notNull(),
+  authType: text('auth_type', { enum: ['header', 'oauth'] })
+    .notNull()
+    .default('header'),
+  oauthIssuer: text('oauth_issuer').notNull().default(''),
+  oauthScopes: text('oauth_scopes').notNull().default('[]'),
+  authGeneration: integer('auth_generation').notNull().default(0),
   secret: text('secret').notNull(),
 });
 export const mcpExecutions = sqliteTable(
@@ -256,4 +263,21 @@ export const conversationSummaries = sqliteTable(
       t.id,
     ),
   ],
+);
+
+export const mcpOAuthGrants = sqliteTable(
+  'mcp_oauth_grants',
+  {
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => mcpConnections.id, { onDelete: 'cascade' }),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    authGeneration: integer('auth_generation').notNull(),
+    grantVersion: text('grant_version').notNull(),
+    sealed: text('sealed').notNull(),
+    expiresAt: integer('expires_at'),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.ownerId] })],
 );

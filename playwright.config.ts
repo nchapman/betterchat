@@ -29,6 +29,11 @@ export default defineConfig({
   ],
   webServer: [
     {
+      command: 'pnpm exec tsx tests/fixtures/mcp-oauth-server.ts',
+      port: 4188,
+      reuseExistingServer: false,
+    },
+    {
       command: 'pnpm exec tsx tests/fixtures/mcp-server.ts',
       port: 4178,
       reuseExistingServer: false,

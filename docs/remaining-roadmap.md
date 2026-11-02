@@ -37,8 +37,11 @@ rendering, search, document, and Docker evidence remains in their feature guides
 
 ## MCP and built-in execution
 
-- Per-user OAuth authorization, discovery/registration/PKCE/callback/session binding,
-  refresh/revocation and cross-server token isolation with representative fixtures.
+- Per-user OAuth is implemented and verified for the bounded DCR/same-origin
+  profile: discovery/registration/PKCE/callback/session binding, refresh/revocation
+  and cross-server token isolation, with cookie/remote-bearer fixtures and manual
+  production-app/live-model proof (`mcp-oauth.md`). Third-party interoperability
+  and broader provider profiles remain unverified.
 - Shared built-in/MCP execution/approval infrastructure and bounded model-driven
   tool loops. Current MCP is one explicitly approved human-selected invocation.
 - Broader project/chat capability selection and policy beyond explicit result
@@ -88,13 +91,16 @@ rendering, search, document, and Docker evidence remains in their feature guides
 
 ## Security and operations
 
-- TLS/reverse-proxy Secure-cookie and disconnect behavior, and streaming-drain/crash
-  recovery. The current core-flow suite now passes in Chromium/Firefox/WebKit,
+- Broader production TLS/proxy acceptance and streaming-drain/crash/power-loss
+  recovery. Actual CA-verified HTTPS, Secure-cookie/CSRF/Origin/HSTS preservation,
+  incremental UTF-8 flush, durable viewer disconnect/reconnect without a second
+  invocation, and SQLite-persisted Stop cancellation are verified (`tls-proxy.md`);
+  that test does not reopen the database or simulate power loss. The current core-flow suite now passes in Chromium/Firefox/WebKit,
   including remote-origin auth/streams/text uploads/tools; see `command-palette.md`.
   PDF/Office uploads, processing, evidence, and binary restoration now also pass
   all three engines. Current history and consented-vision coverage brings the matrix
-  to 43 cases per engine (129 total), including URL-reading consent and provenance;
-  OAuth flows still need coverage.
+  to 44 cases per engine (132 total), including URL-reading consent/provenance
+  and OAuth flows. Current full checks pass 558 tests across 63 files and build.
 - Broader request-rate controls and deployment abuse boundaries. Per-account PDF
   and vision concurrency/rate budgets, child-close lease retention, and early
   stale/busy preflight checks are implemented (`resource-admission.md`).

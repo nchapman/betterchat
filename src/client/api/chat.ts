@@ -121,7 +121,83 @@ function createClient(
     );
     return conversationSchema.parse(await response.json());
   }
+  const oauthStatus = z
+    .object({
+      authorized: z.boolean(),
+      expiresAt: z.iso.datetime().optional(),
+      scopes: z.array(z.string().max(200)).max(20),
+    })
+    .strict();
+  const oauthStart = z
+    .object({
+      state: z.string().min(1).max(512),
+      authorizationUrl: z
+        .string()
+        .max(8192)
+        .refine((value) => {
+          try {
+            const url = new URL(value);
+            return (
+              ['http:', 'https:'].includes(url.protocol) &&
+              !url.username &&
+              !url.password
+            );
+          } catch {
+            return false;
+          }
+        }),
+      expiresAt: z.iso.datetime(),
+    })
+    .strict();
+  async function oauth<T>(
+    id: string,
+    suffix: string,
+    init: RequestInit,
+    signal: AbortSignal,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    const response = await request(
+      `/connections/${encodeURIComponent(id)}/oauth${suffix}`,
+      init,
+      signal,
+      false,
+      'mcp',
+      25_000,
+    );
+    const parsed = schema.safeParse(await response.json().catch(() => null));
+    if (!parsed.success)
+      throw new ChatApiError(
+        0,
+        'Unexpected MCP authorization response. Reload authorization status before trying again.',
+      );
+    return parsed.data;
+  }
   return {
+    mcpOAuthStatus: (id: string, signal: AbortSignal) =>
+      oauth(id, '/status', {}, signal, oauthStatus),
+    startMcpOAuth: (id: string, redirectUri: string, signal: AbortSignal) =>
+      oauth(
+        id,
+        '/start',
+        { method: 'POST', body: JSON.stringify({ redirectUri }) },
+        signal,
+        oauthStart,
+      ),
+    completeMcpOAuth: (
+      id: string,
+      state: string,
+      code: string,
+      signal: AbortSignal,
+    ) =>
+      oauth(
+        id,
+        '/complete',
+        { method: 'POST', body: JSON.stringify({ state, code }) },
+        signal,
+        oauthStatus,
+      ),
+    disconnectMcpOAuth: (id: string, signal: AbortSignal) =>
+      oauth(id, '', { method: 'DELETE' }, signal, oauthStatus),
     setImages: (
       id: string,
       input: { revision: number; documentIds: string[]; consent: boolean },

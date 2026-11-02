@@ -96,6 +96,7 @@ export function createApp({
         webSearch,
         documents,
         mcp,
+        allowedOrigins,
       ),
     );
   // API misses must never fall through to the frontend's HTML fallback.

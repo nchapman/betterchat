@@ -19,6 +19,38 @@ const endpoint = z
   }, 'Use a trusted HTTP(S) endpoint without credentials, query, or fragment.');
 export const mcpConnectionInputSchema = z
   .object({
+    authType: z.enum(['header', 'oauth']).default('header'),
+    oauthIssuer: z
+      .string()
+      .max(2048)
+      .default('')
+      .refine((v) => {
+        if (!v) return true;
+        try {
+          const u = new URL(v);
+          return (
+            !u.search &&
+            !u.hash &&
+            !u.username &&
+            !u.password &&
+            (u.protocol === 'https:' ||
+              (u.protocol === 'http:' &&
+                ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)))
+          );
+        } catch {
+          return false;
+        }
+      }),
+    oauthScopes: z
+      .array(
+        z
+          .string()
+          .min(1)
+          .max(128)
+          .regex(/^[\x21\x23-\x5b\x5d-\x7e]+$/),
+      )
+      .max(20)
+      .default([]),
     name: z.string().trim().min(1).max(100),
     url: endpoint,
     scope: z.enum(['shared', 'personal']),
@@ -136,7 +168,7 @@ export const mcpSelectionSchema = z
     executionId: z.uuid().nullable(),
   })
   .strict();
-export type McpConnectionInput = z.infer<typeof mcpConnectionInputSchema>;
+export type McpConnectionInput = z.input<typeof mcpConnectionInputSchema>;
 export type McpConnection = z.infer<typeof mcpConnectionSchema>;
 export type McpCatalog = z.infer<typeof mcpCatalogSchema>;
 export type McpExecutionInput = z.infer<typeof mcpExecutionInputSchema>;

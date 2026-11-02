@@ -1,7 +1,10 @@
+import { McpOAuthCallback } from './platform/mcp-oauth-callback';
 import { AppearanceSettings } from './features/appearance/appearance-settings';
 import { ServerConnection } from './features/connection/server-connection';
 
 export function App() {
+  if (new URLSearchParams(window.location.search).has('mcp_oauth_callback'))
+    return <McpOAuthCallback />;
   return (
     <div className="app-shell">
       <header className="app-header">

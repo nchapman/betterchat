@@ -91,6 +91,7 @@ export function chatRoutes(
   webSearch?: WebSearchService,
   documents?: DocumentService,
   mcp?: McpService,
+  allowedOrigins: string[] = [],
 ) {
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (context, next) => {
@@ -433,6 +434,92 @@ export function chatRoutes(
     });
   }
   if (mcp) {
+    const base = '/mcp/connections/:id/oauth';
+    app.get(`${base}/status`, (c) =>
+      c.json(mcp.oauthStatus(c.get('userId'), c.req.param('id'))),
+    );
+    app.delete(base, async (c) =>
+      c.json(
+        await mcp.oauthDisconnect(
+          c.get('userId'),
+          c.req.param('id'),
+          c.req.raw.signal,
+        ),
+      ),
+    );
+    for (const action of ['start', 'complete'] as const)
+      app.post(`${base}/${action}`, async (c) => {
+        const body = (await c.req.json().catch(() => null)) as Record<
+          string,
+          unknown
+        > | null;
+        const owner = c.get('userId');
+        const token = c.get('sessionToken');
+        const id = c.req.param('id');
+        const validate = () => {
+          const session = accounts.authenticate(token);
+          if (
+            !session ||
+            session.user.id !== owner ||
+            session.user.mustChangePassword
+          )
+            throw new McpError(403, 'Session unavailable.');
+        };
+        if (action === 'start') {
+          if (
+            typeof body?.redirectUri !== 'string' ||
+            body.redirectUri.length > 2048
+          )
+            throw new McpError(400, 'Invalid OAuth redirect URI.');
+          let uri: URL;
+          try {
+            uri = new URL(body.redirectUri);
+          } catch {
+            throw new McpError(400, 'Invalid OAuth redirect URI.');
+          }
+          if (
+            !['http:', 'https:'].includes(uri.protocol) ||
+            uri.username ||
+            uri.password ||
+            uri.hash ||
+            uri.search !== '?mcp_oauth_callback=1' ||
+            !(
+              uri.origin === new URL(c.req.url).origin ||
+              allowedOrigins.includes(uri.origin)
+            )
+          )
+            throw new McpError(400, 'Untrusted OAuth redirect URI.');
+          return c.json(
+            await mcp.oauthStart(
+              owner,
+              token,
+              id,
+              body.redirectUri,
+              c.req.raw.signal,
+              validate,
+            ),
+          );
+        }
+        if (
+          typeof body?.state !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(body.state) ||
+          typeof body.code !== 'string' ||
+          !body.code ||
+          body.code.length > 4096
+        )
+          throw new McpError(400, 'Invalid OAuth completion.');
+        return c.json(
+          await mcp.oauthComplete(
+            owner,
+            token,
+            id,
+            body.state,
+            body.code,
+            c.req.raw.signal,
+            validate,
+          ),
+        );
+      });
     app.get('/mcp/connections', (c) => c.json(mcp.list(c.get('userId'))));
     for (const path of ['/mcp/connections', '/mcp/connections/:id'])
       app.post(path, async (c) => {

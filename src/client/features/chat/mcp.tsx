@@ -1,3 +1,4 @@
+import { McpAuthorization } from './mcp-authorization';
 import { useEffect, useRef, useState } from 'react';
 import type { createAccountChatClient } from '../../api/chat';
 import type { Conversation } from '../../../shared/chat';
@@ -18,6 +19,9 @@ const connectionInput = (value: McpConnection): McpConnectionInput => ({
   enabled: value.enabled,
   enabledTools: value.enabledTools,
   headerName: value.headerName,
+  authType: value.authType,
+  oauthIssuer: value.oauthIssuer,
+  oauthScopes: value.oauthScopes,
 });
 export function McpEvidence({ value }: { value: McpContext }) {
   return (
@@ -62,6 +66,16 @@ export function McpPanel({
     [formRevision, setFormRevision] = useState(0),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [oauthStatus, setOauthStatus] = useState<{
+    key: string;
+    authorized: boolean;
+  }>();
+  const authorizationKey = `${selectedId}:${formRevision}`;
+  const oauthAuthorized =
+    oauthStatus?.key === authorizationKey && oauthStatus.authorized;
+  function setOauthAuthorized(authorized: boolean) {
+    setOauthStatus({ key: authorizationKey, authorized });
+  }
   const template = catalog?.resourceTemplates.find(
     (item) => item.uriTemplate === name,
   );
@@ -184,10 +198,10 @@ export function McpPanel({
           </button>
         </header>
         <p>
-          Remote Streamable HTTP only. No stdio, OAuth, automatic model tool
-          calls, or background loops. Only the selected arguments/resource URI
-          go to this server; chat content is not sent automatically. Tool
-          descriptions and annotations are untrusted and never replace approval.
+          Remote Streamable HTTP only. No stdio, automatic model tool calls, or
+          background loops. Only the selected arguments/resource URI go to this
+          server; chat content is not sent automatically. Tool descriptions and
+          annotations are untrusted and never replace approval.
         </p>
         <p>
           Every invocation requires your approval. Closing this panel does not
@@ -205,6 +219,7 @@ export function McpPanel({
             disabled={busy}
             value={selectedId}
             onChange={(event) => {
+              setOauthAuthorized(false);
               setSelectedId(event.target.value);
               setCatalog(undefined);
               setName('');
@@ -246,6 +261,21 @@ export function McpPanel({
         {!canManage && !connections.length && (
           <p>The owner must configure an enabled shared MCP connection.</p>
         )}
+        {selected?.authType === 'oauth' && (
+          <McpAuthorization
+            key={`${selected.id}:${formRevision}`}
+            client={client}
+            id={selected.id}
+            onStatus={(authorized) => {
+              setOauthAuthorized(authorized === true);
+              // Pending checks gate actions without discarding a fresh catalog.
+              if (authorized === false) {
+                setApproved(false);
+                setCatalog(undefined);
+              }
+            }}
+          />
+        )}
         {selected && (
           <>
             <p>
@@ -254,7 +284,9 @@ export function McpPanel({
             </p>
             <button
               type="button"
-              disabled={busy}
+              disabled={
+                busy || (selected.authType === 'oauth' && !oauthAuthorized)
+              }
               onClick={() =>
                 void work(async (signal) => {
                   const found = await client.mcpCatalog(selected.id, signal);
@@ -421,7 +453,14 @@ export function McpPanel({
             });
           }}
         >
-          <fieldset disabled={busy || !selected?.enabled || !catalog}>
+          <fieldset
+            disabled={
+              busy ||
+              !selected?.enabled ||
+              !catalog ||
+              (selected.authType === 'oauth' && !oauthAuthorized)
+            }
+          >
             <legend>One explicit operation</legend>
             <label>
               Operation type
@@ -648,21 +687,47 @@ function ConnectionForm({
     [headerName, setHeaderName] = useState<'Authorization' | 'X-API-Key'>(
       value?.headerName ?? 'Authorization',
     ),
+    [authType, setAuthType] = useState<'header' | 'oauth'>(
+      value?.authType ?? 'header',
+    ),
+    [oauthIssuer, setOauthIssuer] = useState(value?.oauthIssuer ?? ''),
+    [oauthScopes, setOauthScopes] = useState(
+      (value?.oauthScopes ?? []).join(' '),
+    ),
     [secret, setSecret] = useState(''),
-    [clearSecret, setClearSecret] = useState(false);
+    [clearSecret, setClearSecret] = useState(false),
+    [scopeError, setScopeError] = useState('');
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        const scopes = oauthScopes.split(/\s+/).filter(Boolean);
+        if (authType === 'oauth') {
+          const message =
+            scopes.length > 20
+              ? 'OAuth scopes: enter at most 20 scopes.'
+              : scopes.some((scope) => scope.length > 128)
+                ? 'OAuth scopes: each scope must be at most 128 characters.'
+                : scopes.some(
+                      (scope) => !/^[\x21\x23-\x5b\x5d-\x7e]+$/.test(scope),
+                    )
+                  ? 'OAuth scopes: use printable ASCII characters except double quotes and backslashes.'
+                  : '';
+          setScopeError(message);
+          if (message) return;
+        }
         onSave({
           name,
           url,
           scope,
           enabled,
           headerName,
+          authType,
+          oauthIssuer,
+          oauthScopes: oauthScopes.split(/\s+/).filter(Boolean),
           enabledTools: value?.enabledTools ?? [],
-          ...(secret ? { secret } : {}),
-          clearSecret,
+          ...(authType === 'header' && secret ? { secret } : {}),
+          clearSecret: authType === 'oauth' || clearSecret,
         });
       }}
     >
@@ -676,7 +741,8 @@ function ConnectionForm({
           restricts tools only. Only trusted owner-configured endpoints may
           target private networks. Use TLS for remote credentials; private HTTP
           requires deliberate operator trust. API keys are encrypted on the
-          server. OAuth is not yet available.
+          server. OAuth supports DCR with PKCE, an owner-pinned issuer and
+          same-origin issuer endpoints.
         </p>
         <label>
           MCP server name
@@ -716,45 +782,92 @@ function ConnectionForm({
           Enable MCP connection
         </label>
         <label>
-          Credential header
+          MCP authorization
           <select
-            value={headerName}
-            onChange={(event) =>
-              setHeaderName(event.target.value as typeof headerName)
-            }
-          >
-            <option value="Authorization">Authorization</option>
-            <option value="X-API-Key">X-API-Key</option>
-          </select>
-        </label>
-        <label>
-          Credential value
-          <input
-            type="password"
-            autoComplete="off"
-            maxLength={4000}
-            value={secret}
+            value={authType}
             onChange={(event) => {
-              setSecret(event.target.value);
+              setAuthType(event.target.value as typeof authType);
+              setSecret('');
               setClearSecret(false);
             }}
-          />
+          >
+            <option value="header">Header / API key</option>
+            <option value="oauth">OAuth (per user)</option>
+          </select>
         </label>
-        <p>
-          Include the Bearer prefix when required. Blank retains the saved
-          value.
-        </p>
-        <label>
-          <input
-            type="checkbox"
-            checked={clearSecret}
-            onChange={(event) => {
-              setClearSecret(event.target.checked);
-              if (event.target.checked) setSecret('');
-            }}
-          />
-          Remove saved credential
-        </label>
+        {authType === 'oauth' ? (
+          <>
+            <label>
+              OAuth issuer
+              <input
+                type="url"
+                required
+                maxLength={2048}
+                value={oauthIssuer}
+                onChange={(event) => setOauthIssuer(event.target.value)}
+              />
+            </label>
+            <label>
+              OAuth scopes
+              <input
+                maxLength={4000}
+                value={oauthScopes}
+                onChange={(event) => {
+                  setOauthScopes(event.target.value);
+                  setScopeError('');
+                }}
+              />
+            </label>
+            {scopeError && <p role="alert">{scopeError}</p>}
+            <p>
+              Space-separated scopes (maximum 20). Each user authorizes their
+              own access.
+            </p>
+          </>
+        ) : (
+          <>
+            <label>
+              Credential header
+              <select
+                value={headerName}
+                onChange={(event) =>
+                  setHeaderName(event.target.value as typeof headerName)
+                }
+              >
+                <option value="Authorization">Authorization</option>
+                <option value="X-API-Key">X-API-Key</option>
+              </select>
+            </label>
+            <label>
+              Credential value
+              <input
+                type="password"
+                autoComplete="off"
+                maxLength={4000}
+                value={secret}
+                onChange={(event) => {
+                  setSecret(event.target.value);
+                  setClearSecret(false);
+                }}
+              />
+            </label>
+            <p>
+              Include the Bearer prefix when required. Blank retains the saved
+              value.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={clearSecret}
+                onChange={(event) => {
+                  setClearSecret(event.target.checked);
+                  if (event.target.checked) setSecret('');
+                }}
+              />
+              Remove saved credential
+            </label>
+          </>
+        )}
         <button type="submit">Save MCP connection</button>
       </fieldset>
     </form>
