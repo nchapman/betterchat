@@ -1,0 +1,222 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type {
+  Chat,
+  ChatMessage,
+  McpServer,
+  McpTool,
+} from '../../shared/api.js';
+import {
+  FAKE_MCP_TOKEN,
+  startFakeMcp,
+} from '../../../tests/fixtures/fake-mcp.js';
+import {
+  readEvents,
+  startTestServer,
+  streamedText,
+  type TestServer,
+} from '../../../tests/helpers/server.js';
+import { htmlToText, isPrivateHost } from './web.js';
+
+let server: TestServer;
+let mcp: Awaited<ReturnType<typeof startFakeMcp>>;
+let providerId: string;
+const searches: string[] = [];
+
+/** Answers Brave search requests; everything else goes to the network stack. */
+const fetcher: typeof fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.hostname === 'api.search.brave.com') {
+    searches.push(url.searchParams.get('q') ?? '');
+    return Response.json({
+      web: {
+        results: [
+          {
+            title: 'Cats &amp; kittens',
+            url: 'https://cats.example',
+            description: '<b>All</b> about cats',
+          },
+        ],
+      },
+    });
+  }
+  return fetch(input, init);
+};
+
+beforeEach(async () => {
+  searches.length = 0;
+  server = await startTestServer({ fetcher });
+  mcp = await startFakeMcp();
+  await server.setup();
+  providerId = await server.addProvider();
+});
+
+afterEach(async () => {
+  await server.close();
+  await mcp.close();
+});
+
+function send(
+  chatId: string,
+  message: ChatMessage,
+  parentId: string | null,
+  webSearch = false,
+) {
+  return server.owner.request(`/api/chats/${chatId}/messages`, {
+    method: 'POST',
+    json: {
+      message,
+      parentId,
+      model: { providerId, modelId: 'fake-model' },
+      projectId: null,
+      webSearch,
+    },
+  });
+}
+
+const userMessage = (text: string): ChatMessage => ({
+  id: randomUUID(),
+  role: 'user',
+  parts: [{ type: 'text', text }],
+});
+
+async function addMcpServer(
+  toolPolicies: Record<string, 'ask' | 'allow'> = {},
+) {
+  return server.owner.json<McpServer>('/api/mcp/servers', {
+    method: 'POST',
+    json: {
+      name: 'Fake',
+      url: mcp.url,
+      headers: { Authorization: FAKE_MCP_TOKEN },
+      toolPolicies,
+    },
+  });
+}
+
+describe('MCP tools', () => {
+  it('lists a server’s tools without revealing header values', async () => {
+    const created = await addMcpServer();
+
+    expect(created.headerNames).toEqual(['Authorization']);
+    expect(JSON.stringify(created)).not.toContain(FAKE_MCP_TOKEN);
+    const tools = await server.owner.json<McpTool[]>(
+      `/api/mcp/servers/${created.id}/tools`,
+    );
+    expect(tools).toEqual([
+      { name: 'echo', description: 'Echoes the given text.', policy: 'ask' },
+    ]);
+  });
+
+  it('asks for approval before running a tool, then continues the reply', async () => {
+    await addMcpServer();
+    const chatId = randomUUID();
+    const question = userMessage('[tool:fake__echo {"text":"hi"}]');
+
+    const events = await readEvents(await send(chatId, question, null));
+
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'tool-approval-request' }),
+    );
+    expect(mcp.calls).toEqual([]);
+    const pending = (await server.owner.json<Chat>(`/api/chats/${chatId}`))
+      .messages[1]!;
+    const approved: ChatMessage = {
+      ...pending,
+      parts: pending.parts.map((part) =>
+        'approval' in part && part.approval
+          ? ({
+              ...part,
+              state: 'approval-responded',
+              approval: { id: part.approval.id, approved: true },
+            } as ChatMessage['parts'][number])
+          : part,
+      ),
+    };
+
+    const continued = await readEvents(
+      await send(chatId, approved, question.id),
+    );
+
+    expect(mcp.calls).toEqual([{ text: 'hi' }]);
+    expect(streamedText(continued)).toContain('echo: hi');
+    const chat = await server.owner.json<Chat>(`/api/chats/${chatId}`);
+    expect(chat.messages).toHaveLength(2);
+    expect(chat.messages[1]!.id).toBe(pending.id);
+  });
+
+  it('runs always-allowed tools without asking', async () => {
+    await addMcpServer({ echo: 'allow' });
+
+    const events = await readEvents(
+      await send(
+        randomUUID(),
+        userMessage('[tool:fake__echo {"text":"yo"}]'),
+        null,
+      ),
+    );
+
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ type: 'tool-approval-request' }),
+    );
+    expect(streamedText(events)).toContain('echo: yo');
+  });
+
+  it('skips servers that cannot be reached', async () => {
+    await addMcpServer();
+    await mcp.close();
+
+    const events = await readEvents(
+      await send(randomUUID(), userMessage('Hello'), null),
+    );
+
+    expect(streamedText(events)).toBe('Echo: Hello');
+  });
+});
+
+describe('web search', () => {
+  beforeEach(async () => {
+    await server.owner.json('/api/settings/web-search', {
+      method: 'PUT',
+      json: { provider: 'brave', apiKey: 'brave-key' },
+    });
+  });
+
+  it('lets the model search when enabled for the chat', async () => {
+    const events = await readEvents(
+      await send(
+        randomUUID(),
+        userMessage('[tool:web_search {"query":"cats"}]'),
+        null,
+        true,
+      ),
+    );
+
+    expect(searches).toEqual(['cats']);
+    expect(streamedText(events)).toContain('Cats & kittens');
+    expect(streamedText(events)).toContain('All about cats');
+  });
+
+  it('offers no web tools when the chat has search off', async () => {
+    await readEvents(
+      await send(randomUUID(), userMessage('Hello'), null, false),
+    );
+
+    expect(server.fake.requests.at(-1)!.tools).toBeUndefined();
+  });
+});
+
+describe('page reading helpers', () => {
+  it('refuses local network hosts', () => {
+    expect(isPrivateHost('localhost')).toBe(true);
+    expect(isPrivateHost('192.168.1.10')).toBe(true);
+    expect(isPrivateHost('[::1]')).toBe(true);
+    expect(isPrivateHost('example.com')).toBe(false);
+  });
+
+  it('turns HTML into readable text', () => {
+    const html =
+      '<html><head><title>T</title><style>p{}</style></head><body><h1>Title</h1><p>One &amp; two</p><script>x()</script></body></html>';
+    expect(htmlToText(html)).toBe('Title\nOne & two');
+  });
+});

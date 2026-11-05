@@ -1,0 +1,330 @@
+:root {
+  font-family:
+    Inter,
+    ui-sans-serif,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--surface);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light dark;
+  --text: light-dark(#202124, #ececec);
+  --surface: light-dark(#ffffff, #212121);
+  --sidebar: light-dark(#f8f8f7, #171717);
+  --border: light-dark(#e5e5e3, #383838);
+  --muted: light-dark(#686868, #ababab);
+  --accent: light-dark(#202124, #ececec);
+  --on-accent: light-dark(#ffffff, #202124);
+  --tint: light-dark(#f2f2f0, #2d2d2d);
+  --error: light-dark(#b42318, #ffb4a6);
+  --success: light-dark(#2f6b4f, #93c8b1);
+  --focus: light-dark(#3c7060, #93c8b1);
+  --shadow: 0 8px 30px light-dark(#0000001a, #00000066);
+  --radius: 0.75rem;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+a {
+  color: inherit;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+code,
+pre,
+kbd {
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 0.85em;
+}
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.spacer {
+  flex: 1;
+}
+.empty {
+  padding: 0.5rem 0.75rem;
+  margin: 0;
+}
+
+/* Buttons ---------------------------------------------------------------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  text-decoration: none;
+  font-size: 0.93rem;
+  white-space: nowrap;
+}
+.button:hover:not(:disabled) {
+  background: var(--tint);
+}
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.button.primary:hover:not(:disabled) {
+  background: var(--accent);
+  opacity: 0.88;
+}
+.button.danger {
+  color: var(--error);
+}
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--muted);
+}
+.icon-button.small {
+  width: 28px;
+  height: 28px;
+}
+.icon-button:hover:not(:disabled),
+.icon-button.active {
+  background: var(--tint);
+  color: var(--text);
+}
+.icon-button.active svg {
+  fill: currentColor;
+}
+@media (pointer: coarse) {
+  .icon-button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+/* Forms ------------------------------------------------------------------ */
+
+.input {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+}
+textarea.input {
+  resize: vertical;
+}
+.input.narrow {
+  width: auto;
+  min-width: 6rem;
+}
+.field {
+  display: grid;
+  gap: 0.3rem;
+}
+.field-label {
+  font-weight: 550;
+  font-size: 0.9rem;
+}
+.field-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.form-error {
+  color: var(--error);
+  margin: 0;
+}
+.form-success {
+  color: var(--success);
+  margin: 0;
+}
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  background: var(--surface);
+}
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+.segmented button {
+  border: 0;
+  background: transparent;
+  padding: 0.4rem 0.9rem;
+}
+.segmented button[aria-checked='true'] {
+  background: var(--tint);
+  font-weight: 600;
+}
+
+/* Popovers, menus, dialogs ---------------------------------------------- */
+
+.popover {
+  position: relative;
+}
+.popover-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.55rem;
+  color: inherit;
+}
+.popover-trigger:hover {
+  background: var(--tint);
+}
+.popover-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  min-width: 12rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.popover-panel.align-start {
+  left: 0;
+}
+.popover-panel.align-end {
+  right: 0;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  text-align: left;
+  text-decoration: none;
+  font-size: 0.93rem;
+}
+.menu-item:hover {
+  background: var(--tint);
+}
+.menu-item.danger {
+  color: var(--error);
+}
+.menu-label {
+  padding: 0.4rem 0.6rem 0.2rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.dialog {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 4rem);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.dialog::backdrop {
+  background: #0006;
+}
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem 0;
+}
+.dialog-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.dialog-body {
+  padding: 0.75rem 1rem 1rem;
+}
+
+.page-message {
+  padding: 3rem 1.5rem;
+  text-align: center;
+}
+
+/* Sign in ---------------------------------------------------------------- */
+
+.sign-in {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: var(--sidebar);
+}
+.sign-in .card {
+  display: grid;
+  gap: 1rem;
+  width: min(24rem, 100%);
+  padding: 2rem;
+}
+.sign-in h1 {
+  margin: 0;
+}
+.sign-in p {
+  margin: 0;
+}

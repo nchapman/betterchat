@@ -1,45 +1,32 @@
-import { McpOAuthCallback } from './platform/mcp-oauth-callback';
-import { AppearanceSettings } from './features/appearance/appearance-settings';
-import { ServerConnection } from './features/connection/server-connection';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { errorMessage } from './api/client';
+import { useSession } from './api/queries';
+import { SignIn } from './auth/sign-in';
+import { ChatPage, NewChatPage } from './chat/chat-page';
+import { ProjectPage } from './projects/project-page';
+import { SettingsPage } from './settings/settings-page';
+import { Workspace } from './workspace/workspace';
 
+const router = createBrowserRouter([
+  {
+    element: <Workspace />,
+    children: [
+      { index: true, element: <NewChatPage /> },
+      { path: 'c/:chatId', element: <ChatPage /> },
+      { path: 'p/:projectId', element: <NewChatPage /> },
+      { path: 'p/:projectId/settings', element: <ProjectPage /> },
+      { path: 'settings/:section?', element: <SettingsPage /> },
+      { path: '*', element: <Navigate to="/" replace /> },
+    ],
+  },
+]);
+
+/** Shows setup or sign-in until there is a session, then the workspace. */
 export function App() {
-  if (new URLSearchParams(window.location.search).has('mcp_oauth_callback'))
-    return <McpOAuthCallback />;
-  return (
-    <div className="app-shell">
-      <header className="app-header">
-        <a className="wordmark" href="./" aria-label="BetterChat home">
-          <span className="brand-mark" aria-hidden="true">
-            b
-          </span>
-          BetterChat
-        </a>
-        <AppearanceSettings />
-      </header>
-      <main>
-        <div className="intro">
-          <p className="eyebrow">A little less noise.</p>
-          <h1>
-            Room for better
-            <br />
-            conversations.
-          </h1>
-          <p className="intro-description">
-            Your models. Your workspace. A simpler place to think, explore, and
-            get things done.
-          </p>
-        </div>
-        <ServerConnection />
-        <p className="preview-note">
-          Development preview. Signed-in accounts use durable chat and history;
-          the operator-token streaming spike remains a separate development
-          path.
-          <br />
-          Provider settings, projects, files, search, and MCP are still in
-          progress.
-        </p>
-      </main>
-      <footer>Self-hosted. Built to stay simple.</footer>
-    </div>
-  );
+  const session = useSession();
+  if (session.isPending) return null;
+  if (session.error)
+    return <div className="page-message">{errorMessage(session.error)}</div>;
+  if (!session.data.user) return <SignIn setup={session.data.setupRequired} />;
+  return <RouterProvider router={router} />;
 }

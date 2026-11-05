@@ -1,0 +1,139 @@
+.markdown {
+  overflow-wrap: anywhere;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote {
+  margin: 0.6rem 0;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  margin: 1.25rem 0 0.5rem;
+}
+.markdown h1 {
+  font-size: 1.4rem;
+}
+.markdown h2 {
+  font-size: 1.2rem;
+}
+.markdown h3 {
+  font-size: 1.05rem;
+}
+.markdown li + li {
+  margin-top: 0.2rem;
+}
+.markdown blockquote {
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.25rem 0;
+}
+.markdown :not(pre) > code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.3rem;
+  background: var(--tint);
+}
+.markdown pre {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 0.9rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 0.6rem 0.6rem;
+  background: light-dark(#fafaf9, #1a1a1a);
+  line-height: 1.45;
+}
+.code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.75rem;
+  padding: 0.15rem 0.25rem 0.15rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem 0.6rem 0 0;
+  background: var(--tint);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.table-scroll {
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+.markdown table {
+  border-collapse: collapse;
+  font-size: 0.93rem;
+}
+.markdown th,
+.markdown td {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+.markdown th {
+  background: var(--tint);
+}
+.markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.mermaid-diagram {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+}
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* highlight.js tokens, light and dark */
+.hljs-comment,
+.hljs-quote {
+  color: light-dark(#6a737d, #8b949e);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-type {
+  color: light-dark(#cf222e, #ff7b72);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: light-dark(#0a3069, #a5d6ff);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-variable,
+.hljs-template-variable {
+  color: light-dark(#0550ae, #79c0ff);
+}
+.hljs-title,
+.hljs-section,
+.hljs-built_in {
+  color: light-dark(#8250df, #d2a8ff);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-property {
+  color: light-dark(#953800, #ffa657);
+}
+.hljs-deletion {
+  color: light-dark(#82071e, #ffdcd7);
+}
+.hljs-meta {
+  color: light-dark(#57606a, #8b949e);
+}

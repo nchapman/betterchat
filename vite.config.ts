@@ -6,8 +6,7 @@ export default defineConfig(({ mode }) => {
   const apiPort = process.env.PORT ?? env.PORT ?? '3000';
   return {
     plugins: [react()],
-    // Relative assets also work in a future embedded desktop shell.
-    base: './',
+    base: '/',
     build: { outDir: 'dist/client' },
     server: {
       host: '127.0.0.1',
@@ -15,7 +14,6 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         '/api': `http://127.0.0.1:${apiPort}`,
-        '/healthz': `http://127.0.0.1:${apiPort}`,
       },
     },
   };

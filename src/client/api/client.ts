@@ -1,56 +1,50 @@
-import { API_PATH, serverInfoSchema, type ServerInfo } from '../../shared/api';
+import type { ApiErrorBody } from '../../shared/api';
 
-export function normalizeServerUrl(input: string): string {
-  let url: URL;
-  try {
-    url = new URL(input.trim());
-  } catch {
-    throw new Error(
-      'Enter a complete server URL, such as https://chat.example.com.',
-    );
-  }
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
+/** An error response from the API, with its user-facing message. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
   ) {
-    throw new Error(
-      'Use an HTTP(S) server URL without credentials, query parameters, or a fragment.',
-    );
+    super(message);
   }
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
-export function createApiClient(
-  serverUrl: string,
-  fetcher: typeof fetch = globalThis.fetch,
-) {
-  const baseUrl = normalizeServerUrl(serverUrl);
-  return {
-    baseUrl,
-    async getServerInfo(signal?: AbortSignal): Promise<ServerInfo> {
-      const timeout = AbortSignal.timeout(10_000);
-      const response = await fetcher(`${baseUrl}${API_PATH}/info`, {
-        headers: { Accept: 'application/json' },
-        // Discovery never sends credentials, even to an explicitly selected host.
-        credentials: 'omit',
-        redirect: 'error',
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
-      if (!response.ok) {
-        throw new Error(
-          `Server returned HTTP ${response.status}. Check the server URL and try again.`,
-        );
-      }
-      const parsed = serverInfoSchema.safeParse(await response.json());
-      if (!parsed.success) {
-        throw new Error(
-          'This server is not compatible with this version of BetterChat.',
-        );
-      }
-      return parsed.data;
-    },
-  };
+/** Reads the `{ error }` message from a failed response. */
+export async function errorFromResponse(response: Response) {
+  let message = `Request failed (${response.status}).`;
+  try {
+    const body = (await response.json()) as Partial<ApiErrorBody>;
+    if (body.error) message = body.error;
+  } catch {
+    // Not JSON; keep the generic message.
+  }
+  return new ApiError(response.status, message);
+}
+
+type RequestOptions = Omit<RequestInit, 'body'> & {
+  json?: unknown;
+  body?: BodyInit;
+};
+
+/** Calls the API and returns the parsed JSON body (undefined for 204). */
+export async function api<T = void>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const { json, ...init } = options;
+  const headers = new Headers(init.headers);
+  if (json !== undefined) headers.set('Content-Type', 'application/json');
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers,
+    body: json !== undefined ? JSON.stringify(json) : init.body,
+  });
+  if (!response.ok) throw await errorFromResponse(response);
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+export function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Something went wrong.';
 }

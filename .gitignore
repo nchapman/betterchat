@@ -11,3 +11,4 @@ test-results/
 .DS_Store
 .pi/
 .playwright-mcp/
+tests/e2e/.auth/

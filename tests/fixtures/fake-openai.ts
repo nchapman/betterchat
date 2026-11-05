@@ -1,0 +1,166 @@
+import type { AddressInfo } from 'node:net';
+import { serve } from '@hono/node-server';
+import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+
+/**
+ * A small OpenAI-compatible Chat Completions server for tests. Replies are
+ * scripted by markers in the latest user message:
+ *
+ * - default: streams "Echo: <prompt>"
+ * - `[think]`: streams `<think>` reasoning before the answer
+ * - `[tool:name {"json":"args"}]`: calls the tool once, then reports its result
+ * - `[hold]`: waits until `release()` is called or the request is aborted
+ * - `[error]`: answers with HTTP 400
+ * - `[system]`: streams the system prompt instead of the echo
+ */
+
+interface ChatRequest {
+  model: string;
+  messages: {
+    role: string;
+    content?:
+      | string
+      | { type: string; text?: string; image_url?: { url: string } }[]
+      | null;
+    tool_calls?: {
+      id: string;
+      function: { name: string; arguments: string };
+    }[];
+  }[];
+  tools?: { function: { name: string } }[];
+}
+
+export const FAKE_API_KEY = 'fake-key';
+export const FAKE_MODELS = ['fake-model', 'fake-vision'];
+
+function textOf(content: ChatRequest['messages'][number]['content']) {
+  if (typeof content === 'string') return content;
+  return (content ?? []).map((part) => part.text ?? '').join('\n');
+}
+
+export function createFakeOpenAI() {
+  const requests: ChatRequest[] = [];
+  const holds = new Set<() => void>();
+  const app = new Hono();
+
+  app.use('*', async (c, next) => {
+    if (c.req.header('Authorization') !== `Bearer ${FAKE_API_KEY}`)
+      return c.json({ error: { message: 'Invalid API key' } }, 401);
+    await next();
+  });
+
+  app.get('/v1/models', (c) =>
+    c.json({ data: FAKE_MODELS.map((id) => ({ id })) }),
+  );
+
+  app.post('/v1/chat/completions', async (c) => {
+    const body = await c.req.json<ChatRequest>();
+    requests.push(body);
+    const lastUser = body.messages.findLast(
+      (message) => message.role === 'user',
+    );
+    const prompt = textOf(lastUser?.content);
+    const last = body.messages.at(-1);
+
+    if (prompt.includes('[error]'))
+      return c.json({ error: { message: 'The fake model failed.' } }, 400);
+
+    const toolMatch = prompt.match(/\[tool:(\S+?)(?:\s+(\{.*?\}))?\]/);
+    let toolCall: { name: string; arguments: string } | undefined;
+    let text = `Echo: ${prompt}`;
+    if (toolMatch && last?.role !== 'tool') {
+      toolCall = { name: toolMatch[1]!, arguments: toolMatch[2] ?? '{}' };
+    } else if (last?.role === 'tool') {
+      text = `Tool said: ${textOf(last.content)}`;
+    }
+    if (prompt.includes('[system]'))
+      text = `System: ${body.messages
+        .filter((m) => m.role === 'system')
+        .map((m) => textOf(m.content))
+        .join('\n')}`;
+    if (prompt.includes('[think]'))
+      text = `<think>Thinking it over.</think>${text}`;
+
+    return streamSSE(c, async (stream) => {
+      const send = (delta: object, finish: string | null = null) =>
+        stream.writeSSE({
+          data: JSON.stringify({
+            id: 'chatcmpl-fake',
+            object: 'chat.completion.chunk',
+            created: Math.floor(Date.now() / 1000),
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          }),
+        });
+
+      await send({ role: 'assistant', content: '' });
+      if (prompt.includes('[hold]') && !toolCall && last?.role !== 'tool') {
+        await send({ content: 'Holding… ' });
+        await new Promise<void>((resolve) => {
+          const release = () => {
+            holds.delete(release);
+            resolve();
+          };
+          holds.add(release);
+          stream.onAbort(release);
+        });
+        if (stream.aborted) return;
+      }
+      if (toolCall) {
+        await send({
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_fake',
+              type: 'function',
+              function: toolCall,
+            },
+          ],
+        });
+        await send({}, 'tool_calls');
+      } else {
+        for (const piece of text.match(/.{1,12}/gs) ?? [])
+          await send({ content: piece });
+        await send({}, 'stop');
+      }
+      await stream.writeSSE({
+        data: JSON.stringify({
+          id: 'chatcmpl-fake',
+          object: 'chat.completion.chunk',
+          created: Math.floor(Date.now() / 1000),
+          model: body.model,
+          choices: [],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        }),
+      });
+      await stream.writeSSE({ data: '[DONE]' });
+    });
+  });
+
+  return {
+    app,
+    requests,
+    /** Lets every held response finish. */
+    release() {
+      for (const release of [...holds]) release();
+    },
+  };
+}
+
+/** Starts the fake server on a free port (or the given one). */
+export async function startFakeOpenAI(port = 0) {
+  const fake = createFakeOpenAI();
+  const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
+    const instance = serve(
+      { fetch: fake.app.fetch, port, hostname: '127.0.0.1' },
+      () => resolve(instance),
+    );
+  });
+  const { port: actual } = server.address() as AddressInfo;
+  return {
+    ...fake,
+    baseUrl: `http://127.0.0.1:${actual}/v1`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}

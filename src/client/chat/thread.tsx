@@ -1,0 +1,302 @@
+import {
+  ActionBarPrimitive,
+  AttachmentPrimitive,
+  ComposerPrimitive,
+  ErrorPrimitive,
+  MessagePrimitive,
+  ThreadPrimitive,
+  useAui,
+  useAuiState,
+  type Attachment,
+} from '@assistant-ui/react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Copy,
+  FileText,
+  Paperclip,
+  Pencil,
+  RotateCcw,
+  Square,
+  X,
+} from 'lucide-react';
+import { useEffect, type ReactNode } from 'react';
+import type { MessageMetadata } from '../../shared/api';
+import { readDraft, writeDraft } from '../lib/storage';
+import { MarkdownText } from './markdown';
+import { FilePart, Reasoning, ReasoningGroup, ToolCall } from './message-parts';
+
+/** The message list and composer for the chat in the surrounding runtime. */
+export function Thread({
+  draftKey,
+  restoredText,
+  composerTools,
+  empty,
+}: {
+  draftKey: string;
+  /** Text to put back in the composer (a message the server rejected). */
+  restoredText?: { text: string };
+  composerTools: ReactNode;
+  empty: ReactNode;
+}) {
+  return (
+    <ThreadPrimitive.Root className="thread">
+      <ThreadPrimitive.Viewport className="thread-viewport">
+        <ThreadPrimitive.Empty>
+          <div className="thread-empty">{empty}</div>
+        </ThreadPrimitive.Empty>
+        <div className="messages">
+          <ThreadPrimitive.Messages
+            components={{ UserMessage, AssistantMessage, EditComposer }}
+          />
+        </div>
+        <ThreadPrimitive.ViewportFooter className="thread-footer">
+          <ThreadPrimitive.ScrollToBottom
+            className="icon-button scroll-to-bottom"
+            aria-label="Scroll to bottom"
+          >
+            <ArrowDown size={16} />
+          </ThreadPrimitive.ScrollToBottom>
+          <Composer
+            draftKey={draftKey}
+            restoredText={restoredText}
+            tools={composerTools}
+          />
+        </ThreadPrimitive.ViewportFooter>
+      </ThreadPrimitive.Viewport>
+    </ThreadPrimitive.Root>
+  );
+}
+
+function Composer({
+  draftKey,
+  restoredText,
+  tools,
+}: {
+  draftKey: string;
+  restoredText?: { text: string };
+  tools: ReactNode;
+}) {
+  return (
+    <ComposerPrimitive.Root className="composer">
+      <ComposerPrimitive.AttachmentDropzone className="composer-dropzone">
+        <div className="composer-attachments">
+          <ComposerPrimitive.Attachments
+            components={{ Attachment: ComposerAttachment }}
+          />
+        </div>
+        <ComposerPrimitive.Input
+          className="composer-input"
+          placeholder="Message BetterChat"
+          aria-label="Message"
+          rows={1}
+          autoFocus
+        />
+        <div className="composer-toolbar">
+          <ComposerPrimitive.AddAttachment
+            className="icon-button"
+            aria-label="Attach files"
+            multiple
+          >
+            <Paperclip size={17} />
+          </ComposerPrimitive.AddAttachment>
+          {tools}
+          <span className="spacer" />
+          <ThreadPrimitive.If running={false}>
+            <ComposerPrimitive.Send className="send-button" aria-label="Send">
+              <ArrowUp size={18} />
+            </ComposerPrimitive.Send>
+          </ThreadPrimitive.If>
+          <ThreadPrimitive.If running>
+            <ComposerPrimitive.Cancel className="send-button" aria-label="Stop">
+              <Square size={14} fill="currentColor" />
+            </ComposerPrimitive.Cancel>
+          </ThreadPrimitive.If>
+        </div>
+      </ComposerPrimitive.AttachmentDropzone>
+      <DraftSync draftKey={draftKey} restoredText={restoredText} />
+    </ComposerPrimitive.Root>
+  );
+}
+
+/** Restores the unsent text for this chat and saves it as the user types. */
+function DraftSync({
+  draftKey,
+  restoredText,
+}: {
+  draftKey: string;
+  restoredText?: { text: string };
+}) {
+  const aui = useAui();
+  const text = useAuiState((s) => s.composer.text);
+  useEffect(() => {
+    const draft = readDraft(draftKey);
+    if (draft) aui.composer().setText(draft);
+  }, [aui, draftKey]);
+  useEffect(() => {
+    if (restoredText) aui.composer().setText(restoredText.text);
+  }, [aui, restoredText]);
+  useEffect(() => writeDraft(draftKey, text), [draftKey, text]);
+  return null;
+}
+
+function ComposerAttachment() {
+  const status = useAuiState((s) => s.attachment.status);
+  return (
+    <AttachmentPrimitive.Root
+      className={`attachment-chip${status.type === 'running' ? ' uploading' : ''}${status.type === 'incomplete' ? ' failed' : ''}`}
+    >
+      <FileText size={14} />
+      <AttachmentPrimitive.Name />
+      {status.type === 'running' && <span className="muted">uploading…</span>}
+      {status.type === 'incomplete' && (
+        <span className="attachment-error" role="alert">
+          {status.message ?? 'Upload failed.'}
+        </span>
+      )}
+      <AttachmentPrimitive.Remove
+        className="icon-button small"
+        aria-label="Remove attachment"
+      >
+        <X size={13} />
+      </AttachmentPrimitive.Remove>
+    </AttachmentPrimitive.Root>
+  );
+}
+
+function MessageAttachment({ attachment }: { attachment: Attachment }) {
+  const part = attachment.content?.[0];
+  if (part?.type === 'image')
+    return (
+      <a
+        href={part.image}
+        target="_blank"
+        rel="noreferrer"
+        className="attachment-image"
+      >
+        <img src={part.image} alt={attachment.name} />
+      </a>
+    );
+  const href = part?.type === 'file' ? part.data : undefined;
+  return (
+    <a className="attachment-chip" href={href} target="_blank" rel="noreferrer">
+      <FileText size={14} /> {attachment.name}
+    </a>
+  );
+}
+
+function UserMessage() {
+  return (
+    <MessagePrimitive.Root className="message user">
+      <div className="user-attachments">
+        <MessagePrimitive.Attachments>
+          {({ attachment }) => <MessageAttachment attachment={attachment} />}
+        </MessagePrimitive.Attachments>
+      </div>
+      <div className="user-bubble">
+        <MessagePrimitive.Parts />
+      </div>
+      <ActionBarPrimitive.Root
+        className="action-bar"
+        hideWhenRunning
+        autohide="not-last"
+      >
+        <ActionBarPrimitive.Edit
+          className="icon-button small"
+          aria-label="Edit"
+        >
+          <Pencil size={14} />
+        </ActionBarPrimitive.Edit>
+        <CopyAction />
+      </ActionBarPrimitive.Root>
+    </MessagePrimitive.Root>
+  );
+}
+
+function EditComposer() {
+  return (
+    <ComposerPrimitive.Root className="message user edit-composer">
+      <ComposerPrimitive.Input
+        className="composer-input"
+        aria-label="Edit message"
+        autoFocus
+      />
+      <div className="edit-actions">
+        <ComposerPrimitive.Cancel className="button">
+          Cancel
+        </ComposerPrimitive.Cancel>
+        <ComposerPrimitive.Send className="button primary">
+          Send
+        </ComposerPrimitive.Send>
+      </div>
+    </ComposerPrimitive.Root>
+  );
+}
+
+function AssistantMessage() {
+  return (
+    <MessagePrimitive.Root className="message assistant">
+      <MessagePrimitive.Parts
+        components={{
+          Text: MarkdownText,
+          Reasoning,
+          ReasoningGroup,
+          File: FilePart,
+          tools: { Fallback: ToolCall },
+        }}
+      />
+      <MessagePrimitive.Error>
+        <ErrorPrimitive.Root className="message-error">
+          <ErrorPrimitive.Message />
+        </ErrorPrimitive.Root>
+      </MessagePrimitive.Error>
+      <MessageFooter />
+    </MessagePrimitive.Root>
+  );
+}
+
+/** Saved error, trimmed-history note, and actions under a reply. */
+function MessageFooter() {
+  const metadata = useAuiState((s) => s.message.metadata.custom) as
+    MessageMetadata | undefined;
+  return (
+    <>
+      {metadata?.error && <div className="message-error">{metadata.error}</div>}
+      {!!metadata?.omittedMessages && (
+        <div className="message-note">
+          {metadata.omittedMessages} earlier messages didn’t fit in the model’s
+          context and were left out.
+        </div>
+      )}
+      <ActionBarPrimitive.Root
+        className="action-bar"
+        hideWhenRunning
+        autohide="not-last"
+      >
+        <CopyAction />
+        <ActionBarPrimitive.Reload
+          className="icon-button small"
+          aria-label="Regenerate"
+        >
+          <RotateCcw size={14} />
+        </ActionBarPrimitive.Reload>
+        {metadata?.modelId && (
+          <span className="message-model">{metadata.modelId}</span>
+        )}
+      </ActionBarPrimitive.Root>
+    </>
+  );
+}
+
+function CopyAction() {
+  const copied = useAuiState((s) => s.message.isCopied);
+  return (
+    <ActionBarPrimitive.Copy
+      className="icon-button small"
+      aria-label={copied ? 'Copied' : 'Copy'}
+    >
+      {copied ? <Check size={14} /> : <Copy size={14} />}
+    </ActionBarPrimitive.Copy>
+  );
+}

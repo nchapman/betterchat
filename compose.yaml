@@ -2,15 +2,15 @@ services:
   betterchat:
     build: .
     ports:
-      # The scaffold has no authentication. Keep it local by default.
+      # Bound to localhost; put a TLS reverse proxy in front to expose it.
       - '127.0.0.1:3000:3000'
+    environment:
+      # Set COOKIE_SECURE=true (in the shell or .env) once served over HTTPS.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     volumes:
       - betterchat-data:/data
     restart: unless-stopped
     init: true
-    # Aggregate hard limit; per-child RSS polling is not an OS sandbox.
-    mem_limit: 3g
-    pids_limit: 128
     stop_grace_period: 15s
 
 volumes:

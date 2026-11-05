@@ -1,130 +1,115 @@
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import { secureHeaders } from 'hono/secure-headers';
-import { API_PATH } from '../shared/api.js';
-import { infoRoutes } from './routes/info.js';
-import { chatRoutes } from './chat/routes.js';
-import { authRoutes } from './routes/auth.js';
-import type { AccountService } from './services/accounts.js';
-import { spikeRoutes } from './spike/routes.js';
-import type { ConversationService } from './spike/conversations.js';
-
-import type { ModelCatalogService } from './services/model-catalog.js';
-import type { ProviderService } from './services/providers.js';
-import type { ProjectService } from './services/projects.js';
-import type { PortabilityService } from './services/portability.js';
-import type { PreferenceService } from './services/preferences.js';
-import type { McpService } from './services/mcp.js';
-import type { DocumentService } from './services/documents.js';
-import type { WebSearchService } from './services/web-search.js';
+import { csrf } from 'hono/csrf';
+import { HTTPException } from 'hono/http-exception';
+import type { ApiErrorBody } from '../shared/api.js';
+import { ChatService } from './chats/chats.js';
+import { ReplyService } from './chats/replies.js';
+import { chatRoutes } from './chats/routes.js';
+import { RunRegistry } from './chats/runs.js';
+import { DataService } from './data/data.js';
+import { dataRoutes } from './data/routes.js';
+import { openDatabase } from './db/index.js';
+import { FileService } from './files/files.js';
+import { stopOcr } from './files/ocr.js';
+import { fileRoutes } from './files/routes.js';
+import { HttpError, type AppEnv } from './http.js';
+import { ProjectService } from './projects/projects.js';
+import { projectRoutes } from './projects/routes.js';
+import { ModelCatalog } from './providers/models.js';
+import { ProviderService } from './providers/providers.js';
+import { providerRoutes } from './providers/routes.js';
+import { settingsRoutes } from './settings/routes.js';
+import { SettingsService } from './settings/settings.js';
+import { McpService } from './tools/mcp.js';
+import { mcpRoutes } from './tools/routes.js';
+import { accountRoutes, sessionCookie, sessionRoutes } from './users/routes.js';
+import { UserService } from './users/users.js';
 
 export interface AppOptions {
-  serverId: string;
-  allowedOrigins?: string[];
-  spike?: { token: string; service: ConversationService };
-  chat?: ConversationService;
-  models?: ModelCatalogService;
-  providers?: ProviderService;
-  projects?: ProjectService;
-  portability?: PortabilityService;
-  preferences?: PreferenceService;
-  webSearch?: WebSearchService;
-  documents?: DocumentService;
-  mcp?: McpService;
-  accounts?: {
-    service: AccountService;
-    setupToken: string;
-    secureCookies?: boolean;
-  };
+  dataDir: string;
+  secureCookies: boolean;
+  modelsDevEnabled: boolean;
+  /** Injected in tests to reach fake model and search servers. */
+  fetcher?: typeof fetch;
 }
 
-export function createApp({
-  serverId,
-  allowedOrigins = [],
-  spike,
-  chat,
-  models,
-  providers,
-  projects,
-  portability,
-  preferences,
-  webSearch,
-  documents,
-  mcp,
-  accounts,
-}: AppOptions) {
-  const app = new Hono();
-  app.use('*', secureHeaders());
-  app.use(
-    '/api/*',
-    cors({
-      origin: (origin) =>
-        allowedOrigins.includes(origin) ? origin : undefined,
-      allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
-      maxAge: 600,
-    }),
-  );
-  app.get('/healthz', (context) => context.json({ status: 'ok' }));
-  app.route(
-    API_PATH,
-    infoRoutes(serverId, Boolean(spike || chat), Boolean(accounts)),
-  );
-  if (accounts)
-    app.route(
-      `${API_PATH}/auth`,
-      authRoutes(
-        accounts.service,
-        accounts.setupToken,
-        allowedOrigins,
-        accounts.secureCookies,
-      ),
-    );
-  if (spike)
-    app.route(`${API_PATH}/spike`, spikeRoutes(spike.service, spike.token));
-  if (chat && accounts)
-    app.route(
-      `${API_PATH}/chat`,
-      chatRoutes(
-        chat,
-        accounts.service,
-        models,
-        providers,
-        projects,
-        portability,
-        preferences,
-        webSearch,
-        documents,
-        mcp,
-        allowedOrigins,
-      ),
-    );
-  // API misses must never fall through to the frontend's HTML fallback.
-  app.all('/api', (context) =>
-    context.json(
-      { error: { code: 'NOT_FOUND', message: 'API endpoint not found' } },
-      404,
-    ),
-  );
-  app.all('/api/*', (context) =>
-    context.json(
-      { error: { code: 'NOT_FOUND', message: 'API endpoint not found' } },
-      404,
-    ),
-  );
-  app.notFound((context) =>
-    context.json({ error: { code: 'NOT_FOUND', message: 'Not found' } }, 404),
-  );
-  app.onError((_error, context) =>
-    context.json(
-      {
-        error: {
-          code: 'INTERNAL_ERROR',
-          message: 'An unexpected server error occurred',
-        },
-      },
-      500,
-    ),
-  );
-  return app;
+/** Wires services and routes. Static files are served by the caller. */
+export function createApp(options: AppOptions) {
+  const database = openDatabase(options.dataDir);
+  const { db } = database;
+  const users = new UserService(db);
+  const providers = new ProviderService(db, options.fetcher);
+  const catalog = new ModelCatalog(db, providers, {
+    modelsDevEnabled: options.modelsDevEnabled,
+    fetcher: options.fetcher,
+  });
+  const settings = new SettingsService(db);
+  const projects = new ProjectService(db);
+  const files = new FileService(db, options.dataDir);
+  const chats = new ChatService(db);
+  const runs = new RunRegistry();
+  const mcp = new McpService(db);
+  const replies = new ReplyService({
+    chats,
+    runs,
+    files,
+    projects,
+    providers,
+    catalog,
+    settings,
+    mcp,
+    fetcher: options.fetcher,
+  });
+  const data = new DataService(db, chats);
+
+  const api = new Hono<AppEnv>()
+    .use(csrf())
+    .route('/', sessionRoutes(users, options.secureCookies))
+    .use(async (c, next) => {
+      const user = users.authenticate(sessionCookie(c));
+      if (!user) throw new HttpError(401, 'Sign in to continue.');
+      c.set('user', user);
+      await next();
+    })
+    .route(
+      '/',
+      accountRoutes(users, {
+        secureCookies: options.secureCookies,
+        beforeDeleteUser: (id) => files.deleteUserFiles(id),
+      }),
+    )
+    .route('/', providerRoutes(providers, catalog))
+    .route('/', settingsRoutes(settings))
+    .route('/', projectRoutes(projects, files))
+    .route('/', fileRoutes(files, projects))
+    .route('/', chatRoutes(chats, replies, runs, projects))
+    .route('/', mcpRoutes(mcp))
+    .route('/', dataRoutes(data));
+
+  const app = new Hono()
+    // For container health checks; deliberately outside the session gate.
+    .get('/healthz', (c) => c.text('ok'))
+    .route('/api', api)
+    .notFound((c) => c.json<ApiErrorBody>({ error: 'Not found.' }, 404))
+    .onError((error, c) => {
+      if (error instanceof HttpError)
+        return c.json<ApiErrorBody>({ error: error.message }, error.status);
+      // Raised by Hono middleware such as the CSRF check.
+      if (error instanceof HTTPException)
+        return c.json<ApiErrorBody>(
+          { error: error.message || 'Request rejected.' },
+          error.status,
+        );
+      console.error(error);
+      return c.json<ApiErrorBody>({ error: 'Something went wrong.' }, 500);
+    });
+
+  return {
+    app,
+    async close() {
+      runs.stopAll();
+      await stopOcr();
+      database.close();
+    },
+  };
 }

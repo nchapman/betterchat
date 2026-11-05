@@ -2,17 +2,14 @@ import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Hono } from 'hono';
 
-export function mountFrontend(app: Hono, root: string) {
+/** Serves the built client, falling back to index.html for app routes. */
+export function serveClient(app: Hono, root: string) {
   app.get('*', serveStatic({ root }));
-  app.get('*', async (context, next) => {
-    // Missing assets and API calls must return errors, not a successful HTML page.
-    if (
-      context.req.path.startsWith('/assets/') ||
-      !context.req.header('Accept')?.includes('text/html')
-    ) {
+  app.get('*', async (c, next) => {
+    // Missing assets must stay 404s rather than return the HTML page.
+    if (c.req.path.startsWith('/assets/') || c.req.path.startsWith('/api/'))
       return next();
-    }
-    context.header('Cache-Control', 'no-cache');
-    return serveStatic({ path: join(root, 'index.html') })(context, next);
+    c.header('Cache-Control', 'no-cache');
+    return serveStatic({ path: join(root, 'index.html') })(c, next);
   });
 }
