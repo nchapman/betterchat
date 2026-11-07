@@ -11,6 +11,7 @@ import { streamSSE } from 'hono/streaming';
  * - `[think]`: streams `<think>` reasoning before the answer
  * - `[tool:name {"json":"args"}]`: calls the tool once, then reports its result
  * - `[hold]`: waits until `release()` is called or the request is aborted
+ *   (with a tool marker: after the tool has run)
  * - `[error]`: answers with HTTP 400
  * - `[system]`: streams the system prompt instead of the echo
  */
@@ -95,7 +96,7 @@ export function createFakeOpenAI() {
         });
 
       await send({ role: 'assistant', content: '' });
-      if (prompt.includes('[hold]') && !toolCall && last?.role !== 'tool') {
+      if (prompt.includes('[hold]') && !toolCall) {
         await send({ content: 'Holding… ' });
         await new Promise<void>((resolve) => {
           const release = () => {

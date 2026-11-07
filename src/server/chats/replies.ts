@@ -179,10 +179,13 @@ export class ReplyService {
           };
         return undefined;
       },
+      // The AI SDK may report the same error more than once; log it once.
       onError: (error) => {
-        failure = errorMessage(error);
-        console.error(`Generation failed in chat ${chatId}: ${failure}`);
-        return failure;
+        const message = errorMessage(error);
+        if (failure === undefined)
+          console.error(`Generation failed in chat ${chatId}: ${message}`);
+        failure = message;
+        return message;
       },
       onEnd: ({ responseMessage }) => {
         run.onEnd();

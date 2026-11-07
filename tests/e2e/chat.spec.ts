@@ -117,6 +117,23 @@ test('MCP tools ask for approval before running', async ({ page }) => {
   await expect(reply(page)).toContainText('echo: hi');
 });
 
+test('a reply that continues after a tool approval resumes after reload', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await send(page, 'Use it [tool:fake__echo {"text":"hi"}] [hold]');
+  await reply(page).getByRole('button', { name: 'Allow' }).click();
+  await expect(reply(page)).toContainText('Holding…');
+
+  await page.reload();
+
+  await expect(reply(page)).toContainText('Holding…');
+  await expect(reply(page).locator('.message-error')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
+  await expect(reply(page)).toContainText('fake · echo');
+});
+
 test('an unanswered tool approval is skipped by a new message', async ({
   page,
 }) => {

@@ -144,6 +144,9 @@ function takeBackRejected(entry: ChatEntry) {
  */
 function createTransport(entry: ChatEntry) {
   return new DefaultChatTransport<ChatMessage>({
+    // Resuming replays the current run, not the whole reply: a run that
+    // continues after a tool approval extends a message the client already has.
+    resumeStreamIsReplay: false,
     fetch: async (input, init) => {
       const chatId = entry.chat.id;
       init?.signal?.addEventListener(
