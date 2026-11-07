@@ -30,8 +30,9 @@ const router = createBrowserRouter([
 export function App() {
   const session = useSession();
   if (session.isPending) return null;
-  if (session.error)
+  if (session.error && !session.data)
     return <div className="page-message">{errorMessage(session.error)}</div>;
-  if (!session.data.user) return <SignIn setup={session.data.setupRequired} />;
+  if (!session.data?.user)
+    return <SignIn setup={session.data?.setupRequired ?? false} />;
   return <RouterProvider router={router} />;
 }

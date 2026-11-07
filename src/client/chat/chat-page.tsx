@@ -6,7 +6,7 @@ import { Globe } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { ModelRef, Project } from '../../shared/api';
-import { errorMessage } from '../api/client';
+import { ApiError, errorMessage } from '../api/client';
 import {
   fetchChat,
   keys,
@@ -73,23 +73,30 @@ function SavedChat({ chatId }: { chatId: string }) {
   const modelList = useModels().data;
   const saved = useQuery({
     queryKey: keys.chat(chatId),
-    queryFn: () => fetchChat(chatId),
+    queryFn: ({ signal }) => fetchChat(chatId, signal),
     enabled: !active,
-    // Load once per visit; refetching would replace a chat mid-stream.
-    staleTime: Infinity,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
+    // Render cached history immediately and check for changes on each visit.
+    // openSavedChat keeps a live stream authoritative over background results.
+    staleTime: 0,
   });
   const project = useProjects().data?.find(
     (p) => p.id === saved.data?.projectId,
   );
 
-  if (saved.error)
+  if (
+    saved.error &&
+    (!saved.data ||
+      (saved.error instanceof ApiError && saved.error.status === 404))
+  )
     return <div className="page-message">{errorMessage(saved.error)}</div>;
   const entry =
     active ??
     (saved.data && modelList
-      ? openSavedChat(saved.data, defaultModel(modelList, project))
+      ? openSavedChat(
+          saved.data,
+          defaultModel(modelList, project),
+          saved.isFetchedAfterMount,
+        )
       : undefined);
   if (!entry) return <div className="page-message muted">Loading…</div>;
   return (

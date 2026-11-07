@@ -1,13 +1,8 @@
-import {
-  MutationCache,
-  QueryCache,
-  QueryClient,
-  QueryClientProvider,
-} from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ApiError } from './api/client';
-import { keys } from './api/queries';
+import { queryClient, startQueryPersistence } from './api/cache';
+import { fetchChat, keys } from './api/queries';
 import { App } from './app';
 import { setChatFinishHandler } from './chat/chat-store';
 import { applyTheme, readTheme } from './lib/storage';
@@ -19,21 +14,23 @@ import './styles/settings.css';
 
 applyTheme(readTheme());
 
-// A 401 means the session ended (expired or signed out elsewhere); refreshing
-// the session query shows the sign-in page.
-const onError = (error: Error) => {
-  if (error instanceof ApiError && error.status === 401)
-    void queryClient.invalidateQueries({ queryKey: keys.session });
-};
-const queryClient: QueryClient = new QueryClient({
-  queryCache: new QueryCache({ onError }),
-  mutationCache: new MutationCache({ onError }),
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+startQueryPersistence();
+
+// Refresh saved history after the server has committed a reply. Cancel any
+// older history request so it cannot overwrite the completed conversation.
+setChatFinishHandler((id) => {
+  void queryClient.invalidateQueries({ queryKey: ['chats'] });
+  void queryClient
+    .cancelQueries({ queryKey: keys.chat(id) })
+    .then(() =>
+      queryClient.fetchQuery({
+        queryKey: keys.chat(id),
+        queryFn: ({ signal }) => fetchChat(id, signal),
+        staleTime: 0,
+      }),
+    )
+    .catch(() => {});
 });
-// Replies change titles and ordering in the chat list.
-setChatFinishHandler(
-  () => void queryClient.invalidateQueries({ queryKey: ['chats'] }),
-);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element.');

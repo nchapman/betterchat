@@ -137,8 +137,50 @@ try {
       samples.map((s) => s[key]!).sort((a, b) => a - b)[2],
     ]),
   );
+  // Request interception disables Chromium's HTTP cache. Measure real warm
+  // loads separately, without interception, using the fake provider's catalog.
+  const cachedLoads: Record<string, number>[] = [];
+  for (let i = 0; i < 5; i++) {
+    const context = await browser.newContext({ baseURL: base, storageState });
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    for (const visit of ['cold', 'warm']) {
+      await page.goto('/');
+      await page
+        .locator('.composer')
+        .getByText('fake-model', { exact: true })
+        .waitFor();
+      const readyMs = await page.evaluate(() => performance.now());
+      await page.waitForLoadState('networkidle');
+      const jsTransferBytes = await page.evaluate(() =>
+        (
+          performance.getEntriesByType(
+            'resource',
+          ) as PerformanceResourceTiming[]
+        )
+          .filter((resource) => /\.js(?:\?|$)/.test(resource.name))
+          .reduce((sum, resource) => sum + resource.transferSize, 0),
+      );
+      if (visit === 'cold')
+        cachedLoads.push({
+          coldReadyMs: Math.round(readyMs),
+          coldJsTransferBytes: jsTransferBytes,
+        });
+      else
+        Object.assign(cachedLoads.at(-1)!, {
+          warmReadyMs: Math.round(readyMs),
+          warmJsTransferBytes: jsTransferBytes,
+        });
+    }
+    await context.close();
+  }
   console.log(
-    JSON.stringify({ cpuSlowdown: 4, models: 500, samples, median }, null, 2),
+    JSON.stringify(
+      { cpuSlowdown: 4, models: 500, samples, median, cachedLoads },
+      null,
+      2,
+    ),
   );
 } finally {
   await browser?.close();

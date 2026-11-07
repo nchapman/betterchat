@@ -29,6 +29,9 @@ export interface ChatEntry {
   rejected?: { text: string };
   /** The pending stop request; a new send waits for it. */
   stopping?: Promise<unknown>;
+  /** A stream reconnect in progress, before the SDK has set its status. */
+  resuming?: boolean;
+  resumed?: boolean;
 }
 
 /**
@@ -39,15 +42,17 @@ export interface ChatEntry {
 const entries = new Map<string, ChatEntry>();
 const loaded = new WeakMap<SavedChat, ChatEntry>();
 
-let onFinish = () => {};
+let onFinish: (id: string) => void = () => {};
 
 /** Registers what to do after any reply finishes (e.g. refresh the chat list). */
-export function setChatFinishHandler(handler: () => void) {
+export function setChatFinishHandler(handler: (id: string) => void) {
   onFinish = handler;
 }
 
 const isBusy = (entry: ChatEntry) =>
-  entry.chat.status === 'submitted' || entry.chat.status === 'streaming';
+  entry.resuming ||
+  entry.chat.status === 'submitted' ||
+  entry.chat.status === 'streaming';
 
 /** Returns the in-memory chat if it is still sending or streaming. */
 export function getActiveChat(id: string): ChatEntry | undefined {
@@ -82,7 +87,11 @@ export function onceAccepted(entry: ChatEntry, handler: () => void) {
 export function openSavedChat(
   saved: SavedChat,
   fallbackModel: ModelRef | null,
+  resume = true,
 ): ChatEntry {
+  // A background history refresh must never replace a live reply.
+  const active = getActiveChat(saved.id);
+  if (active) return active;
   let entry = loaded.get(saved);
   if (!entry) {
     const model =
@@ -95,7 +104,16 @@ export function openSavedChat(
       webSearch: saved.webSearch,
     });
     loaded.set(saved, entry);
-    void entry.chat.resumeStream();
+  }
+  // Disk history is fine to display, but reconnect needs the latest saved tool
+  // approval state. A replay contains only the current run, not that history.
+  if (resume && !entry.resumed) {
+    entry.resumed = true;
+    entry.resuming = true;
+    const reconnecting = entry;
+    void entry.chat.resumeStream().finally(() => {
+      reconnecting.resuming = false;
+    });
   }
   return entry;
 }
@@ -117,7 +135,11 @@ function createEntry(
     transport: createTransport(entry),
     // Continue automatically once the user has answered every tool approval.
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onFinish: () => onFinish(),
+    onFinish: () => {
+      void Promise.resolve(entry.stopping)
+        .catch(() => {})
+        .then(() => onFinish(id));
+    },
   });
   entries.set(id, entry);
   return entry;

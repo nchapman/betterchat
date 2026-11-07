@@ -19,7 +19,7 @@ import type {
   User,
   WebSearchSettings,
 } from '../../shared/api';
-import { api } from './client';
+import { api, notifyUnauthorized } from './client';
 
 export const keys = {
   session: ['session'],
@@ -39,7 +39,12 @@ export const keys = {
 export const useSession = () =>
   useQuery({
     queryKey: keys.session,
-    queryFn: () => api<SessionInfo>('/session'),
+    queryFn: async () => {
+      const session = await api<SessionInfo>('/session');
+      if (!session.user) notifyUnauthorized();
+      return session;
+    },
+    staleTime: 0,
   });
 
 /** The signed-in user; only call below the signed-in gate. */
@@ -64,7 +69,8 @@ export const useChatSearch = (query: string) =>
     placeholderData: (previous) => previous,
   });
 
-export const fetchChat = (id: string) => api<Chat>(`/chats/${id}`);
+export const fetchChat = (id: string, signal?: AbortSignal) =>
+  api<Chat>(`/chats/${id}`, { signal });
 
 export const useModels = () =>
   useQuery({
@@ -139,20 +145,51 @@ export function useApiMutation<TInput = void, TResult = unknown>(
 
 /** Updates a chat's title, pin, archive, or project. */
 export function useUpdateChat() {
-  return useApiMutation(
-    ({
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
       id,
       ...changes
     }: { id: string } & Partial<
       Pick<Chat, 'title' | 'pinned' | 'archived' | 'projectId' | 'webSearch'>
     >) => api<ChatSummary>(`/chats/${id}`, { method: 'PATCH', json: changes }),
-    [['chats']],
-  );
+    onSuccess: (updated) => {
+      for (const [key, chats] of client.getQueriesData<ChatSummary[]>({
+        queryKey: ['chats'],
+      })) {
+        const filter = key[1];
+        if (
+          !chats ||
+          typeof filter !== 'object' ||
+          !filter ||
+          !('archived' in filter)
+        )
+          continue;
+        client.setQueryData(
+          key,
+          chats
+            .map((chat) => (chat.id === updated.id ? updated : chat))
+            .filter((chat) => chat.archived === filter.archived),
+        );
+      }
+      client.setQueryData<Chat>(keys.chat(updated.id), (old) =>
+        old ? { ...old, ...updated } : old,
+      );
+      void client.invalidateQueries({ queryKey: ['chats'] });
+    },
+  });
 }
 
 export function useDeleteChat() {
-  return useApiMutation(
-    (id: string) => api(`/chats/${id}`, { method: 'DELETE' }),
-    [['chats']],
-  );
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api(`/chats/${id}`, { method: 'DELETE' }),
+    onSuccess: (_, id) => {
+      client.removeQueries({ queryKey: keys.chat(id) });
+      client.setQueriesData<ChatSummary[]>({ queryKey: ['chats'] }, (chats) =>
+        chats?.filter((chat) => chat.id !== id),
+      );
+      void client.invalidateQueries({ queryKey: ['chats'] });
+    },
+  });
 }

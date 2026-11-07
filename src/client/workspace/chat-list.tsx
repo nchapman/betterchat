@@ -1,9 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal, Pin } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, useMatch, useNavigate } from 'react-router';
 import type { ChatSummary } from '../../shared/api';
-import { useDeleteChat, useProjects, useUpdateChat } from '../api/queries';
-import { forgetChat } from '../chat/chat-store';
+import {
+  fetchChat,
+  keys,
+  useDeleteChat,
+  useProjects,
+  useUpdateChat,
+} from '../api/queries';
+import { forgetChat, getActiveChat } from '../chat/chat-store';
 import { MenuItem, Popover } from '../ui/popover';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -60,6 +67,14 @@ function ChatRows({ chats }: { chats: ChatSummary[] }) {
 }
 
 function ChatRow({ chat }: { chat: ChatSummary }) {
+  const client = useQueryClient();
+  const prefetch = () => {
+    if (!getActiveChat(chat.id))
+      void client.prefetchQuery({
+        queryKey: keys.chat(chat.id),
+        queryFn: ({ signal }) => fetchChat(chat.id, signal),
+      });
+  };
   const [renaming, setRenaming] = useState(false);
   const update = useUpdateChat();
 
@@ -90,7 +105,12 @@ function ChatRow({ chat }: { chat: ChatSummary }) {
 
   return (
     <li className="chat-row">
-      <NavLink to={`/c/${chat.id}`} className="sidebar-link">
+      <NavLink
+        to={`/c/${chat.id}`}
+        className="sidebar-link"
+        onMouseEnter={prefetch}
+        onFocus={prefetch}
+      >
         {chat.pinned && <Pin size={13} className="muted" />}
         <span className="truncate">{chat.title || 'New chat'}</span>
       </NavLink>

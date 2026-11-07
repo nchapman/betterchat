@@ -64,9 +64,34 @@ The client benchmark reports five fresh Chromium contexts at 4× CPU slowdown
 with a 500-model picker: ready-composer time, loaded JavaScript bytes, and
 picker-open latency. It uses localhost without network throttling, so timings
 are comparisons on the same machine, not real-world latency guarantees.
+A separate, unintercepted browser pass compares cold and warm loads, including
+actual JavaScript transfer bytes (request interception disables HTTP caching).
 The server benchmark measures 25 warmed `/api/models` requests for 2,000 models
 across two providers, including JSON serialization but excluding external
 provider latency. Browser installation is required for the client benchmark.
+
+### Caching and standalone delivery
+
+Production builds include Brotli and gzip copies of compressible assets; the
+Node server negotiates them directly, without requiring a reverse proxy.
+Content-hashed assets are cached for one year with `immutable`. HTML and
+unversioned files revalidate with ETag/Last-Modified, so deployments pick up new
+hashed assets without a hard refresh. Streaming API replies are not compressed.
+
+TanStack Query keeps fetched data in memory and persists a best-effort copy in
+localStorage. Reloads render that copy immediately while the session and stale
+data refresh in the background. Most queries stay fresh for 30 seconds, models
+for one minute; saved conversations refresh on each visit. Focus/reconnect also
+refresh stale queries. The persisted cache expires after a day and unavailable
+or full browser storage falls back to memory-only caching.
+
+Logout, HTTP 401, or an ended session clears the query cache, drafts, and model
+preferences and returns to sign-in; HTTP 403 does not sign the user out. Logout
+also clears other open tabs. Cached private data may appear briefly before an
+expired session is detected, intentionally avoiding a blocking authentication
+check on reload. API responses use `no-store` rather than relying on a shared
+HTTP cache for private data. Live replies take precedence over background
+history refreshes, and stream reconnect waits for current saved approval state.
 
 ## Configuration
 

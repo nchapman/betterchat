@@ -63,6 +63,13 @@ export function createApp(options: AppOptions) {
   const data = new DataService(db, chats);
 
   const api = new Hono<AppEnv>()
+    .use(async (c, next) => {
+      // The application's query cache owns private data caching; proxies and
+      // the HTTP cache must not replay one account's responses after logout.
+      c.header('Cache-Control', 'no-store');
+      await next();
+      c.header('Cache-Control', 'no-store');
+    })
     .use(csrf())
     .route('/', sessionRoutes(users, options.secureCookies))
     .use(async (c, next) => {

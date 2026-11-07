@@ -29,6 +29,16 @@ describe('setup and sessions', () => {
     expect(session.user).toMatchObject({ username: 'owner', role: 'owner' });
   });
 
+  it('keeps authenticated data and session failures out of HTTP caches', async () => {
+    await server.setup();
+    for (const response of [
+      await server.owner.request('/api/session'),
+      await server.owner.request('/api/chats'),
+      await server.client().request('/api/chats'),
+    ])
+      expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
   it('allows setup only once', async () => {
     await server.setup();
     const response = await server.client().request('/api/setup', {

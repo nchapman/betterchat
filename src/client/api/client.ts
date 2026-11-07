@@ -10,8 +10,19 @@ export class ApiError extends Error {
   }
 }
 
+let onUnauthorized = () => {};
+
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler;
+}
+
+export function notifyUnauthorized() {
+  onUnauthorized();
+}
+
 /** Reads the `{ error }` message from a failed response. */
 export async function errorFromResponse(response: Response) {
+  if (response.status === 401) notifyUnauthorized();
   let message = `Request failed (${response.status}).`;
   try {
     const body = (await response.json()) as Partial<ApiErrorBody>;

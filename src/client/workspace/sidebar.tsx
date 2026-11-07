@@ -1,3 +1,4 @@
+import { endSession } from '../api/cache';
 import {
   Archive,
   FolderPlus,
@@ -106,8 +107,7 @@ function AccountMenu() {
 
   async function signOut() {
     await api('/logout', { method: 'POST' });
-    // A full reload drops every cached chat and query from this account.
-    window.location.assign('/');
+    endSession();
   }
 
   return (
