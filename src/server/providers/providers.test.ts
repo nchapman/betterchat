@@ -60,6 +60,68 @@ describe('providers', () => {
     });
   });
 
+  it('keeps overrides isolated by provider and reflects edits on cached lists', async () => {
+    const first = await server.addProvider();
+    const second = await server.addProvider();
+    for (const tools of [false, true]) {
+      await server.owner.json('/api/models/settings', {
+        method: 'PUT',
+        json: {
+          providerId: first,
+          modelId: 'fake-model',
+          vision: true,
+          tools,
+          contextWindow: 8000,
+        },
+      });
+      const { models } = await server.owner.json<ModelList>('/api/models');
+      expect(
+        models.find((m) => m.providerId === first && m.id === 'fake-model'),
+      ).toMatchObject({ vision: true, tools, contextWindow: 8000 });
+      expect(
+        models.find((m) => m.providerId === second && m.id === 'fake-model'),
+      ).toMatchObject({ vision: false, tools: true, overrides: {} });
+    }
+  });
+
+  it('starts provider discoveries together and keeps successful results when one fails', async () => {
+    const gate = Promise.withResolvers<void>();
+    const started: string[] = [];
+    const isolated = await startTestServer({
+      fetcher: async (input) => {
+        started.push(String(input));
+        await gate.promise;
+        return String(input).includes('broken')
+          ? new Response('unavailable', { status: 503 })
+          : Response.json({ data: [{ id: 'shared-model' }] });
+      },
+    });
+    let pending: Promise<ModelList> | undefined;
+    try {
+      await isolated.setup();
+      for (const name of ['first', 'broken', 'last'])
+        await isolated.owner.json('/api/providers', {
+          method: 'POST',
+          json: { name, baseUrl: `http://${name}.test/v1` },
+        });
+      pending = isolated.owner.json<ModelList>('/api/models');
+      await expect.poll(() => started.length).toBe(3);
+      gate.resolve();
+      const result = await pending;
+      expect(result.models.map((model) => model.providerName)).toEqual([
+        'first',
+        'last',
+      ]);
+      expect(result.errors).toEqual([
+        expect.objectContaining({ providerName: 'broken' }),
+      ]);
+    } finally {
+      gate.resolve();
+      await pending;
+      await isolated.close();
+    }
+  });
+
   it('reports connections that fail', async () => {
     await server.owner.json('/api/providers', {
       method: 'POST',

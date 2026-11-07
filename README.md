@@ -51,6 +51,23 @@ server, so they need no network or API keys.
 
 Migrations live in `drizzle/` and run when the server starts.
 
+### Performance benchmarks
+
+```sh
+pnpm build
+pnpm exec tsx scripts/benchmark-client.ts
+pnpm exec tsx scripts/benchmark-models.ts
+```
+
+Both benchmarks use temporary databases and fake providers, with no API keys.
+The client benchmark reports five fresh Chromium contexts at 4× CPU slowdown
+with a 500-model picker: ready-composer time, loaded JavaScript bytes, and
+picker-open latency. It uses localhost without network throttling, so timings
+are comparisons on the same machine, not real-world latency guarantees.
+The server benchmark measures 25 warmed `/api/models` requests for 2,000 models
+across two providers, including JSON serialization but excluding external
+provider latency. Browser installation is required for the client benchmark.
+
 ## Configuration
 
 Settings are environment variables; copy `.env.example` to `.env` for local

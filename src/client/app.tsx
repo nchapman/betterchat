@@ -4,7 +4,6 @@ import { useSession } from './api/queries';
 import { SignIn } from './auth/sign-in';
 import { ChatPage, NewChatPage } from './chat/chat-page';
 import { ProjectPage } from './projects/project-page';
-import { SettingsPage } from './settings/settings-page';
 import { Workspace } from './workspace/workspace';
 
 const router = createBrowserRouter([
@@ -15,7 +14,13 @@ const router = createBrowserRouter([
       { path: 'c/:chatId', element: <ChatPage /> },
       { path: 'p/:projectId', element: <NewChatPage /> },
       { path: 'p/:projectId/settings', element: <ProjectPage /> },
-      { path: 'settings/:section?', element: <SettingsPage /> },
+      {
+        path: 'settings/:section?',
+        lazy: async () => {
+          const { SettingsPage } = await import('./settings/settings-page');
+          return { Component: SettingsPage };
+        },
+      },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

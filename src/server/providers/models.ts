@@ -37,15 +37,39 @@ export class ModelCatalog {
   ) {}
 
   async list(): Promise<Omit<ModelList, 'defaultModel'>> {
-    const known = await this.knownModels();
+    const providers = this.providers.list();
+    if (providers.length === 0) return { models: [], errors: [] };
+    // Discovery is network-bound: start all connections alongside metadata,
+    // while retaining provider order and reporting failures independently.
+    const [known, discoveries] = await Promise.all([
+      this.knownModels(),
+      Promise.allSettled(
+        providers.map((provider) => this.discover(provider.id)),
+      ),
+    ]);
+    const overrides = new Map(
+      this.db
+        .select()
+        .from(modelSettings)
+        .all()
+        .map((row) => [`${row.providerId}/${row.modelId}`, row]),
+    );
     const result: Omit<ModelList, 'defaultModel'> = { models: [], errors: [] };
-    for (const provider of this.providers.list()) {
-      try {
-        for (const id of await this.discover(provider.id))
+    for (const [index, provider] of providers.entries()) {
+      const discovery = discoveries[index]!;
+      if (discovery.status === 'fulfilled') {
+        for (const id of discovery.value)
           result.models.push(
-            this.describe(provider.id, provider.name, id, known),
+            this.describe(
+              provider.id,
+              provider.name,
+              id,
+              known,
+              overrides.get(`${provider.id}/${id}`),
+            ),
           );
-      } catch (error) {
+      } else {
+        const error: unknown = discovery.reason;
         result.errors.push({
           providerId: provider.id,
           providerName: provider.name,
@@ -66,6 +90,16 @@ export class ModelCatalog {
       provider.name,
       modelId,
       await this.knownModels(),
+      this.db
+        .select()
+        .from(modelSettings)
+        .where(
+          and(
+            eq(modelSettings.providerId, providerId),
+            eq(modelSettings.modelId, modelId),
+          ),
+        )
+        .get(),
     );
     return { vision, tools, contextWindow };
   }
@@ -101,17 +135,8 @@ export class ModelCatalog {
     providerName: string,
     id: string,
     known: Map<string, KnownModel>,
+    row: typeof modelSettings.$inferSelect | undefined,
   ): Model {
-    const row = this.db
-      .select()
-      .from(modelSettings)
-      .where(
-        and(
-          eq(modelSettings.providerId, providerId),
-          eq(modelSettings.modelId, id),
-        ),
-      )
-      .get();
     const overrides: Model['overrides'] = {};
     if (row?.vision != null) overrides.vision = row.vision;
     if (row?.tools != null) overrides.tools = row.tools;

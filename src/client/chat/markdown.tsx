@@ -1,57 +1,53 @@
-import { memo } from 'react';
-import {
-  MarkdownTextPrimitive,
-  memoizeMarkdownComponents,
-  type CodeHeaderProps,
-} from '@assistant-ui/react-markdown';
-import rehypeHighlight from 'rehype-highlight';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import 'katex/dist/katex.min.css';
-import { CopyButton } from '../ui/copy-button';
-import { MermaidDiagram } from './mermaid';
+import type { TextMessagePartProps } from '@assistant-ui/react';
+import { Component, lazy, memo, Suspense, type ReactNode } from 'react';
 
-function CodeHeader({ language, code }: CodeHeaderProps) {
+const RichMarkdown = lazy(() =>
+  import('./rich-markdown').then(({ MarkdownText }) => ({
+    default: MarkdownText,
+  })),
+);
+
+function PlainText({ text }: { text: string }) {
   return (
-    <div className="code-header">
-      <span>{language || 'text'}</span>
-      <CopyButton text={code} label="Copy code" />
+    <div className="markdown" style={{ whiteSpace: 'pre-wrap' }}>
+      {text}
     </div>
   );
 }
 
-const components = memoizeMarkdownComponents({
-  CodeHeader,
-  a: (props) => <a {...props} target="_blank" rel="noreferrer noopener" />,
-  // Remote images could track readers; show them as links instead.
-  img: ({ src, alt }) =>
-    typeof src === 'string' ? (
-      <a href={src} target="_blank" rel="noreferrer noopener">
-        {alt || src}
-      </a>
-    ) : null,
-  table: (props) => (
-    <div className="table-scroll">
-      <table {...props} />
-    </div>
-  ),
-});
+/** Failed asset downloads must not take the whole conversation down. */
+class RenderingBoundary extends Component<
+  { text: string; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
 
-const componentsByLanguage = { mermaid: { SyntaxHighlighter: MermaidDiagram } };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
 
-/** Markdown for the current text part: GFM, math, code, and diagrams. */
-export const MarkdownText = memo(function MarkdownText() {
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <>
+        <PlainText text={this.props.text} />
+        <div className="message-note" role="status">
+          Formatting unavailable. Reload to retry.
+        </div>
+      </>
+    );
+  }
+}
+
+/** Keep parsers, math, and highlighting off the empty-chat load path. */
+export const MarkdownText = memo(function MarkdownText({
+  text,
+}: TextMessagePartProps) {
   return (
-    <MarkdownTextPrimitive
-      className="markdown"
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[
-        rehypeKatex,
-        [rehypeHighlight, { detect: false, ignoreMissing: true }],
-      ]}
-      components={components}
-      componentsByLanguage={componentsByLanguage}
-    />
+    <RenderingBoundary text={text}>
+      <Suspense fallback={<PlainText text={text} />}>
+        <RichMarkdown />
+      </Suspense>
+    </RenderingBoundary>
   );
 });
