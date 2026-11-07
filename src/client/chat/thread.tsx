@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import type { MessageMetadata } from '../../shared/api';
+import { useModels } from '../api/queries';
 import { readDraft, writeDraft } from '../lib/storage';
 import { MarkdownText } from './markdown';
 import { FilePart, Reasoning, ReasoningGroup, ToolCall } from './message-parts';
@@ -281,11 +282,22 @@ function MessageFooter() {
         >
           <RotateCcw size={14} />
         </ActionBarPrimitive.Reload>
-        {metadata?.modelId && (
-          <span className="message-model">{metadata.modelId}</span>
-        )}
+        {metadata?.modelId && <ModelName metadata={metadata} />}
       </ActionBarPrimitive.Root>
     </>
+  );
+}
+
+/** The display name of the model that wrote a reply, or its id if unknown. */
+function ModelName({ metadata }: { metadata: MessageMetadata }) {
+  const models = useModels().data?.models;
+  const model = models?.find(
+    (m) => m.providerId === metadata.providerId && m.id === metadata.modelId,
+  );
+  return (
+    <span className="message-model" title={metadata.modelId}>
+      {model?.name ?? metadata.modelId}
+    </span>
   );
 }
 

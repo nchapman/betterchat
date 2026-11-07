@@ -7,7 +7,11 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     base: '/',
-    build: { outDir: 'dist/client' },
+    build: {
+      outDir: 'dist/client',
+      // Preserve light-dark(): lowering it breaks runtime color-scheme changes.
+      cssTarget: ['chrome123', 'firefox120', 'safari18'],
+    },
     server: {
       host: '127.0.0.1',
       port: 5173,

@@ -70,7 +70,7 @@ export function ChatPage() {
 
 function SavedChat({ chatId }: { chatId: string }) {
   const [active] = useState(() => getActiveChat(chatId));
-  const models = useModels().data?.models;
+  const modelList = useModels().data;
   const saved = useQuery({
     queryKey: keys.chat(chatId),
     queryFn: () => fetchChat(chatId),
@@ -88,8 +88,8 @@ function SavedChat({ chatId }: { chatId: string }) {
     return <div className="page-message">{errorMessage(saved.error)}</div>;
   const entry =
     active ??
-    (saved.data && models
-      ? openSavedChat(saved.data, defaultModel(models, project))
+    (saved.data && modelList
+      ? openSavedChat(saved.data, defaultModel(modelList, project))
       : undefined);
   if (!entry) return <div className="page-message muted">Loading…</div>;
   return (
@@ -108,7 +108,8 @@ function ChatView({
   draftKey: string;
   empty: ReactNode;
 }) {
-  const models = useModels().data?.models ?? [];
+  const modelList = useModels().data;
+  const models = modelList?.models ?? [];
   const webSearchSettings = useWebSearchSettings().data;
   const [model, setModelState] = useState(entry.options.model);
   const [webSearch, setWebSearchState] = useState(entry.options.webSearch);
@@ -116,8 +117,8 @@ function ChatView({
   // Pick a default once models load, for chats without a usable model (new
   // chats, or ones whose model has since been removed).
   useEffect(() => {
-    if (models.length && !findModel(models, model))
-      setModel(defaultModel(models, project));
+    if (modelList?.models.length && !findModel(models, model))
+      setModel(defaultModel(modelList, project));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models.length, project]);
 

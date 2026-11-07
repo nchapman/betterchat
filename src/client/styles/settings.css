@@ -25,6 +25,16 @@
   margin-bottom: 2rem;
   border-bottom: 1px solid var(--border);
 }
+.settings-section > .button,
+.settings-section > .segmented {
+  justify-self: start;
+}
+.default-model {
+  justify-self: start;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3rem;
+}
 .settings-section:last-child {
   border-bottom: 0;
 }
@@ -101,6 +111,15 @@
   accent-color: var(--focus);
 }
 @media (max-width: 600px) {
+  .tab {
+    padding-inline: 0.55rem;
+  }
+  .item-list li {
+    flex-wrap: wrap;
+  }
+  .item-list li > span:first-child {
+    min-width: 8rem;
+  }
   .models-table th:nth-child(4),
   .models-table td:nth-child(4) {
     display: none;

@@ -78,7 +78,7 @@ export function createApp(options: AppOptions) {
         beforeDeleteUser: (id) => files.deleteUserFiles(id),
       }),
     )
-    .route('/', providerRoutes(providers, catalog))
+    .route('/', providerRoutes(providers, catalog, settings))
     .route('/', settingsRoutes(settings))
     .route('/', projectRoutes(projects, files))
     .route('/', fileRoutes(files, projects))

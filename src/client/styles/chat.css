@@ -32,6 +32,23 @@
   justify-content: flex-end;
   padding-bottom: 1.5rem;
 }
+/* Keep the greeting and composer together until the first message. */
+.thread-viewport:has(.thread-empty) {
+  justify-content: center;
+}
+.thread-viewport:has(.thread-empty) .thread-empty {
+  flex: 0 0 auto;
+  padding-top: 2rem;
+}
+.thread-viewport:has(.thread-empty) .messages {
+  display: none;
+}
+.thread-viewport:has(.thread-empty) .thread-footer {
+  position: static;
+  margin-top: 0;
+  padding-bottom: 2rem;
+  background: none;
+}
 .greeting {
   margin: 0;
   font-size: 1.75rem;

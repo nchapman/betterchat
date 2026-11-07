@@ -88,4 +88,31 @@ describe('providers', () => {
     });
     expect(create.status).toBe(403);
   });
+
+  it('lets the owner choose the default model for new chats', async () => {
+    const providerId = await server.addProvider();
+    const member = await server.addMember('member');
+    const model = { providerId, modelId: 'fake-vision' };
+
+    await server.owner.json('/api/models/default', {
+      method: 'PUT',
+      json: { model },
+    });
+
+    const list = await member.json<ModelList>('/api/models');
+    expect(list.defaultModel).toEqual(model);
+    const denied = await member.request('/api/models/default', {
+      method: 'PUT',
+      json: { model: null },
+    });
+    expect(denied.status).toBe(403);
+
+    await server.owner.json('/api/models/default', {
+      method: 'PUT',
+      json: { model: null },
+    });
+    expect(
+      (await member.json<ModelList>('/api/models')).defaultModel,
+    ).toBeNull();
+  });
 });

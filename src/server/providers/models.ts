@@ -36,9 +36,9 @@ export class ModelCatalog {
     },
   ) {}
 
-  async list(): Promise<ModelList> {
+  async list(): Promise<Omit<ModelList, 'defaultModel'>> {
     const known = await this.knownModels();
-    const result: ModelList = { models: [], errors: [] };
+    const result: Omit<ModelList, 'defaultModel'> = { models: [], errors: [] };
     for (const provider of this.providers.list()) {
       try {
         for (const id of await this.discover(provider.id))

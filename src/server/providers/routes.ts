@@ -1,12 +1,19 @@
 import { Hono } from 'hono';
-import { modelSettingsSchema, providerSchema } from '../../shared/api.js';
+import {
+  defaultModelSchema,
+  modelSettingsSchema,
+  providerSchema,
+  type ModelList,
+} from '../../shared/api.js';
 import { readJson, requireOwner, type AppEnv } from '../http.js';
+import type { SettingsService } from '../settings/settings.js';
 import type { ModelCatalog } from './models.js';
 import { toProvider, type ProviderService } from './providers.js';
 
 export function providerRoutes(
   providers: ProviderService,
   catalog: ModelCatalog,
+  settings: SettingsService,
 ) {
   return new Hono<AppEnv>()
     .get('/providers', (c) => {
@@ -31,7 +38,19 @@ export function providerRoutes(
       catalog.invalidate(c.req.param('id'));
       return c.body(null, 204);
     })
-    .get('/models', async (c) => c.json(await catalog.list()))
+    .get('/models', async (c) => {
+      const list: ModelList = {
+        ...(await catalog.list()),
+        defaultModel: settings.defaultModel(),
+      };
+      return c.json(list);
+    })
+    .put('/models/default', async (c) => {
+      requireOwner(c.var.user);
+      const { model } = await readJson(c, defaultModelSchema);
+      settings.setDefaultModel(model);
+      return c.body(null, 204);
+    })
     .put('/models/settings', async (c) => {
       requireOwner(c.var.user);
       const { providerId, modelId, ...overrides } = await readJson(

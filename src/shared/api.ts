@@ -99,6 +99,8 @@ export interface Model extends ModelCapabilities {
 
 export interface ModelList {
   models: Model[];
+  /** The owner's choice for new chats when a user has no recent model. */
+  defaultModel: ModelRef | null;
   /** Providers whose model list could not be loaded. */
   errors: { providerId: string; providerName: string; message: string }[];
 }
@@ -115,6 +117,12 @@ export interface ModelRef {
   providerId: string;
   modelId: string;
 }
+
+export const defaultModelSchema = z.object({
+  model: z
+    .object({ providerId: z.string().min(1), modelId: z.string().min(1) })
+    .nullable(),
+});
 
 // ---------------------------------------------------------------------------
 // Web search

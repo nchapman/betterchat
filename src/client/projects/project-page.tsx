@@ -48,7 +48,9 @@ export function ProjectPage() {
   return (
     <div className="page">
       <h1>{project.name}</h1>
-      <ProjectForm key={project.id} project={project} />
+      <section className="settings-section">
+        <ProjectForm key={project.id} project={project} />
+      </section>
       <ProjectFiles projectId={project.id} />
       <DeleteProject project={project} />
     </div>

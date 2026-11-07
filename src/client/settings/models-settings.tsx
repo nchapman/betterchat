@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import type { Model, Provider, WebSearchSettings } from '../../shared/api';
+import type {
+  Model,
+  ModelRef,
+  Provider,
+  WebSearchSettings,
+} from '../../shared/api';
 import { api } from '../api/client';
 import {
   keys,
@@ -8,6 +13,7 @@ import {
   useProviders,
   useWebSearchSettings,
 } from '../api/queries';
+import { ModelPicker } from '../chat/model-picker';
 import { Field, FormStatus } from '../ui/form';
 import { formValues } from '../lib/form-values';
 
@@ -15,6 +21,7 @@ export function ModelsSettings() {
   return (
     <>
       <Providers />
+      <DefaultModel />
       <ModelCapabilities />
       <WebSearch />
     </>
@@ -155,6 +162,33 @@ function ProviderForm({
         )}
       </div>
     </form>
+  );
+}
+
+function DefaultModel() {
+  const { data } = useModels();
+  const save = useApiMutation(
+    (model: ModelRef) =>
+      api('/models/default', { method: 'PUT', json: { model } }),
+    [keys.models],
+  );
+  if (!data?.models.length) return null;
+  return (
+    <section className="settings-section">
+      <h2>Default model</h2>
+      <p className="muted">
+        New chats start with this model until someone picks another.
+      </p>
+      <div className="default-model">
+        <ModelPicker
+          value={data.defaultModel}
+          onChange={(model) => {
+            if (!save.isPending) save.mutate(model);
+          }}
+        />
+      </div>
+      <FormStatus error={save.error} />
+    </section>
   );
 }
 
