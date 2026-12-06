@@ -18,7 +18,7 @@ test('a failed renderer download leaves the reply readable and the composer usab
   await expect(page.getByLabel('Message', { exact: true })).toBeVisible();
 });
 
-test('rich rendering loads on demand and preserves math, tables, and highlighted code', async ({
+test('rich rendering loads on demand and preserves dollar amounts, tables, and highlighted code', async ({
   page,
 }) => {
   const rendererRequests: string[] = [];
@@ -37,7 +37,7 @@ test('rich rendering loads on demand and preserves math, tables, and highlighted
         '**Hello**',
         '| Planet | Diameter |\n|---|---|\n| Earth | 12742 |',
         '```javascript\nconst answer = 42;\n```',
-        '$E = mc^2$',
+        "List is $449, but they've been dropping them to $199.99 on Amazon and $369 on Bose.com.",
       ].join('\n\n'),
     );
   await page.getByRole('button', { name: 'Send' }).click();
@@ -46,10 +46,13 @@ test('rich rendering loads on demand and preserves math, tables, and highlighted
   await expect(reply.locator('table')).toContainText('12742');
   await expect(reply.locator('pre code')).toContainText('const answer = 42;');
   await expect(reply.locator('pre .hljs-keyword')).toHaveText('const');
-  await expect(reply.locator('.katex')).toBeVisible();
+  await expect(reply).toContainText(
+    "List is $449, but they've been dropping them to $199.99 on Amazon and $369 on Bose.com.",
+  );
+  await expect(reply.locator('.katex')).toHaveCount(0);
   expect(rendererRequests).toHaveLength(1);
 
   await page.reload();
   await expect(reply.locator('strong')).toHaveText('Hello');
-  await expect(reply.locator('.katex')).toBeVisible();
+  await expect(reply).toContainText('$199.99');
 });

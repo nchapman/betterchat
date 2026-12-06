@@ -85,10 +85,6 @@
 .markdown th {
   background: var(--tint);
 }
-.markdown .katex-display {
-  overflow-x: auto;
-  overflow-y: hidden;
-}
 .mermaid-diagram {
   margin: 0.75rem 0;
   overflow-x: auto;

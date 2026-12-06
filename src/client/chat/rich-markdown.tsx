@@ -5,10 +5,7 @@ import {
   type CodeHeaderProps,
 } from '@assistant-ui/react-markdown';
 import rehypeHighlight from 'rehype-highlight';
-import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import 'katex/dist/katex.min.css';
 import { CopyButton } from '../ui/copy-button';
 import { MermaidDiagram } from './mermaid';
 
@@ -40,14 +37,13 @@ const components = memoizeMarkdownComponents({
 
 const componentsByLanguage = { mermaid: { SyntaxHighlighter: MermaidDiagram } };
 
-/** Markdown for the current text part: GFM, math, code, and diagrams. */
+/** Markdown for the current text part: GFM, code, and diagrams. */
 export const MarkdownText = memo(function MarkdownText() {
   return (
     <MarkdownTextPrimitive
       className="markdown"
-      remarkPlugins={[remarkGfm, remarkMath]}
+      remarkPlugins={[remarkGfm]}
       rehypePlugins={[
-        rehypeKatex,
         [rehypeHighlight, { detect: false, ignoreMissing: true }],
       ]}
       components={components}

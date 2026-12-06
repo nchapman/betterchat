@@ -4,7 +4,7 @@ A small, self-hosted chat workspace for OpenAI-compatible models: one Node
 process, one SQLite database, one data directory. It is meant for one person
 or a household/friend group running their own server.
 
-- Streaming chat with Markdown, math, highlighted code, Mermaid diagrams, and
+- Streaming chat with Markdown, highlighted code, Mermaid diagrams, and
   collapsible reasoning. Stop, regenerate, edit, copy.
 - Attachments: images for vision models, and PDF, Word, Excel, text, and code
   files converted to text (with English OCR for scans and images).

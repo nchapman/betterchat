@@ -38,7 +38,7 @@ Guiding rules:
 
 ### Chat
 
-- Streaming with Markdown, tables, math, highlighted code, and Mermaid diagrams.
+- Streaming with Markdown, tables, highlighted code, and Mermaid diagrams.
 - Reasoning shown in a collapsible block when the provider returns it
   (including `<think>` tags).
 - Stop, regenerate, edit a previous message (later messages are replaced; no
