@@ -11,7 +11,13 @@ import {
   useUpdateChat,
 } from '../api/queries';
 import { forgetChat, getActiveChat } from '../chat/chat-store';
-import { MenuItem, Popover } from '../ui/popover';
+import { ConfirmDialog } from '../ui/confirm-dialog';
+import {
+  MenuItem,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '../ui/popover';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -131,32 +137,33 @@ function ChatMenu({
   const projects = useProjects().data ?? [];
   const navigate = useNavigate();
   const isOpen = useMatch(`/c/${chat.id}`);
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   function deleteChat() {
-    if (
-      !window.confirm(
-        `Delete “${chat.title || 'New chat'}”? This cannot be undone.`,
-      )
-    )
-      return;
     forgetChat(chat.id);
     remove.mutate(chat.id);
     if (isOpen) void navigate('/');
   }
 
+  const run = (action: () => void) => () => {
+    setOpen(false);
+    action();
+  };
+
   return (
-    <Popover
-      label="Chat actions"
-      className="chat-menu"
-      align="end"
-      trigger={<MoreHorizontal size={15} />}
-    >
-      {(close) => {
-        const run = (action: () => void) => () => {
-          close();
-          action();
-        };
-        return (
+    <div className="chat-menu">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="popover-trigger"
+            aria-label="Chat actions"
+          >
+            <MoreHorizontal size={15} />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-56 p-1">
           <div role="menu">
             <MenuItem onSelect={run(onRename)}>Rename</MenuItem>
             <MenuItem
@@ -195,16 +202,26 @@ function ChatMenu({
               className="menu-item"
               href={`/api/chats/${chat.id}/export`}
               download
-              onClick={close}
+              onClick={() => setOpen(false)}
             >
               Export as Markdown
             </a>
-            <MenuItem danger onSelect={run(deleteChat)}>
+            <MenuItem danger onSelect={run(() => setConfirming(true))}>
               Delete
             </MenuItem>
           </div>
-        );
-      }}
-    </Popover>
+        </PopoverContent>
+      </Popover>
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          deleteChat();
+        }}
+        title={`Delete “${chat.title || 'New chat'}”?`}
+        description="This cannot be undone."
+      />
+    </div>
   );
 }

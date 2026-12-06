@@ -13,7 +13,13 @@ import { Link, NavLink, useNavigate } from 'react-router';
 import type { Project } from '../../shared/api';
 import { api } from '../api/client';
 import { useApiMutation, useChats, useProjects, useUser } from '../api/queries';
-import { Popover, MenuItem } from '../ui/popover';
+import {
+  Popover,
+  MenuItem,
+  PopoverContent,
+  PopoverTrigger,
+} from '../ui/popover';
+import { PromptDialog } from '../ui/prompt-dialog';
 import { ChatList } from './chat-list';
 
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
@@ -67,11 +73,11 @@ function ProjectList() {
       api<Project>('/projects', { method: 'POST', json: { name } }),
     [['projects']],
   );
+  const [naming, setNaming] = useState(false);
 
-  async function newProject() {
-    const name = window.prompt('Project name')?.trim();
-    if (!name) return;
+  async function createProject(name: string) {
     const project = await create.mutateAsync(name);
+    setNaming(false);
     void navigate(`/p/${project.id}/settings`);
   }
 
@@ -83,7 +89,7 @@ function ProjectList() {
           type="button"
           className="icon-button small"
           aria-label="New project"
-          onClick={() => void newProject()}
+          onClick={() => setNaming(true)}
         >
           <FolderPlus size={14} />
         </button>
@@ -97,6 +103,15 @@ function ProjectList() {
           <Folder size={15} /> <span className="truncate">{project.name}</span>
         </NavLink>
       ))}
+      <PromptDialog
+        open={naming}
+        onClose={() => setNaming(false)}
+        onSubmit={(name) => void createProject(name)}
+        title="New project"
+        label="Project name"
+        confirmLabel="Create"
+        busy={create.isPending}
+      />
     </section>
   );
 }
@@ -104,6 +119,7 @@ function ProjectList() {
 function AccountMenu() {
   const user = useUser();
   const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
 
   async function signOut() {
     await api('/logout', { method: 'POST' });
@@ -111,33 +127,41 @@ function AccountMenu() {
   }
 
   return (
-    <Popover
-      label="Account menu"
-      className="account-menu"
-      trigger={
-        <>
-          <span className="avatar">
-            {user.displayName.slice(0, 1).toUpperCase()}
-          </span>
-          <span className="truncate">{user.displayName}</span>
-        </>
-      }
-    >
-      {(close) => (
-        <div role="menu">
-          <MenuItem
-            onSelect={() => {
-              close();
-              void navigate('/settings');
-            }}
+    <div className="account-menu">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="popover-trigger"
+            aria-label="Account menu"
           >
-            <Settings size={15} /> Settings
-          </MenuItem>
-          <MenuItem onSelect={() => void signOut()}>
-            <LogOut size={15} /> Sign out
-          </MenuItem>
-        </div>
-      )}
-    </Popover>
+            <span className="avatar">
+              {user.displayName.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="truncate">{user.displayName}</span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" side="top" className="w-56 p-1">
+          <div role="menu">
+            <MenuItem
+              onSelect={() => {
+                setOpen(false);
+                void navigate('/settings');
+              }}
+            >
+              <Settings size={15} /> Settings
+            </MenuItem>
+            <MenuItem
+              onSelect={() => {
+                setOpen(false);
+                void signOut();
+              }}
+            >
+              <LogOut size={15} /> Sign out
+            </MenuItem>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }

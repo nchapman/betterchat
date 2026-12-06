@@ -1,47 +1,64 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
+import type { ComponentPropsWithoutRef } from 'react';
+import { cn } from '../lib/utils';
 
-/** A modal built on the native <dialog> element. Rendered only while open. */
-export function Dialog({
-  title,
-  onClose,
-  className = '',
+export const Dialog = DialogPrimitive.Root;
+export const DialogTrigger = DialogPrimitive.Trigger;
+export const DialogClose = DialogPrimitive.Close;
+
+export function DialogContent({
+  className,
   children,
-}: {
-  title: string;
-  onClose: () => void;
-  className?: string;
-  children: ReactNode;
+  hideClose = false,
+  ...props
+}: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  hideClose?: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    // Removing the element on unmount closes it; calling close() here would
-    // fire onClose during StrictMode's double effect run.
-    if (ref.current && !ref.current.open) ref.current.showModal();
-  }, []);
   return (
-    <dialog
-      ref={ref}
-      className={`dialog ${className}`}
-      aria-label={title}
-      onClose={onClose}
-      onClick={(event) => {
-        // A click on the backdrop lands on the dialog element itself.
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="dialog-header">
-        <h2>{title}</h2>
-        <button
-          type="button"
-          className="icon-button small"
-          aria-label="Close"
-          onClick={onClose}
-        >
-          <X size={16} />
-        </button>
-      </div>
-      <div className="dialog-body">{children}</div>
-    </dialog>
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md" />
+      <DialogPrimitive.Content
+        className={cn(
+          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface/95 p-6 shadow-[var(--shadow)] backdrop-blur-xl focus:outline-none',
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        {!hideClose && (
+          <DialogPrimitive.Close
+            aria-label="Close"
+            className="absolute right-4 top-4 cursor-pointer rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-tint hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
+  );
+}
+
+export function DialogTitle({
+  className,
+  ...props
+}: ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
+  return (
+    <DialogPrimitive.Title
+      className={cn('text-lg font-semibold tracking-tight', className)}
+      {...props}
+    />
+  );
+}
+
+export function DialogDescription({
+  className,
+  ...props
+}: ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
+  return (
+    <DialogPrimitive.Description
+      className={cn('text-sm text-muted-foreground', className)}
+      {...props}
+    />
   );
 }

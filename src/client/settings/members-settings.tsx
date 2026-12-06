@@ -1,8 +1,10 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { Member } from '../../shared/api';
 import { api } from '../api/client';
 import { keys, useApiMutation, useMembers } from '../api/queries';
 import { Field, FormStatus } from '../ui/form';
+import { ConfirmDialog } from '../ui/confirm-dialog';
+import { PromptDialog } from '../ui/prompt-dialog';
 import { formValues } from '../lib/form-values';
 
 export function MembersSettings() {
@@ -16,12 +18,8 @@ export function MembersSettings() {
       api(`/members/${id}/password`, { method: 'POST', json: { password } }),
   );
 
-  function resetPassword(member: Member) {
-    const password = window.prompt(
-      `New password for ${member.displayName} (at least 8 characters)`,
-    );
-    if (password) reset.mutate({ id: member.id, password });
-  }
+  const [resetting, setResetting] = useState<Member | null>(null);
+  const [removing, setRemoving] = useState<Member | null>(null);
 
   return (
     <>
@@ -45,18 +43,14 @@ export function MembersSettings() {
                   <button
                     type="button"
                     className="button"
-                    onClick={() => resetPassword(member)}
+                    onClick={() => setResetting(member)}
                   >
                     Reset password
                   </button>
                   <button
                     type="button"
                     className="button danger"
-                    onClick={() =>
-                      window.confirm(
-                        `Delete ${member.displayName} and all their chats and files?`,
-                      ) && remove.mutate(member.id)
-                    }
+                    onClick={() => setRemoving(member)}
                   >
                     Delete
                   </button>
@@ -71,6 +65,29 @@ export function MembersSettings() {
         />
       </section>
       <AddMember />
+      <PromptDialog
+        open={resetting !== null}
+        onClose={() => setResetting(null)}
+        onSubmit={(password) => {
+          if (resetting) reset.mutate({ id: resetting.id, password });
+          setResetting(null);
+        }}
+        title={`Reset password for ${resetting?.displayName ?? ''}`}
+        label="New password (at least 8 characters)"
+        type="password"
+        confirmLabel="Reset"
+        busy={reset.isPending}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) remove.mutate(removing.id);
+          setRemoving(null);
+        }}
+        title={`Delete ${removing?.displayName ?? ''}?`}
+        description="All their chats and files are deleted too."
+      />
     </>
   );
 }

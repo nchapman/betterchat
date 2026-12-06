@@ -6,11 +6,7 @@ import { fetchChat, keys } from './api/queries';
 import { App } from './app';
 import { setChatFinishHandler } from './chat/chat-store';
 import { applyTheme, readTheme } from './lib/storage';
-import './styles/base.css';
-import './styles/layout.css';
-import './styles/chat.css';
-import './styles/markdown.css';
-import './styles/settings.css';
+import './styles/index.css';
 
 applyTheme(readTheme());
 

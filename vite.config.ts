@@ -1,6 +1,7 @@
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 
 function precompress(): Plugin {
   return {
@@ -35,7 +36,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const apiPort = process.env.PORT ?? env.PORT ?? '3000';
   return {
-    plugins: [react(), precompress()],
+    plugins: [react(), tailwindcss(), precompress()],
     base: '/',
     build: {
       outDir: 'dist/client',

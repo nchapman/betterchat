@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import type { Model, ModelRef } from '../../shared/api';
 import { useModels } from '../api/queries';
 import { modelKey, readModelPreferences, toggleFavorite } from '../lib/storage';
-import { Popover } from '../ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { findModel } from './models';
 
 const toRef = (model: Model): ModelRef => ({
@@ -21,29 +21,35 @@ export function ModelPicker({
 }) {
   const models = useModels().data?.models ?? [];
   const selected = findModel(models, value);
+  const [open, setOpen] = useState(false);
   return (
-    <Popover
-      label="Choose model"
-      className="model-picker"
-      trigger={
-        <>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="model-picker popover-trigger"
+          aria-label="Choose model"
+        >
           <span>
             {selected?.name ?? (value ? value.modelId : 'Choose a model')}
           </span>
           <ChevronDown size={14} />
-        </>
-      }
-    >
-      {(close) => (
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="top"
+        className="model-list w-[min(22rem,80vw)]"
+      >
         <ModelList
           models={models}
           value={value}
           onSelect={(model) => {
             onChange(model);
-            close();
+            setOpen(false);
           }}
         />
-      )}
+      </PopoverContent>
     </Popover>
   );
 }

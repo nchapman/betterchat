@@ -216,11 +216,8 @@ textarea.input {
   font-weight: 600;
 }
 
-/* Popovers, menus, dialogs ---------------------------------------------- */
+/* Popovers and menus ---------------------------------------------------- */
 
-.popover {
-  position: relative;
-}
 .popover-trigger {
   display: inline-flex;
   align-items: center;
@@ -233,23 +230,6 @@ textarea.input {
 }
 .popover-trigger:hover {
   background: var(--tint);
-}
-.popover-panel {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  min-width: 12rem;
-  padding: 0.3rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.popover-panel.align-start {
-  left: 0;
-}
-.popover-panel.align-end {
-  right: 0;
 }
 .menu-item {
   display: flex;
@@ -274,33 +254,6 @@ textarea.input {
   padding: 0.4rem 0.6rem 0.2rem;
   font-size: 0.78rem;
   color: var(--muted);
-}
-
-.dialog {
-  width: min(36rem, calc(100% - 2rem));
-  max-height: calc(100dvh - 4rem);
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow);
-}
-.dialog::backdrop {
-  background: #0006;
-}
-.dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1rem 0;
-}
-.dialog-header h2 {
-  margin: 0;
-  font-size: 1rem;
-}
-.dialog-body {
-  padding: 0.75rem 1rem 1rem;
 }
 
 .page-message {

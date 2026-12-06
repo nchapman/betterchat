@@ -12,6 +12,7 @@ import {
 } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
 import { Field, FormStatus, TextAreaField } from '../ui/form';
+import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
 
 /** Shown above the composer in a project's new chat. */
@@ -197,6 +198,7 @@ function ProjectFiles({ projectId }: { projectId: string }) {
 
 function DeleteProject({ project }: { project: Project }) {
   const navigate = useNavigate();
+  const [confirming, setConfirming] = useState(false);
   const remove = useApiMutation(
     () => api(`/projects/${project.id}`, { method: 'DELETE' }),
     [keys.projects, ['chats']],
@@ -211,13 +213,21 @@ function DeleteProject({ project }: { project: Project }) {
       <button
         type="button"
         className="button danger"
-        onClick={() => {
-          if (!window.confirm(`Delete project “${project.name}”?`)) return;
-          remove.mutate(undefined, { onSuccess: () => void navigate('/') });
-        }}
+        onClick={() => setConfirming(true)}
       >
         Delete project
       </button>
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          remove.mutate(undefined, { onSuccess: () => void navigate('/') });
+        }}
+        title={`Delete project “${project.name}”?`}
+        description="Deletes the project and its files. Its chats are kept."
+        busy={remove.isPending}
+      />
     </section>
   );
 }

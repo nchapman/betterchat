@@ -1,64 +1,33 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import * as PopoverPrimitive from '@radix-ui/react-popover';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import { cn } from '../lib/utils';
 
-/**
- * A button that toggles a floating panel. Closes on outside click or Escape.
- * `children` may be a function receiving `close`.
- */
-export function Popover({
-  label,
-  trigger,
-  className = '',
-  align = 'start',
-  children,
-}: {
-  label: string;
-  trigger: ReactNode;
-  className?: string;
-  align?: 'start' | 'end';
-  children: ReactNode | ((close: () => void) => ReactNode);
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+export const Popover = PopoverPrimitive.Root;
+export const PopoverTrigger = PopoverPrimitive.Trigger;
+export const PopoverClose = PopoverPrimitive.Close;
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointer);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const close = () => setOpen(false);
+export function PopoverContent({
+  className,
+  align = 'end',
+  sideOffset = 10,
+  ...props
+}: ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>) {
   return (
-    <div className={`popover ${className}`} ref={ref}>
-      <button
-        type="button"
-        className="popover-trigger"
-        aria-label={label}
-        aria-expanded={open}
-        aria-haspopup="true"
-        onClick={() => setOpen(!open)}
-      >
-        {trigger}
-      </button>
-      {open && (
-        <div className={`popover-panel align-${align}`}>
-          {typeof children === 'function' ? children(close) : children}
-        </div>
-      )}
-    </div>
+    <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Content
+        align={align}
+        sideOffset={sideOffset}
+        className={cn(
+          'z-50 w-80 rounded-2xl border border-border bg-surface/95 p-2 text-popover-foreground shadow-[var(--shadow)] backdrop-blur-2xl outline-none',
+          className,
+        )}
+        {...props}
+      />
+    </PopoverPrimitive.Portal>
   );
 }
 
-/** A simple menu of actions inside a Popover. */
+/** A simple menu of actions inside a Popover (BetterChat-specific). */
 export function MenuItem({
   onSelect,
   danger,

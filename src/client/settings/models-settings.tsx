@@ -15,6 +15,7 @@ import {
 } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
 import { Field, FormStatus } from '../ui/form';
+import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
 
 export function ModelsSettings() {
@@ -97,6 +98,7 @@ function ProviderForm({
     () => api(`/providers/${provider!.id}`, { method: 'DELETE' }),
     invalidate,
   );
+  const [confirming, setConfirming] = useState(false);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -152,15 +154,24 @@ function ProviderForm({
           <button
             type="button"
             className="button danger"
-            onClick={() =>
-              window.confirm(`Remove ${provider.name}?`) &&
-              remove.mutate(undefined, { onSuccess: onDone })
-            }
+            onClick={() => setConfirming(true)}
           >
             Remove
           </button>
         )}
       </div>
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          remove.mutate(undefined, { onSuccess: onDone });
+        }}
+        title={`Remove ${provider?.name ?? ''}?`}
+        description="Its models will no longer be available."
+        confirmLabel="Remove"
+        busy={remove.isPending}
+      />
     </form>
   );
 }

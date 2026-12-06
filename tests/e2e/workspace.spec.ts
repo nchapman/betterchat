@@ -43,21 +43,51 @@ test('chats can be renamed, searched, archived, and deleted', async ({
   await sidebar(page).getByRole('button', { name: 'Archived chats' }).click();
   await expect(sidebar(page)).toContainText('Garden ideas');
 
-  page.once('dialog', (dialog) => void dialog.accept());
   const archived = sidebar(page).locator('.chat-row', {
     hasText: 'Garden ideas',
   });
   await archived.hover();
   await archived.getByRole('button', { name: 'Chat actions' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
   await expect(page).toHaveURL(/\/$/);
   await expect(sidebar(page)).not.toContainText('Garden ideas');
 });
 
+test('delete confirmation can be cancelled', async ({ page }) => {
+  await startChat(page, 'Keep me');
+  const row = sidebar(page).locator('.chat-row', { hasText: 'Keep me' });
+  await row.hover();
+  await row.getByRole('button', { name: 'Chat actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Keep me');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(sidebar(page)).toContainText('Keep me');
+});
+
+test('project prompt cancel creates nothing', async ({ page }) => {
+  await page.goto('/');
+  await sidebar(page).getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Nope');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(sidebar(page)).not.toContainText('Nope');
+  await expect(page).toHaveURL(/\/$/);
+});
+
 test('project files are used in project chats', async ({ page }) => {
   await page.goto('/');
-  page.once('dialog', (dialog) => void dialog.accept('Research'));
   await sidebar(page).getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Research');
+  await page.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('heading', { name: 'Research' })).toBeVisible();
 
   const chooser = page.waitForEvent('filechooser');

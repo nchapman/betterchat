@@ -9,6 +9,7 @@ import {
   useMcpTools,
 } from '../api/queries';
 import { Field, FormStatus, TextAreaField } from '../ui/form';
+import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
 
 /** Parses "Name: value" lines into a header map. */
@@ -133,6 +134,7 @@ function ServerForm({
 function ServerCard({ server }: { server: McpServer }) {
   const [editing, setEditing] = useState(false);
   const [showTools, setShowTools] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const invalidate = [keys.mcpServers, keys.mcpTools(server.id)];
   const update = useApiMutation(
     (input: Partial<Pick<McpServer, 'enabled' | 'toolPolicies'>>) =>
@@ -211,9 +213,7 @@ function ServerCard({ server }: { server: McpServer }) {
         <button
           type="button"
           className="button danger"
-          onClick={() =>
-            window.confirm(`Remove ${server.name}?`) && remove.mutate()
-          }
+          onClick={() => setConfirming(true)}
         >
           Remove
         </button>
@@ -222,6 +222,18 @@ function ServerCard({ server }: { server: McpServer }) {
         error={
           update.error ?? remove.error ?? connect.error ?? disconnect.error
         }
+      />
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          remove.mutate();
+        }}
+        title={`Remove ${server.name}?`}
+        description="Its tools will no longer be available in chats."
+        confirmLabel="Remove"
+        busy={remove.isPending}
       />
       {showTools && (
         <ToolList

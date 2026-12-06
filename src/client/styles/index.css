@@ -1,0 +1,27 @@
+/* Cascade order: our reset, our component styles, then Tailwind utilities.
+   Preflight is deliberately skipped: base.css owns the reset, and skipping
+   it keeps default list markers for Markdown prose. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import './base.css' layer(base);
+@import './layout.css' layer(components);
+@import './chat.css' layer(components);
+@import './markdown.css' layer(components);
+@import './settings.css' layer(components);
+
+/* The shared base components (tacet's kit) speak these token names; map them
+   onto BetterChat's light-dark palette so both themes work. */
+@theme inline {
+  --color-foreground: var(--text);
+  --color-muted-foreground: var(--muted);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--on-accent);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-surface: var(--surface);
+  --color-tint: var(--tint);
+  --color-border: var(--border);
+  --color-ring: var(--focus);
+  --color-destructive: var(--error);
+}
