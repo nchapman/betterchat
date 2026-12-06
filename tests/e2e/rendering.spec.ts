@@ -18,6 +18,29 @@ test('a failed renderer download leaves the reply readable and the composer usab
   await expect(page.getByLabel('Message', { exact: true })).toBeVisible();
 });
 
+test('saved replies stay hidden until the renderer is ready', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Message', { exact: true }).fill('**Hello**');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const reply = page.locator('.message.assistant');
+  await expect(reply.locator('strong')).toHaveText('Hello');
+
+  // Hold the renderer download across a reload: no raw markdown may paint.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/assets\/rich-markdown-.*\.js/, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(reply).toBeVisible();
+  await expect(reply).not.toContainText('**Hello**');
+  release();
+  await expect(reply.locator('strong')).toHaveText('Hello');
+});
+
 test('rich rendering loads on demand and preserves dollar amounts, tables, and highlighted code', async ({
   page,
 }) => {

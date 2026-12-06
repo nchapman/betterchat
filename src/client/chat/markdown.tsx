@@ -1,11 +1,8 @@
 import type { TextMessagePartProps } from '@assistant-ui/react';
 import { Component, lazy, memo, Suspense, type ReactNode } from 'react';
+import { loadRichMarkdown } from './markdown-loader';
 
-const RichMarkdown = lazy(() =>
-  import('./rich-markdown').then(({ MarkdownText }) => ({
-    default: MarkdownText,
-  })),
-);
+const RichMarkdown = lazy(loadRichMarkdown);
 
 function PlainText({ text }: { text: string }) {
   return (
@@ -39,13 +36,17 @@ class RenderingBoundary extends Component<
   }
 }
 
-/** Keep parsers, math, and highlighting off the empty-chat load path. */
+/** Keep parsers and highlighting off the empty-chat load path. */
 export const MarkdownText = memo(function MarkdownText({
   text,
+  status,
 }: TextMessagePartProps) {
   return (
     <RenderingBoundary text={text}>
-      <Suspense fallback={<PlainText text={text} />}>
+      {/* Saved text appears only once rendered; a live stream stays readable. */}
+      <Suspense
+        fallback={status?.type === 'running' ? <PlainText text={text} /> : null}
+      >
         <RichMarkdown />
       </Suspense>
     </RenderingBoundary>
