@@ -1,8 +1,6 @@
 import type { TextMessagePartProps } from '@assistant-ui/react';
-import { Component, lazy, memo, Suspense, type ReactNode } from 'react';
-import { loadRichMarkdown } from './markdown-loader';
-
-const RichMarkdown = lazy(loadRichMarkdown);
+import { Component, memo, type ReactNode } from 'react';
+import { MarkdownText as RichMarkdown } from './rich-markdown';
 
 function PlainText({ text }: { text: string }) {
   return (
@@ -12,7 +10,7 @@ function PlainText({ text }: { text: string }) {
   );
 }
 
-/** Failed asset downloads must not take the whole conversation down. */
+/** A formatting failure must not take the whole conversation down. */
 class RenderingBoundary extends Component<
   { text: string; children: ReactNode },
   { failed: boolean }
@@ -36,19 +34,13 @@ class RenderingBoundary extends Component<
   }
 }
 
-/** Keep parsers and highlighting off the empty-chat load path. */
+/** Message markdown, bundled with the page so replies render on first paint. */
 export const MarkdownText = memo(function MarkdownText({
   text,
-  status,
 }: TextMessagePartProps) {
   return (
     <RenderingBoundary text={text}>
-      {/* Saved text appears only once rendered; a live stream stays readable. */}
-      <Suspense
-        fallback={status?.type === 'running' ? <PlainText text={text} /> : null}
-      >
-        <RichMarkdown />
-      </Suspense>
+      <RichMarkdown />
     </RenderingBoundary>
   );
 });

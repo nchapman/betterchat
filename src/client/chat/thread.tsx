@@ -26,7 +26,6 @@ import type { MessageMetadata } from '../../shared/api';
 import { useModels } from '../api/queries';
 import { readDraft, writeDraft } from '../lib/storage';
 import { MarkdownText } from './markdown';
-import { preloadRichMarkdown } from './markdown-loader';
 import { FilePart, Reasoning, ReasoningGroup, ToolCall } from './message-parts';
 
 /** The message list and composer for the chat in the surrounding runtime. */
@@ -81,7 +80,7 @@ function Composer({
   tools: ReactNode;
 }) {
   return (
-    <ComposerPrimitive.Root className="composer" onSubmit={preloadRichMarkdown}>
+    <ComposerPrimitive.Root className="composer">
       <ComposerPrimitive.AttachmentDropzone className="composer-dropzone">
         <div className="composer-attachments">
           <ComposerPrimitive.Attachments
@@ -218,10 +217,7 @@ function UserMessage() {
 
 function EditComposer() {
   return (
-    <ComposerPrimitive.Root
-      className="message user edit-composer"
-      onSubmit={preloadRichMarkdown}
-    >
+    <ComposerPrimitive.Root className="message user edit-composer">
       <ComposerPrimitive.Input
         className="composer-input"
         aria-label="Edit message"
@@ -283,7 +279,6 @@ function MessageFooter() {
         <ActionBarPrimitive.Reload
           className="icon-button small"
           aria-label="Regenerate"
-          onClick={preloadRichMarkdown}
         >
           <RotateCcw size={14} />
         </ActionBarPrimitive.Reload>

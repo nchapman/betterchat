@@ -25,7 +25,6 @@ import {
   type ChatEntry,
 } from './chat-store';
 import { ModelPicker } from './model-picker';
-import { preloadRichMarkdown } from './markdown-loader';
 import { defaultModel, findModel } from './models';
 import { Thread } from './thread';
 
@@ -71,8 +70,6 @@ export function ChatPage() {
 
 function SavedChat({ chatId }: { chatId: string }) {
   const [active] = useState(() => getActiveChat(chatId));
-  // Download the renderer alongside the history so replies paint formatted.
-  useEffect(() => preloadRichMarkdown(), []);
   const modelList = useModels().data;
   const saved = useQuery({
     queryKey: keys.chat(chatId),
