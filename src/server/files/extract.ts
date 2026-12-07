@@ -111,12 +111,12 @@ async function pdfText(bytes: Buffer) {
   const pdfjsRoot = dirname(
     createRequire(import.meta.url).resolve('pdfjs-dist/package.json'),
   );
-  const document = await getDocument({
+  const task = getDocument({
     data: new Uint8Array(bytes),
-    isEvalSupported: false,
     verbosity: 0,
     standardFontDataUrl: join(pdfjsRoot, 'standard_fonts') + '/',
-  }).promise;
+  });
+  const document = await task.promise;
   try {
     const pages: string[] = [];
     let ocrPages = 0;
@@ -148,6 +148,7 @@ async function pdfText(bytes: Buffer) {
     }
     return pages.join('\n\n');
   } finally {
-    await document.destroy();
+    // pdf.js 6 removed PDFDocumentProxy.destroy(); the loading task owns teardown.
+    await task.destroy();
   }
 }
