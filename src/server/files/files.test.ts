@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -135,9 +135,13 @@ describe('uploads', () => {
   });
 
   it('reads text in images with OCR', { timeout: 30_000 }, async () => {
+    // A committed fixture, because drawing text at test time depends on host
+    // fonts and CI runners may not have any.
     const file = await uploadOk(
       'sign.png',
-      imageWithText('HELLO WORLD'),
+      readFileSync(
+        new URL('../../../tests/fixtures/hello-world.png', import.meta.url),
+      ),
       'image/png',
     );
     expect(file.hasText).toBe(true);
