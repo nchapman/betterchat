@@ -13,6 +13,22 @@ const toRef = (model: Model): ModelRef => ({
   modelId: model.id,
 });
 
+/** Moves focus between the model buttons, wrapping at either end. */
+function moveFocus(scope: HTMLElement, delta: number) {
+  const items = Array.from(
+    scope.querySelectorAll<HTMLButtonElement>('.model-option-main'),
+  );
+  if (items.length === 0) return;
+  const at = items.indexOf(document.activeElement as HTMLButtonElement);
+  const next =
+    at === -1
+      ? delta > 0
+        ? 0
+        : items.length - 1
+      : (at + delta + items.length) % items.length;
+  items[next]?.focus();
+}
+
 /** Picks a model, with favorites and recents first and a filter box. */
 export function ModelPicker({
   value,
@@ -94,8 +110,18 @@ function ModelList({
   const favoriteKeys = new Set(prefs.favorites.map(modelKey));
   const selectedKey = value ? modelKey(value) : '';
 
+  // Arrow keys work from the filter box too, so the handler sits above it.
   return (
-    <div className="model-list">
+    <div
+      className="model-list"
+      onKeyDown={(event) => {
+        const delta =
+          event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+        if (!delta) return;
+        event.preventDefault();
+        moveFocus(event.currentTarget, delta);
+      }}
+    >
       <Input
         autoFocus
         placeholder="Search models"
@@ -103,7 +129,10 @@ function ModelList({
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
       />
-      <div className="model-list-scroll" role="listbox" aria-label="Models">
+      {/* Rows are buttons, not options: each carries its own favourite
+          toggle, and a listbox option may not contain interactive content.
+          Arrow keys step through the buttons. */}
+      <div className="model-list-scroll">
         {models.length === 0 && (
           <p className="muted empty">No models. Add a provider in Settings.</p>
         )}
@@ -114,15 +143,11 @@ function ModelList({
               const key = modelKey(toRef(model));
               const isFavorite = favoriteKeys.has(key);
               return (
-                <div
-                  key={key}
-                  className="model-option"
-                  aria-selected={key === selectedKey}
-                  role="option"
-                >
+                <div key={key} className="model-option">
                   <button
                     type="button"
                     className="model-option-main"
+                    aria-current={key === selectedKey || undefined}
                     onClick={() => onSelect(toRef(model))}
                   >
                     <span>{model.name}</span>

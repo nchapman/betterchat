@@ -29,6 +29,36 @@ test('a select is labelled by id, not by wrapping', async ({ page }) => {
   );
 });
 
+test('the model picker moves focus with the arrow keys', async ({ page }) => {
+  await page.goto('/settings/models');
+  await page
+    .locator('.default-model')
+    .getByRole('button', { name: 'Choose model' })
+    .click();
+  const list = page.locator('.model-list-scroll');
+  await expect(list).toBeVisible();
+  // Each row carries its own favourite toggle, so these cannot be listbox
+  // options; they are plain buttons.
+  await expect(list.getByRole('option')).toHaveCount(0);
+
+  const first = list.getByRole('button', { name: 'fake-model', exact: true });
+  const second = list.getByRole('button', { name: 'fake-vision', exact: true });
+  // The filter box is focused first; arrows move into the list from there.
+  await page.keyboard.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(first).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(
+    page
+      .locator('.default-model')
+      .getByRole('button', { name: 'Choose model' }),
+  ).toBeFocused();
+});
+
 test('keyboard focus is visible on the composer', async ({ page }) => {
   await page.goto('/');
   const composer = page.locator('.composer');
