@@ -292,10 +292,6 @@
   background: var(--surface);
   box-shadow: 0 2px 12px light-dark(#0000000a, #00000026);
 }
-/* Both composers suppress their own outline, and base.css's :focus-visible
-   rule sits in a lower layer, so it cannot reach them. Show focus on the
-   composer instead, or keyboard users get no indicator at all. */
-.composer:has(.composer-input:focus-visible),
 .edit-composer:has(.composer-input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: -1px;

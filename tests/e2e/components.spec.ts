@@ -72,15 +72,22 @@ test('the model picker moves focus with the arrow keys', async ({ page }) => {
   ).toBeFocused();
 });
 
-test('keyboard focus is visible on the composer', async ({ page }) => {
+test('focusing the message input adds no outline in new or saved chats', async ({
+  page,
+}) => {
+  const input = page.getByRole('textbox', { name: 'Message', exact: true });
+  async function expectNoFocusOutline() {
+    await input.focus();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveCSS('outline-style', 'none');
+    await expect(page.locator('.composer')).toHaveCSS('outline-style', 'none');
+  }
+
   await page.goto('/');
-  const composer = page.locator('.composer');
-  const input = page.getByLabel('Message', { exact: true });
-  // The composer autofocuses on load; move focus away to get a clean start.
-  await input.blur();
-  await expect(composer).toHaveCSS('outline-style', 'none');
-  // The textarea suppresses its own outline, so the composer must show it.
-  await input.focus();
-  await expect(composer).toHaveCSS('outline-style', 'solid');
-  await expect(composer).toHaveCSS('outline-color', 'rgb(115, 115, 115)');
+  await expectNoFocusOutline();
+  await input.fill('Hello');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page).toHaveURL(/\/c\//);
+  await expect(page.locator('.message.assistant')).toContainText('Echo: Hello');
+  await expectNoFocusOutline();
 });
