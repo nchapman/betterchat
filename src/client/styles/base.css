@@ -230,7 +230,9 @@ textarea.input {
   text-decoration: none;
   font-size: 0.93rem;
 }
-.menu-item:hover {
+/* Radix also highlights on keyboard navigation, not just under the pointer. */
+.menu-item:hover,
+.menu-item[data-highlighted] {
   background: var(--tint);
 }
 .menu-item.danger {

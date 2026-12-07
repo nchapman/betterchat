@@ -13,12 +13,7 @@ import { Link, NavLink, useNavigate } from 'react-router';
 import type { Project } from '../../shared/api';
 import { api } from '../api/client';
 import { useApiMutation, useChats, useProjects, useUser } from '../api/queries';
-import {
-  Popover,
-  MenuItem,
-  PopoverContent,
-  PopoverTrigger,
-} from '../ui/popover';
+import { Menu, MenuItem, MenuContent, MenuTrigger } from '../ui/menu';
 import { PromptDialog } from '../ui/prompt-dialog';
 import { ChatList } from './chat-list';
 
@@ -128,8 +123,8 @@ function AccountMenu() {
 
   return (
     <div className="account-menu">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
+      <Menu open={open} onOpenChange={setOpen}>
+        <MenuTrigger asChild>
           <button
             type="button"
             className="popover-trigger"
@@ -140,28 +135,16 @@ function AccountMenu() {
             </span>
             <span className="truncate">{user.displayName}</span>
           </button>
-        </PopoverTrigger>
-        <PopoverContent align="end" side="top" className="w-56 p-1">
-          <div role="menu">
-            <MenuItem
-              onSelect={() => {
-                setOpen(false);
-                void navigate('/settings');
-              }}
-            >
-              <Settings size={15} /> Settings
-            </MenuItem>
-            <MenuItem
-              onSelect={() => {
-                setOpen(false);
-                void signOut();
-              }}
-            >
-              <LogOut size={15} /> Sign out
-            </MenuItem>
-          </div>
-        </PopoverContent>
-      </Popover>
+        </MenuTrigger>
+        <MenuContent align="end" side="top">
+          <MenuItem onSelect={() => void navigate('/settings')}>
+            <Settings size={15} /> Settings
+          </MenuItem>
+          <MenuItem onSelect={() => void signOut()}>
+            <LogOut size={15} /> Sign out
+          </MenuItem>
+        </MenuContent>
+      </Menu>
     </div>
   );
 }

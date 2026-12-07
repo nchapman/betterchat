@@ -126,6 +126,32 @@ test('project files are used in project chats', async ({ page }) => {
   );
 });
 
+test('the chat menu is navigable with the keyboard', async ({ page }) => {
+  await startChat(page, 'Keyboard menu');
+  const row = sidebar(page).locator('.chat-row', { hasText: 'Keyboard menu' });
+  await row.hover();
+  const trigger = row.getByRole('button', { name: 'Chat actions' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  // Opening from the keyboard lands on the first item, and arrows move on
+  // from there; the previous hand-rolled menu handled none of this.
+  await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Pin' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeFocused();
+  // Typeahead jumps straight to a matching item.
+  await page.keyboard.press('a');
+  await expect(menu.getByRole('menuitem', { name: 'Archive' })).toBeFocused();
+  // Escape closes and returns focus to where the menu was opened.
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test.describe('without a saved session', () => {
   // Signing out ends the session, so this must not use the shared one.
   test.use({ storageState: { cookies: [], origins: [] } });

@@ -13,11 +13,12 @@ import {
 import { forgetChat, getActiveChat } from '../chat/chat-store';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import {
+  Menu,
   MenuItem,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '../ui/popover';
+  MenuContent,
+  MenuTrigger,
+  MenuLabel,
+} from '../ui/menu';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -146,15 +147,10 @@ function ChatMenu({
     if (isOpen) void navigate('/');
   }
 
-  const run = (action: () => void) => () => {
-    setOpen(false);
-    action();
-  };
-
   return (
     <div className="chat-menu">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
+      <Menu open={open} onOpenChange={setOpen}>
+        <MenuTrigger asChild>
           <button
             type="button"
             className="popover-trigger"
@@ -162,56 +158,55 @@ function ChatMenu({
           >
             <MoreHorizontal size={15} />
           </button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-56 p-1">
-          <div role="menu">
-            <MenuItem onSelect={run(onRename)}>Rename</MenuItem>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={onRename}>Rename</MenuItem>
+          <MenuItem
+            onSelect={() =>
+              update.mutate({ id: chat.id, pinned: !chat.pinned })
+            }
+          >
+            {chat.pinned ? 'Unpin' : 'Pin'}
+          </MenuItem>
+          <MenuItem
+            onSelect={() =>
+              update.mutate({ id: chat.id, archived: !chat.archived })
+            }
+          >
+            {chat.archived ? 'Unarchive' : 'Archive'}
+          </MenuItem>
+          {projects.length > 0 && <MenuLabel>Move to project</MenuLabel>}
+          {projects.map((project) => (
             <MenuItem
-              onSelect={run(() =>
-                update.mutate({ id: chat.id, pinned: !chat.pinned }),
-              )}
+              key={project.id}
+              onSelect={() =>
+                update.mutate({
+                  id: chat.id,
+                  projectId: chat.projectId === project.id ? null : project.id,
+                })
+              }
             >
-              {chat.pinned ? 'Unpin' : 'Pin'}
+              <span aria-hidden="true" className="w-3 shrink-0">
+                {chat.projectId === project.id ? '✓' : ''}
+              </span>
+              {project.name}
             </MenuItem>
-            <MenuItem
-              onSelect={run(() =>
-                update.mutate({ id: chat.id, archived: !chat.archived }),
-              )}
-            >
-              {chat.archived ? 'Unarchive' : 'Archive'}
-            </MenuItem>
-            {projects.length > 0 && (
-              <div className="menu-label">Move to project</div>
-            )}
-            {projects.map((project) => (
-              <MenuItem
-                key={project.id}
-                onSelect={run(() =>
-                  update.mutate({
-                    id: chat.id,
-                    projectId:
-                      chat.projectId === project.id ? null : project.id,
-                  }),
-                )}
-              >
-                {chat.projectId === project.id ? '✓ ' : ''}
-                {project.name}
-              </MenuItem>
-            ))}
-            <a
-              className="menu-item"
-              href={`/api/chats/${chat.id}/export`}
-              download
-              onClick={() => setOpen(false)}
-            >
+          ))}
+          <MenuItem asChild>
+            <a href={`/api/chats/${chat.id}/export`} download>
               Export as Markdown
             </a>
-            <MenuItem danger onSelect={run(() => setConfirming(true))}>
-              Delete
-            </MenuItem>
-          </div>
-        </PopoverContent>
-      </Popover>
+          </MenuItem>
+          <MenuItem
+            variant="danger"
+            onSelect={() => {
+              setConfirming(true);
+            }}
+          >
+            Delete
+          </MenuItem>
+        </MenuContent>
+      </Menu>
       <ConfirmDialog
         open={confirming}
         onClose={() => setConfirming(false)}
