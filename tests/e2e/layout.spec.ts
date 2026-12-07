@@ -46,6 +46,31 @@ test('the owner default is used by a fresh chat without recent models', async ({
   }
 });
 
+test('the last reply clears the composer at the bottom of a long chat', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const paragraphs = Array.from(
+    { length: 30 },
+    (_, i) => `Paragraph ${i + 1}.`,
+  );
+  await page
+    .getByLabel('Message', { exact: true })
+    .fill(paragraphs.join('\n\n'));
+  await page.getByRole('button', { name: 'Send' }).click();
+  const reply = page.locator('.message.assistant');
+  await expect(reply).toContainText('Paragraph 30.');
+  const viewport = page.locator('.thread-viewport');
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const actions = await reply.locator('.action-bar').boundingBox();
+  const composer = await page.locator('.composer').boundingBox();
+  expect(composer!.y - (actions!.y + actions!.height)).toBeGreaterThanOrEqual(
+    45,
+  );
+});
+
 for (const width of [1280, 390]) {
   test(`new chat centers the greeting and composer at ${width}px`, async ({
     page,
