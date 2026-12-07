@@ -142,7 +142,7 @@ function ChatView({
     setWebSearchState(next);
   }
 
-  const chat = useChat({ chat: entry.chat, experimental_throttle: 50 });
+  const chat = useChat({ chat: entry.chat, throttle: 50 });
   const runtime = useAISDKRuntime(chat, {
     adapters: { attachments: attachmentAdapter },
   });

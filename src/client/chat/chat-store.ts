@@ -111,9 +111,15 @@ export function openSavedChat(
     entry.resumed = true;
     entry.resuming = true;
     const reconnecting = entry;
-    void entry.chat.resumeStream().finally(() => {
-      reconnecting.resuming = false;
-    });
+    void entry.chat
+      .resumeStream()
+      .catch(() => {
+        // Nothing to resume is the usual case on a fresh visit; the saved
+        // history already rendered, so there is nothing to report.
+      })
+      .finally(() => {
+        reconnecting.resuming = false;
+      });
   }
   return entry;
 }
@@ -177,6 +183,8 @@ function createTransport(entry: ChatEntry) {
           if (isBusy(entry))
             entry.stopping = fetch(`/api/chats/${chatId}/stop`, {
               method: 'POST',
+            }).finally(() => {
+              entry.stopping = undefined;
             });
         },
         { once: true },
