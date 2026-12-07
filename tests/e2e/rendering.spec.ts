@@ -97,3 +97,23 @@ test('prose lists and links keep markers and underline under preflight', async (
     'underline',
   );
 });
+
+test('a Mermaid diagram follows an explicit theme over the OS one', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Message', { exact: true }).fill('[mermaid]');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const diagram = page.locator('.mermaid-diagram svg');
+  await expect(diagram).toBeVisible();
+  const chatUrl = page.url();
+  const lightMarkup = await diagram.innerHTML();
+  expect(lightMarkup).not.toContain('graph TD');
+
+  // The OS reports light, so an explicit dark preference must still win.
+  await page.goto('/settings/account');
+  await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+  await page.goto(chatUrl);
+  await expect(diagram).toBeVisible();
+  expect(await diagram.innerHTML()).not.toBe(lightMarkup);
+});

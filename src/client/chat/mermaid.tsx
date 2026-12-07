@@ -1,18 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import type { SyntaxHighlighterProps } from '@assistant-ui/react-markdown';
+import { useColorScheme } from '../lib/theme';
 
 let mermaidLoader: Promise<typeof import('mermaid').default> | undefined;
 
 function loadMermaid() {
-  mermaidLoader ??= import('mermaid').then(({ default: mermaid }) => {
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: dark ? 'dark' : 'default',
-    });
-    return mermaid;
-  });
+  mermaidLoader ??= import('mermaid').then(({ default: mermaid }) => mermaid);
   return mermaidLoader;
 }
 
@@ -21,7 +14,8 @@ export function MermaidDiagram({
   code,
   components: { Pre, Code },
 }: SyntaxHighlighterProps) {
-  const id = `mermaid-${useId().replace(/:/g, '')}`;
+  const id = `mermaid-${useId()}`;
+  const scheme = useColorScheme();
   const [svg, setSvg] = useState('');
 
   useEffect(() => {
@@ -29,7 +23,16 @@ export function MermaidDiagram({
     // Wait for the block to stop changing while it streams in.
     const timer = setTimeout(() => {
       loadMermaid()
-        .then((mermaid) => mermaid.render(id, code))
+        .then((mermaid) => {
+          // Mermaid bakes its colors into the SVG, so re-initialize for the
+          // current scheme rather than trusting the one from first load.
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: 'strict',
+            theme: scheme === 'dark' ? 'dark' : 'default',
+          });
+          return mermaid.render(id, code);
+        })
         .then(({ svg: rendered }) => !cancelled && setSvg(rendered))
         .catch(() => !cancelled && setSvg(''));
     }, 300);
@@ -37,7 +40,7 @@ export function MermaidDiagram({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [code, id]);
+  }, [code, id, scheme]);
 
   if (!svg)
     return (

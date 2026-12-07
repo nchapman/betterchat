@@ -14,6 +14,7 @@ import { streamSSE } from 'hono/streaming';
  *   (with a tool marker: after the tool has run)
  * - `[error]`: answers with HTTP 400
  * - `[system]`: streams the system prompt instead of the echo
+ * - `[mermaid]`: streams a Mermaid diagram
  */
 
 interface ChatRequest {
@@ -82,6 +83,14 @@ export function createFakeOpenAI() {
         .join('\n')}`;
     if (prompt.includes('[think]'))
       text = `<think>Thinking it over.</think>${text}`;
+
+    if (prompt.includes('[mermaid]'))
+      text = [
+        '```mermaid',
+        'graph TD;',
+        '  Start[Begin] --> End[Done];',
+        '```',
+      ].join('\n');
 
     return streamSSE(c, async (stream) => {
       const send = (delta: object, finish: string | null = null) =>

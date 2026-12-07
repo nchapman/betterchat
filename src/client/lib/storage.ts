@@ -70,10 +70,14 @@ export function recordRecentModel(model: ModelRef) {
 export type Theme = 'system' | 'light' | 'dark';
 const THEME = 'betterchat:theme';
 
+/** Fired after applyTheme so listeners can follow an explicit override. */
+export const THEME_CHANGED = 'betterchat:theme-changed';
+
 export const readTheme = () => read<Theme>(THEME, 'system');
 
 export function applyTheme(theme: Theme) {
   write(THEME, theme);
   document.documentElement.style.colorScheme =
     theme === 'system' ? 'light dark' : theme;
+  window.dispatchEvent(new Event(THEME_CHANGED));
 }

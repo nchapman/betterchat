@@ -1,5 +1,19 @@
-import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
+import { Check, Copy, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+type CopyState = 'idle' | 'copied' | 'failed';
+
+const MESSAGES: Record<CopyState, (label: string) => string> = {
+  idle: (label) => label,
+  copied: () => 'Copied',
+  failed: (label) => `${label} failed`,
+};
+
+const ICONS: Record<CopyState, typeof Copy> = {
+  idle: Copy,
+  copied: Check,
+  failed: X,
+};
 
 /** Copies text to the clipboard and briefly confirms. */
 export function CopyButton({
@@ -9,21 +23,35 @@ export function CopyButton({
   text: string;
   label?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<CopyState>('idle');
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   async function copy() {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Clipboard access can be denied or unavailable; say so rather than
+      // implying the text was copied.
+      setState('failed');
+      return;
+    }
+    setState('copied');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState('idle'), 1500);
   }
+
+  const message = MESSAGES[state](label);
+  const Icon = ICONS[state];
   return (
     <button
       type="button"
       className="icon-button small"
-      aria-label={copied ? 'Copied' : label}
-      title={copied ? 'Copied' : label}
+      aria-label={message}
+      title={message}
       onClick={() => void copy()}
     >
-      {copied ? <Check size={15} /> : <Copy size={15} />}
+      <Icon size={15} />
     </button>
   );
 }
