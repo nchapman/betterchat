@@ -9,7 +9,7 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  width: 16rem;
+  width: 18rem;
   flex: none;
   background: var(--sidebar);
   border-right: 1px solid var(--border);
@@ -40,13 +40,13 @@
   align-items: center;
   gap: 0.55rem;
   width: 100%;
-  min-height: 2.05rem;
+  min-height: 36px;
   padding: 0.32rem 0.55rem;
   border: 0;
   border-radius: 0.55rem;
   background: transparent;
   text-decoration: none;
-  font-size: 0.88rem;
+  font-size: 14px;
   text-align: left;
 }
 .sidebar-action:hover,
@@ -74,7 +74,7 @@
   justify-content: space-between;
   margin: 0 0 0.2rem;
   padding: 0 0.55rem;
-  font-size: 0.75rem;
+  font-size: 13px;
   font-weight: 500;
   color: var(--muted);
   min-height: 28px;

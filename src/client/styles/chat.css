@@ -16,7 +16,7 @@
 .thread-footer,
 .thread-empty {
   width: 100%;
-  max-width: 42rem;
+  max-width: 768px;
   margin: 0 auto;
 }
 .messages {
@@ -101,6 +101,7 @@
 /* Messages --------------------------------------------------------------- */
 
 .message {
+  font-size: 16px;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
