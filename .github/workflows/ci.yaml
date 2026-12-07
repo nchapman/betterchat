@@ -16,15 +16,19 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+        with:
+          install: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24.21.0'
+          cache: pnpm
+      - run: corepack enable && corepack prepare pnpm@12.4.2 --activate
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test:e2e:all
         env:
-          # CI has its own browsers; the default suite's rebuild would race
-          # against Vitest workers loading the same dist/ directory.
+          # Build once in the check step; test:e2e:all would otherwise rebuild.
           BC_SKIP_BUILD: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
