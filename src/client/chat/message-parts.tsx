@@ -6,6 +6,7 @@ import type {
 } from '@assistant-ui/react';
 import { Brain, ChevronRight, FileText, Globe, Wrench } from 'lucide-react';
 import { useState } from 'react';
+import { Button } from '../ui/button';
 
 /** Groups consecutive reasoning parts into one collapsible block. */
 export function ReasoningGroup({ children }: ReasoningGroupProps) {
@@ -117,20 +118,15 @@ export function ToolCall({
       {awaitingApproval && (
         <div className="tool-approval">
           <span>Allow this tool to run?</span>
-          <button
-            type="button"
-            className="button"
+          <Button
+            variant="secondary"
             onClick={() => void respondToApproval({ approved: false })}
           >
             Deny
-          </button>
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => void respondToApproval({ approved: true })}
-          >
+          </Button>
+          <Button onClick={() => void respondToApproval({ approved: true })}>
             Allow
-          </button>
+          </Button>
         </div>
       )}
     </div>

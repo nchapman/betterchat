@@ -16,6 +16,7 @@ import {
 } from '../api/queries';
 import { ProjectIntro } from '../projects/project-page';
 import { recordRecentModel } from '../lib/storage';
+import { Button } from '../ui/button';
 import { attachmentAdapter } from './attachments';
 import {
   createNewChat,
@@ -159,13 +160,9 @@ function ChatView({
       {chat.error && chat.messages.at(-1)?.role !== 'assistant' && (
         <div className="chat-banner" role="alert">
           {chat.error.message}
-          <button
-            type="button"
-            className="button"
-            onClick={() => chat.clearError()}
-          >
+          <Button variant="secondary" onClick={() => chat.clearError()}>
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
       <Thread

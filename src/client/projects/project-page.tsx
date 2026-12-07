@@ -11,6 +11,7 @@ import {
   useProjects,
 } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
+import { Button } from '../ui/button';
 import { Field, FormStatus, TextAreaField } from '../ui/form';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
@@ -101,25 +102,17 @@ function ProjectForm({ project }: { project: Project }) {
         <div className="row">
           <ModelPicker value={model} onChange={setModel} />
           {model && (
-            <button
-              type="button"
-              className="button"
-              onClick={() => setModel(null)}
-            >
+            <Button variant="secondary" onClick={() => setModel(null)}>
               Clear
-            </button>
+            </Button>
           )}
         </div>
       </div>
       <FormStatus error={save.error} success={save.isSuccess && 'Saved.'} />
       <div>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={save.isPending}
-        >
+        <Button type="submit" disabled={save.isPending}>
           Save
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -161,14 +154,14 @@ function ProjectFiles({ projectId }: { projectId: string }) {
               {file.name}
             </a>
             {!file.hasText && <span className="muted">no text</span>}
-            <button
-              type="button"
-              className="icon-button small"
+            <Button
+              variant="ghost"
+              size="icon-sm"
               aria-label={`Delete ${file.name}`}
               onClick={() => remove.mutate(file.id)}
             >
               <Trash2 size={14} />
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -184,14 +177,13 @@ function ProjectFiles({ projectId }: { projectId: string }) {
         }}
       />
       <FormStatus error={upload.error ?? remove.error} />
-      <button
-        type="button"
-        className="button"
+      <Button
+        variant="secondary"
         disabled={upload.isPending}
         onClick={() => input.current?.click()}
       >
         <Upload size={15} /> {upload.isPending ? 'Uploading…' : 'Upload files'}
-      </button>
+      </Button>
     </section>
   );
 }
@@ -210,13 +202,9 @@ function DeleteProject({ project }: { project: Project }) {
         Deletes the project and its files. Its chats are kept.
       </p>
       <FormStatus error={remove.error} />
-      <button
-        type="button"
-        className="button danger"
-        onClick={() => setConfirming(true)}
-      >
+      <Button variant="destructive" onClick={() => setConfirming(true)}>
         Delete project
-      </button>
+      </Button>
       <ConfirmDialog
         open={confirming}
         onClose={() => setConfirming(false)}

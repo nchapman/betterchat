@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Member } from '../../shared/api';
 import { api } from '../api/client';
 import { keys, useApiMutation, useMembers } from '../api/queries';
+import { Button } from '../ui/button';
 import { Field, FormStatus } from '../ui/form';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { PromptDialog } from '../ui/prompt-dialog';
@@ -40,20 +41,18 @@ export function MembersSettings() {
                 <span className="muted">Owner</span>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className="button"
+                  <Button
+                    variant="secondary"
                     onClick={() => setResetting(member)}
                   >
                     Reset password
-                  </button>
-                  <button
-                    type="button"
-                    className="button danger"
+                  </Button>
+                  <Button
+                    variant="destructive"
                     onClick={() => setRemoving(member)}
                   >
                     Delete
-                  </button>
+                  </Button>
                 </>
               )}
             </li>
@@ -128,13 +127,9 @@ function AddMember() {
         success={add.isSuccess && 'Member added.'}
       />
       <div>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={add.isPending}
-        >
+        <Button type="submit" disabled={add.isPending}>
           Add member
-        </button>
+        </Button>
       </div>
     </form>
   );

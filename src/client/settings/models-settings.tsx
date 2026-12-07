@@ -15,6 +15,7 @@ import {
 } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
 import { Field, FormStatus } from '../ui/form';
+import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
 
@@ -53,13 +54,12 @@ function Providers() {
                 <strong>{provider.name}</strong>{' '}
                 <span className="muted">{provider.baseUrl}</span>
               </span>
-              <button
-                type="button"
-                className="button"
+              <Button
+                variant="secondary"
                 onClick={() => setEditing(provider.id)}
               >
                 Edit
-              </button>
+              </Button>
             </li>
           ),
         )}
@@ -67,13 +67,9 @@ function Providers() {
       {editing === 'new' ? (
         <ProviderForm onDone={() => setEditing(null)} />
       ) : (
-        <button
-          type="button"
-          className="button"
-          onClick={() => setEditing('new')}
-        >
+        <Button variant="secondary" onClick={() => setEditing('new')}>
           Add provider
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -140,24 +136,16 @@ function ProviderForm({
       />
       <FormStatus error={save.error ?? remove.error} />
       <div className="row">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={save.isPending}
-        >
+        <Button type="submit" disabled={save.isPending}>
           Save
-        </button>
-        <button type="button" className="button" onClick={onDone}>
+        </Button>
+        <Button variant="secondary" onClick={onDone}>
           Cancel
-        </button>
+        </Button>
         {provider && (
-          <button
-            type="button"
-            className="button danger"
-            onClick={() => setConfirming(true)}
-          >
+          <Button variant="destructive" onClick={() => setConfirming(true)}>
             Remove
-          </button>
+          </Button>
         )}
       </div>
       <ConfirmDialog
@@ -390,13 +378,9 @@ function WebSearch() {
       />
       <FormStatus error={save.error} success={save.isSuccess && 'Saved.'} />
       <div>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={save.isPending}
-        >
+        <Button type="submit" disabled={save.isPending}>
           Save
-        </button>
+        </Button>
       </div>
     </form>
   );

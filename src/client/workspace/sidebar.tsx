@@ -13,6 +13,7 @@ import { Link, NavLink, useNavigate } from 'react-router';
 import type { Project } from '../../shared/api';
 import { api } from '../api/client';
 import { useApiMutation, useChats, useProjects, useUser } from '../api/queries';
+import { Button } from '../ui/button';
 import { Menu, MenuItem, MenuContent, MenuTrigger } from '../ui/menu';
 import { PromptDialog } from '../ui/prompt-dialog';
 import { ChatList } from './chat-list';
@@ -80,14 +81,14 @@ function ProjectList() {
     <section className="sidebar-section">
       <h2>
         Projects
-        <button
-          type="button"
-          className="icon-button small"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           aria-label="New project"
           onClick={() => setNaming(true)}
         >
           <FolderPlus size={14} />
-        </button>
+        </Button>
       </h2>
       {projects.map((project) => (
         <NavLink

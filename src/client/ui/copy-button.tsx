@@ -1,5 +1,6 @@
 import { Check, Copy, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Button } from './button';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -46,14 +47,14 @@ export function CopyButton({
   const message = MESSAGES[state](label);
   const Icon = ICONS[state];
   return (
-    <button
-      type="button"
-      className="icon-button small"
+    <Button
+      variant="ghost"
+      size="icon-sm"
       aria-label={message}
       title={message}
       onClick={() => void copy()}
     >
       <Icon size={15} />
-    </button>
+    </Button>
   );
 }

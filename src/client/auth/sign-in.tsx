@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
 import { api } from '../api/client';
 import { keys } from '../api/queries';
+import { Button } from '../ui/button';
 import { Field, FormStatus } from '../ui/form';
 import { formValues } from '../lib/form-values';
 
@@ -52,13 +53,9 @@ export function SignIn({ setup }: { setup: boolean }) {
           required
         />
         <FormStatus error={submit.error} />
-        <button
-          type="submit"
-          className="button primary"
-          disabled={submit.isPending}
-        >
+        <Button type="submit" disabled={submit.isPending}>
           {setup ? 'Create account' : 'Sign in'}
-        </button>
+        </Button>
       </form>
     </main>
   );

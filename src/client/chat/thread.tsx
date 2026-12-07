@@ -25,6 +25,7 @@ import { useEffect, type ReactNode } from 'react';
 import type { MessageMetadata } from '../../shared/api';
 import { useModels } from '../api/queries';
 import { readDraft, writeDraft } from '../lib/storage';
+import { Button } from '../ui/button';
 import { MarkdownText } from './markdown';
 import { FilePart, Reasoning, ReasoningGroup, ToolCall } from './message-parts';
 
@@ -53,12 +54,16 @@ export function Thread({
           />
         </div>
         <ThreadPrimitive.ViewportFooter className="thread-footer">
-          <ThreadPrimitive.ScrollToBottom
-            className="icon-button scroll-to-bottom"
-            aria-label="Scroll to bottom"
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            className="scroll-to-bottom"
           >
-            <ArrowDown size={16} />
-          </ThreadPrimitive.ScrollToBottom>
+            <ThreadPrimitive.ScrollToBottom aria-label="Scroll to bottom">
+              <ArrowDown size={16} />
+            </ThreadPrimitive.ScrollToBottom>
+          </Button>
           <Composer
             draftKey={draftKey}
             restoredText={restoredText}
@@ -95,13 +100,11 @@ function Composer({
           autoFocus
         />
         <div className="composer-toolbar">
-          <ComposerPrimitive.AddAttachment
-            className="icon-button"
-            aria-label="Attach files"
-            multiple
-          >
-            <Paperclip size={17} />
-          </ComposerPrimitive.AddAttachment>
+          <Button asChild variant="ghost" size="icon">
+            <ComposerPrimitive.AddAttachment aria-label="Attach files" multiple>
+              <Paperclip size={17} />
+            </ComposerPrimitive.AddAttachment>
+          </Button>
           {tools}
           <span className="spacer" />
           <ThreadPrimitive.If running={false}>
@@ -156,12 +159,11 @@ function ComposerAttachment() {
           {status.message ?? 'Upload failed.'}
         </span>
       )}
-      <AttachmentPrimitive.Remove
-        className="icon-button small"
-        aria-label="Remove attachment"
-      >
-        <X size={13} />
-      </AttachmentPrimitive.Remove>
+      <Button asChild variant="ghost" size="icon-sm">
+        <AttachmentPrimitive.Remove aria-label="Remove attachment">
+          <X size={13} />
+        </AttachmentPrimitive.Remove>
+      </Button>
     </AttachmentPrimitive.Root>
   );
 }
@@ -203,12 +205,11 @@ function UserMessage() {
         hideWhenRunning
         autohide="not-last"
       >
-        <ActionBarPrimitive.Edit
-          className="icon-button small"
-          aria-label="Edit"
-        >
-          <Pencil size={14} />
-        </ActionBarPrimitive.Edit>
+        <Button asChild variant="ghost" size="icon-sm">
+          <ActionBarPrimitive.Edit aria-label="Edit">
+            <Pencil size={14} />
+          </ActionBarPrimitive.Edit>
+        </Button>
         <CopyAction />
       </ActionBarPrimitive.Root>
     </MessagePrimitive.Root>
@@ -224,12 +225,12 @@ function EditComposer() {
         autoFocus
       />
       <div className="edit-actions">
-        <ComposerPrimitive.Cancel className="button">
-          Cancel
-        </ComposerPrimitive.Cancel>
-        <ComposerPrimitive.Send className="button primary">
-          Send
-        </ComposerPrimitive.Send>
+        <Button asChild variant="secondary">
+          <ComposerPrimitive.Cancel>Cancel</ComposerPrimitive.Cancel>
+        </Button>
+        <Button asChild>
+          <ComposerPrimitive.Send>Send</ComposerPrimitive.Send>
+        </Button>
       </div>
     </ComposerPrimitive.Root>
   );
@@ -276,12 +277,11 @@ function MessageFooter() {
         autohide="not-last"
       >
         <CopyAction />
-        <ActionBarPrimitive.Reload
-          className="icon-button small"
-          aria-label="Regenerate"
-        >
-          <RotateCcw size={14} />
-        </ActionBarPrimitive.Reload>
+        <Button asChild variant="ghost" size="icon-sm">
+          <ActionBarPrimitive.Reload aria-label="Regenerate">
+            <RotateCcw size={14} />
+          </ActionBarPrimitive.Reload>
+        </Button>
         {metadata?.modelId && <ModelName metadata={metadata} />}
       </ActionBarPrimitive.Root>
     </>
@@ -304,11 +304,10 @@ function ModelName({ metadata }: { metadata: MessageMetadata }) {
 function CopyAction() {
   const copied = useAuiState((s) => s.message.isCopied);
   return (
-    <ActionBarPrimitive.Copy
-      className="icon-button small"
-      aria-label={copied ? 'Copied' : 'Copy'}
-    >
-      {copied ? <Check size={14} /> : <Copy size={14} />}
-    </ActionBarPrimitive.Copy>
+    <Button asChild variant="ghost" size="icon-sm">
+      <ActionBarPrimitive.Copy aria-label={copied ? 'Copied' : 'Copy'}>
+        {copied ? <Check size={14} /> : <Copy size={14} />}
+      </ActionBarPrimitive.Copy>
+    </Button>
   );
 }

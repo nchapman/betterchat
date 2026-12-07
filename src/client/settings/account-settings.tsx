@@ -4,6 +4,7 @@ import type { User } from '../../shared/api';
 import { api } from '../api/client';
 import { keys, useApiMutation, useUser } from '../api/queries';
 import { applyTheme, readTheme, type Theme } from '../lib/storage';
+import { Button } from '../ui/button';
 import { Field, FormStatus, TextAreaField } from '../ui/form';
 import { formValues } from '../lib/form-values';
 
@@ -54,13 +55,9 @@ function ProfileForm() {
       />
       <FormStatus error={save.error} success={save.isSuccess && 'Saved.'} />
       <div>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={save.isPending}
-        >
+        <Button type="submit" disabled={save.isPending}>
           Save
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -103,13 +100,9 @@ function PasswordForm() {
         success={change.isSuccess && 'Password changed.'}
       />
       <div>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={change.isPending}
-        >
+        <Button type="submit" disabled={change.isPending}>
           Change password
-        </button>
+        </Button>
       </div>
     </form>
   );

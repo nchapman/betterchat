@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { api } from '../api/client';
+import { Button } from '../ui/button';
 import { FormStatus } from '../ui/form';
 
 export function DataSettings() {
@@ -24,17 +25,18 @@ export function DataSettings() {
         account as copies, alongside what is already here.
       </p>
       <div className="row">
-        <a className="button" href="/api/data/export" download>
-          Export
-        </a>
-        <button
-          type="button"
-          className="button"
+        <Button asChild variant="secondary">
+          <a href="/api/data/export" download>
+            Export
+          </a>
+        </Button>
+        <Button
+          variant="secondary"
           disabled={importData.isPending}
           onClick={() => input.current?.click()}
         >
           {importData.isPending ? 'Importing…' : 'Import'}
-        </button>
+        </Button>
       </div>
       <input
         ref={input}

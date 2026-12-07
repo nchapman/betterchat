@@ -8,6 +8,7 @@ import {
   useMcpServers,
   useMcpTools,
 } from '../api/queries';
+import { Button } from '../ui/button';
 import { Field, FormStatus, TextAreaField } from '../ui/form';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
@@ -50,13 +51,9 @@ export function ToolsSettings() {
       {adding ? (
         <ServerForm onDone={() => setAdding(false)} />
       ) : (
-        <button
-          type="button"
-          className="button"
-          onClick={() => setAdding(true)}
-        >
+        <Button variant="secondary" onClick={() => setAdding(true)}>
           Add server
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -116,16 +113,12 @@ function ServerForm({
       />
       <FormStatus error={save.error} />
       <div className="row">
-        <button
-          type="submit"
-          className="button primary"
-          disabled={save.isPending}
-        >
+        <Button type="submit" disabled={save.isPending}>
           Save
-        </button>
-        <button type="button" className="button" onClick={onDone}>
+        </Button>
+        <Button variant="secondary" onClick={onDone}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -179,44 +172,24 @@ function ServerCard({ server }: { server: McpServer }) {
         </span>
       </div>
       <div className="row">
-        <button
-          type="button"
-          className="button"
-          onClick={() => setShowTools(!showTools)}
-        >
+        <Button variant="secondary" onClick={() => setShowTools(!showTools)}>
           {showTools ? 'Hide tools' : 'Tools'}
-        </button>
+        </Button>
         {server.authorized ? (
-          <button
-            type="button"
-            className="button"
-            onClick={() => disconnect.mutate()}
-          >
+          <Button variant="secondary" onClick={() => disconnect.mutate()}>
             Disconnect
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            className="button"
-            onClick={() => connect.mutate()}
-          >
+          <Button variant="secondary" onClick={() => connect.mutate()}>
             Connect with OAuth
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="button"
-          onClick={() => setEditing(true)}
-        >
+        <Button variant="secondary" onClick={() => setEditing(true)}>
           Edit
-        </button>
-        <button
-          type="button"
-          className="button danger"
-          onClick={() => setConfirming(true)}
-        >
+        </Button>
+        <Button variant="destructive" onClick={() => setConfirming(true)}>
           Remove
-        </button>
+        </Button>
       </div>
       <FormStatus
         error={

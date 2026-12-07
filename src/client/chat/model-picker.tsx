@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import type { Model, ModelRef } from '../../shared/api';
 import { useModels } from '../api/queries';
 import { modelKey, readModelPreferences, toggleFavorite } from '../lib/storage';
+import { Button } from '../ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { findModel } from './models';
 
@@ -111,6 +112,7 @@ function ModelList({
             <h3>{title}</h3>
             {list.map((model) => {
               const key = modelKey(toRef(model));
+              const isFavorite = favoriteKeys.has(key);
               return (
                 <div
                   key={key}
@@ -126,19 +128,18 @@ function ModelList({
                     <span>{model.name}</span>
                     {model.vision && <Eye size={13} aria-label="Vision" />}
                   </button>
-                  <button
-                    type="button"
-                    className={`icon-button small${favoriteKeys.has(key) ? ' active' : ''}`}
-                    aria-label={
-                      favoriteKeys.has(key) ? 'Remove favorite' : 'Add favorite'
-                    }
+                  <Button
+                    variant={isFavorite ? 'subtle' : 'ghost'}
+                    size="icon-sm"
+                    aria-pressed={isFavorite}
+                    aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}
                     onClick={() => {
                       toggleFavorite(toRef(model));
                       setPrefs(readModelPreferences());
                     }}
                   >
                     <Star size={13} />
-                  </button>
+                  </Button>
                 </div>
               );
             })}

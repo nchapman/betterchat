@@ -1,6 +1,7 @@
 import { Menu } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
+import { Button } from '../ui/button';
 import { SearchDialog } from './search-dialog';
 import { Sidebar } from './sidebar';
 
@@ -29,14 +30,15 @@ export function Workspace() {
       <Sidebar onSearch={() => setSearchOpen(true)} />
       <div className="sidebar-scrim" onClick={() => setSidebarOpenOn(null)} />
       <main className="workspace-main">
-        <button
-          type="button"
-          className="icon-button sidebar-toggle"
+        <Button
+          variant="ghost"
+          size="icon"
+          className="sidebar-toggle"
           aria-label="Open sidebar"
           onClick={() => setSidebarOpenOn(pathname)}
         >
           <Menu size={18} />
-        </button>
+        </Button>
         <Outlet />
       </main>
       {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}
