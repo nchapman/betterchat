@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
+  isToolUIPart,
   stepCountIs,
   streamText,
   toUIMessageStream,
   validateUIMessages,
+  type LanguageModel,
   type ToolSet,
 } from 'ai';
 import type { z } from 'zod';
@@ -27,6 +29,7 @@ import { createWebTools } from '../tools/web.js';
 import type { ChatService } from './chats.js';
 import { buildContext, estimateTokens } from './context.js';
 import type { RunRegistry } from './runs.js';
+import { generateTitle } from './title.js';
 
 type SendMessage = z.infer<typeof sendMessageSchema>;
 
@@ -66,7 +69,7 @@ export class ReplyService {
     const controller = runs.start(chatId);
     let closeTools = async () => {};
     try {
-      chats.ensure(user.id, chatId, {
+      const chat = chats.ensure(user.id, chatId, {
         projectId: project?.id ?? null,
         providerId: body.model.providerId,
         modelId: body.model.modelId,
@@ -83,6 +86,7 @@ export class ReplyService {
       closeTools = toolset.close;
       return await this.stream(user, chatId, body, {
         history,
+        titleEligible: chat.titleEligible,
         project,
         capabilities,
         tools: toolset.tools,
@@ -116,6 +120,7 @@ export class ReplyService {
     body: SendMessage,
     run: {
       history: ChatMessage[];
+      titleEligible: boolean;
       project: ReturnType<ProjectService['get']> | null;
       capabilities: ModelCapabilities;
       tools: ToolSet;
@@ -144,8 +149,9 @@ export class ReplyService {
         Math.min(8192, Math.floor(capabilities.contextWindow / 4)) +
         toolTokens * 2,
     });
+    const model = providers.languageModel(providerId, modelId);
     const result = streamText({
-      model: providers.languageModel(providerId, modelId),
+      model,
       instructions: context.system,
       messages: await convertToModelMessages(context.messages, {
         tools: run.tools,
@@ -186,7 +192,13 @@ export class ReplyService {
         failure = message;
         return message;
       },
-      onEnd: ({ responseMessage }) => {
+      onEnd: ({
+        responseMessage,
+        outcome,
+        finishReason,
+        isAborted,
+        isCancelled,
+      }) => {
         run.onEnd();
         const settled = settleParts(responseMessage);
         const reply: ChatMessage = failure
@@ -197,6 +209,25 @@ export class ReplyService {
         } catch (error) {
           // The chat may have been deleted while the reply was streaming.
           console.warn(`Could not save reply in chat ${chatId}:`, error);
+          return;
+        }
+        if (
+          run.titleEligible &&
+          failure === undefined &&
+          outcome.status === 'completed' &&
+          finishReason === 'stop' &&
+          !isAborted &&
+          !isCancelled &&
+          !run.signal.aborted &&
+          !reply.parts.some(
+            (part) => isToolUIPart(part) && part.state === 'approval-requested',
+          )
+        ) {
+          void this.titleAfterReply(chatId, model, run.history, reply).catch(
+            () => {
+              // A deleted chat or closed database must not affect the reply.
+            },
+          );
         }
       },
     });
@@ -204,6 +235,24 @@ export class ReplyService {
       stream,
       consumeSseStream: ({ stream: copy }) => runs.record(chatId, copy),
     });
+  }
+
+  /** Claim synchronously before another run can start; never wait for the model in onEnd. */
+  private async titleAfterReply(
+    chatId: string,
+    model: LanguageModel,
+    history: ChatMessage[],
+    reply: ChatMessage,
+  ) {
+    const { chats } = this.deps;
+    const token = chats.claimTitle(chatId);
+    if (!token) return;
+    const title = await generateTitle(
+      model,
+      history.find((message) => message.role === 'user'),
+      reply,
+    ).catch(() => undefined);
+    chats.finishTitle(chatId, token, title);
   }
 }
 

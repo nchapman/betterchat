@@ -15,9 +15,13 @@ import { streamSSE } from 'hono/streaming';
  * - `[error]`: answers with HTTP 400
  * - `[system]`: streams the system prompt instead of the echo
  * - `[mermaid]`: streams a Mermaid diagram
+ *
+ * Non-streaming completions return an empty title unless the conversation
+ * contains `[title]` (French Revolution Causes) or `[title-error]` (HTTP 503).
  */
 
 interface ChatRequest {
+  stream?: boolean;
   model: string;
   messages: {
     role: string;
@@ -43,6 +47,8 @@ function textOf(content: ChatRequest['messages'][number]['content']) {
 
 export function createFakeOpenAI() {
   const requests: ChatRequest[] = [];
+  const titleRequests: ChatRequest[] = [];
+  let nextTitleGate: Promise<void> | undefined;
   const holds = new Set<() => void>();
   const app = new Hono();
 
@@ -58,6 +64,36 @@ export function createFakeOpenAI() {
 
   app.post('/v1/chat/completions', async (c) => {
     const body = await c.req.json<ChatRequest>();
+    if (!body.stream) {
+      titleRequests.push(body);
+      const gate = nextTitleGate;
+      nextTitleGate = undefined;
+      if (gate) await gate;
+      const input = body.messages
+        .map((message) => textOf(message.content))
+        .join('\n');
+      if (input.includes('[title-error]'))
+        return c.json({ error: { message: 'Title generation failed.' } }, 503);
+      return c.json({
+        id: 'chatcmpl-title',
+        object: 'chat.completion',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model,
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: input.includes('[title]')
+                ? 'French Revolution Causes'
+                : '',
+            },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      });
+    }
     requests.push(body);
     const lastUser = body.messages.findLast(
       (message) => message.role === 'user',
@@ -151,7 +187,14 @@ export function createFakeOpenAI() {
   return {
     app,
     requests,
-    /** Lets every held response finish. */
+    titleRequests,
+    /** Holds only the next non-streaming completion; call the returned function to release it. */
+    holdNextTitle() {
+      const gate = Promise.withResolvers<void>();
+      nextTitleGate = gate.promise;
+      return gate.resolve;
+    },
+    /** Lets every held stream finish. */
     release() {
       for (const release of [...holds]) release();
     },

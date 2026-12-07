@@ -14,7 +14,9 @@ export function ConversationHeader({ chatId }: { chatId: string }) {
     queryFn: ({ signal }) => fetchChat(chatId, signal),
     enabled: !summary,
   });
-  const chat = summary ?? detail.data;
+  const archived = useChats(true, !summary && detail.data?.archived === true);
+  const chat =
+    summary ?? archived.data?.find((chat) => chat.id === chatId) ?? detail.data;
   if (!chat) return null;
   return (
     <header className="conversation-header">

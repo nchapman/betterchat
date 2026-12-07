@@ -54,10 +54,14 @@ export function useUser(): User {
   return data.user;
 }
 
-export const useChats = (archived = false) =>
+export const useChats = (archived = false, enabled = true) =>
   useQuery({
     queryKey: keys.chats(archived),
     queryFn: () => api<ChatSummary[]>(`/chats${archived ? '?archived=1' : ''}`),
+    enabled,
+    // Refresh summaries, not entire conversations, and only while a title is running.
+    refetchInterval: ({ state }) =>
+      state.data?.some((chat) => chat.titlePending) ? 2_000 : false,
   });
 
 export const useChatSearch = (query: string) =>

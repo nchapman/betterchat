@@ -94,6 +94,10 @@ export const chats = sqliteTable(
       onDelete: 'set null',
     }),
     title: text('title').notNull().default(''),
+    titleEligible: integer('title_eligible', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    titleToken: text('title_token'),
     pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
     archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
     providerId: text('provider_id'),

@@ -65,6 +65,19 @@ test('chats can be renamed, searched, archived, and deleted', async ({
   await expect(sidebar(page)).not.toContainText('Garden ideas');
 });
 
+test('the generated title appears in the header and sidebar without a reload', async ({
+  page,
+}) => {
+  await startChat(page, '[title] What caused the French Revolution?');
+  const title = 'French Revolution Causes';
+  await expect(
+    page.getByRole('heading', { name: title, exact: true }),
+  ).toBeVisible();
+  await expect(
+    sidebar(page).getByRole('link', { name: title, exact: true }),
+  ).toHaveAttribute('href', new URL(page.url()).pathname);
+});
+
 test('delete confirmation can be cancelled', async ({ page }) => {
   await startChat(page, 'Keep me');
   const row = sidebar(page).locator('.chat-row', { hasText: 'Keep me' });

@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  FAKE_API_KEY,
+  startFakeOpenAI,
+} from '../../../tests/fixtures/fake-openai.js';
 import type { Chat, ChatMessage, ChatSummary } from '../../shared/api.js';
 import {
   readEvents,
@@ -173,9 +177,133 @@ describe('chat replies', () => {
     );
 
     expect(events.some((event) => event.type === 'error')).toBe(true);
-    const reply = (await getChat(chatId)).messages[1]!;
-    expect(reply.metadata?.error).toBeTruthy();
+    const chat = await getChat(chatId);
+    expect(chat.messages[1]!.metadata?.error).toBeTruthy();
+    expect(chat.titlePending).toBeFalsy();
+    expect(server.fake.titleRequests).toHaveLength(0);
   });
+});
+
+describe('background chat titles', () => {
+  it('finishes the stream while a title from the selected provider and model is pending', async () => {
+    // The default provider also serves fake-vision. A fallback to it is observable.
+    const selected = await startFakeOpenAI();
+    const release = selected.holdNextTitle();
+    try {
+      const provider = await server.owner.json<{ id: string }>(
+        '/api/providers',
+        {
+          method: 'POST',
+          json: {
+            name: 'Selected',
+            baseUrl: selected.baseUrl,
+            apiKey: FAKE_API_KEY,
+          },
+        },
+      );
+      const chatId = randomUUID();
+      const prompt = '[title] What caused the French Revolution?';
+      let reply: string | undefined;
+      const main = server.owner
+        .request(`/api/chats/${chatId}/messages`, {
+          method: 'POST',
+          json: {
+            message: userMessage(prompt),
+            parentId: null,
+            projectId: null,
+            model: { providerId: provider.id, modelId: 'fake-vision' },
+          },
+        })
+        .then(readEvents)
+        .then((events) => {
+          reply = streamedText(events);
+        });
+      await expect.poll(() => selected.titleRequests.length).toBe(1);
+      await expect.poll(() => reply).toBe(`Echo: ${prompt}`);
+      await main;
+      expect(await getChat(chatId)).toMatchObject({
+        title: prompt,
+        titlePending: true,
+      });
+      expect(selected.titleRequests[0]).toMatchObject({ model: 'fake-vision' });
+      expect(JSON.stringify(selected.titleRequests[0]!.messages)).toContain(
+        `Echo: ${prompt}`,
+      );
+      expect(selected.requests).toHaveLength(1);
+      release();
+      await expect
+        .poll(async () => (await getChat(chatId)).title)
+        .toBe('French Revolution Causes');
+      expect((await getChat(chatId)).titlePending).toBeFalsy();
+      expect(server.fake.titleRequests).toHaveLength(0);
+    } finally {
+      release();
+      await selected.close();
+    }
+  });
+
+  it('keeps a manual rename made while the generated title is in flight', async () => {
+    const chatId = randomUUID();
+    const release = server.fake.holdNextTitle();
+    const first = userMessage('[title] My question');
+    try {
+      const main = send(chatId, first, null).then(readEvents);
+      await expect.poll(() => server.fake.titleRequests.length).toBe(1);
+      expect((await getChat(chatId)).titlePending).toBe(true);
+      await server.owner.json(`/api/chats/${chatId}`, {
+        method: 'PATCH',
+        json: { title: 'My own title' },
+      });
+      release();
+      await main;
+      await readEvents(await send(chatId, first, null));
+      const chat = await getChat(chatId);
+      expect(chat.title).toBe('My own title');
+      expect(chat.titlePending).toBeFalsy();
+      expect(server.fake.titleRequests).toHaveLength(1);
+    } finally {
+      release();
+    }
+  });
+
+  it.each([
+    ['success', '[title] My question', 'French Revolution Causes'],
+    [
+      'retryable error',
+      '[title-error] My question',
+      '[title-error] My question',
+    ],
+  ])(
+    'after title %s, does not regenerate on reload, retry, or follow-up',
+    async (_, prompt, expectedTitle) => {
+      const chatId = randomUUID();
+      const first = userMessage(prompt);
+      const events = await readEvents(await send(chatId, first, null));
+      expect(streamedText(events)).toBe(`Echo: ${prompt}`);
+      expect(events.some((event) => event.type === 'error')).toBe(false);
+      await expect.poll(() => server.fake.titleRequests.length).toBe(1);
+      await expect
+        .poll(async () => (await getChat(chatId)).titlePending)
+        .toBeFalsy();
+      expect((await getChat(chatId)).title).toBe(expectedTitle);
+
+      expect(
+        (await server.owner.request(`/api/chats/${chatId}/stream`)).status,
+      ).toBe(204);
+      await readEvents(await send(chatId, first, null));
+      const retried = await getChat(chatId);
+      expect(retried.titlePending).toBeFalsy();
+      const parent = retried.messages.at(-1)!;
+      await readEvents(
+        await send(chatId, userMessage('[title] Follow-up'), parent.id),
+      );
+      const final = await getChat(chatId);
+      expect(final.title).toBe(expectedTitle);
+      expect(final.titlePending).toBeFalsy();
+      expect(server.fake.requests).toHaveLength(3);
+      expect(server.fake.titleRequests).toHaveLength(1);
+    },
+  );
 });
 
 describe('running replies', () => {
@@ -194,7 +322,10 @@ describe('running replies', () => {
     await server.owner.request(`/api/chats/${chatId}/stop`, { method: 'POST' });
 
     expect(streamedText(await original)).toBe('Holding… ');
-    const reply = (await getChat(chatId)).messages[1]!;
+    const chat = await getChat(chatId);
+    expect(chat.titlePending).toBeFalsy();
+    expect(server.fake.titleRequests).toHaveLength(0);
+    const reply = chat.messages[1]!;
     expect(reply.parts).toContainEqual(
       expect.objectContaining({
         type: 'text',

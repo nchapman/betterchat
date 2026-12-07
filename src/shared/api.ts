@@ -179,6 +179,8 @@ export type ChatMessage = UIMessage<MessageMetadata>;
 export interface ChatSummary {
   id: string;
   title: string;
+  /** A background title request is currently in flight. */
+  titlePending?: true;
   pinned: boolean;
   archived: boolean;
   projectId: string | null;

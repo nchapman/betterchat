@@ -1,7 +1,7 @@
 import { AssistantRuntimeProvider } from '@assistant-ui/react';
 import { useAISDKRuntime } from '@assistant-ui/ai-sdk';
 import { useChat } from '@ai-sdk/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { ModelRef, Project } from '../../shared/api';
@@ -31,12 +31,17 @@ export function NewChatPage() {
 
 function NewChat({ projectId }: { projectId: string | null }) {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const project = useProjects().data?.find((p) => p.id === projectId);
   const [entry] = useState(() => createNewChat({ model: null, projectId }));
   // Move to the chat's address once it exists, unless the user has moved on.
   useEffect(
-    () => onceAccepted(entry, () => void navigate(`/c/${entry.chat.id}`)),
-    [entry, navigate],
+    () =>
+      onceAccepted(entry, () => {
+        void client.invalidateQueries({ queryKey: keys.chats() });
+        void navigate(`/c/${entry.chat.id}`);
+      }),
+    [entry, client, navigate],
   );
   return (
     <ChatView

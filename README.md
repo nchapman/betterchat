@@ -11,6 +11,9 @@ or a household/friend group running their own server.
 - Projects with instructions, a default model, and knowledge files.
 - Configure Brave or Parallel once to let tool-capable models search the web
   and read pages in any chat. HTTP MCP tools ask for approval by default.
+- New chats start with the first line as their title. After the first successful
+  reply, the same model suggests a title in the background using short text
+  excerpts. A manual rename always wins.
 - Full-text history search (⌘K), pinning, archiving, and Markdown/JSON export.
 - Accounts: the first visitor becomes the owner and can add members. Each
   member's chats, projects, files, and MCP servers are private.

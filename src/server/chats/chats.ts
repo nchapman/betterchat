@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, like, max, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type {
@@ -17,17 +18,6 @@ import {
 import { HttpError, notFound } from '../http.js';
 
 const TITLE_LENGTH = 80;
-
-function toSummary(row: ChatRow): ChatSummary {
-  return {
-    id: row.id,
-    title: row.title,
-    pinned: row.pinned,
-    archived: row.archived,
-    projectId: row.projectId,
-    updatedAt: row.updatedAt.getTime(),
-  };
-}
 
 function toMessage(row: MessageRow): ChatMessage {
   return {
@@ -53,9 +43,25 @@ function titleFrom(text: string) {
     : line.trim();
 }
 
-/** Chats and their messages. Every method is scoped to the owning user. */
+/** User-scoped chat access and internal message and title writes. */
 export class ChatService {
+  private readonly activeTitles = new Map<string, string>();
+
   constructor(private readonly db: Db) {}
+
+  private toSummary(row: ChatRow): ChatSummary {
+    return {
+      id: row.id,
+      title: row.title,
+      ...(row.titleToken && this.activeTitles.get(row.id) === row.titleToken
+        ? { titlePending: true as const }
+        : {}),
+      pinned: row.pinned,
+      archived: row.archived,
+      projectId: row.projectId,
+      updatedAt: row.updatedAt.getTime(),
+    };
+  }
 
   list(userId: string, options: { archived: boolean }): ChatSummary[] {
     return this.db
@@ -66,7 +72,7 @@ export class ChatService {
       )
       .orderBy(desc(chats.pinned), desc(chats.updatedAt))
       .all()
-      .map(toSummary);
+      .map((row) => this.toSummary(row));
   }
 
   /** Matches titles and message text; most recent chats first. */
@@ -101,7 +107,7 @@ export class ChatService {
       .limit(50)
       .all();
     return rows.map(({ chat, snippet }) => ({
-      ...toSummary(chat),
+      ...this.toSummary(chat),
       snippet: snippet ?? '',
     }));
   }
@@ -109,7 +115,7 @@ export class ChatService {
   get(userId: string, id: string): Chat {
     const row = this.row(userId, id);
     return {
-      ...toSummary(row),
+      ...this.toSummary(row),
       providerId: row.providerId,
       modelId: row.modelId,
       webSearch: row.webSearch,
@@ -156,9 +162,41 @@ export class ChatService {
     if (!/^[\w-]{8,64}$/.test(id)) throw new HttpError(400, 'Invalid chat id.');
     return this.db
       .insert(chats)
-      .values({ id, userId, ...values, updatedAt: new Date() })
+      .values({
+        id,
+        userId,
+        ...values,
+        titleEligible: true,
+        updatedAt: new Date(),
+      })
       .returning()
       .get();
+  }
+
+  /** Internal one-shot claim: abandoned jobs remain consumed across restarts. */
+  claimTitle(chatId: string): string | undefined {
+    const token = randomUUID();
+    const result = this.db
+      .update(chats)
+      .set({ titleEligible: false, titleToken: token })
+      .where(and(eq(chats.id, chatId), eq(chats.titleEligible, true)))
+      .run();
+    if (!result.changes) return undefined;
+    this.activeTitles.set(chatId, token);
+    return token;
+  }
+
+  finishTitle(chatId: string, token: string, title?: string): void {
+    try {
+      this.db
+        .update(chats)
+        .set({ titleToken: null, title })
+        .where(and(eq(chats.id, chatId), eq(chats.titleToken, token)))
+        .run();
+    } finally {
+      if (this.activeTitles.get(chatId) === token)
+        this.activeTitles.delete(chatId);
+    }
   }
 
   update(
@@ -170,14 +208,25 @@ export class ChatService {
     const values = Object.fromEntries(
       Object.entries(changes).filter(([, value]) => value !== undefined),
     );
-    if (Object.keys(values).length)
-      this.db.update(chats).set(values).where(eq(chats.id, id)).run();
-    return toSummary(this.row(userId, id));
+    if (Object.keys(values).length) {
+      const renamed = changes.title !== undefined;
+      this.db
+        .update(chats)
+        .set({
+          ...values,
+          ...(renamed ? { titleEligible: false, titleToken: null } : {}),
+        })
+        .where(eq(chats.id, id))
+        .run();
+      if (renamed) this.activeTitles.delete(id);
+    }
+    return this.toSummary(this.row(userId, id));
   }
 
   delete(userId: string, id: string) {
     this.row(userId, id);
     this.db.delete(chats).where(eq(chats.id, id)).run();
+    this.activeTitles.delete(id);
   }
 
   messages(chatId: string): ChatMessage[] {
@@ -222,7 +271,7 @@ export class ChatService {
         .run();
       const chat = tx.select().from(chats).where(eq(chats.id, chatId)).get();
       const title =
-        !chat?.title && message.role === 'user'
+        chat?.titleEligible && !chat.title && message.role === 'user'
           ? titleFrom(messageText(message))
           : undefined;
       tx.update(chats)
