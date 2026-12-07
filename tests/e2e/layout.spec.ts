@@ -63,7 +63,7 @@ test('the thread contains scroll chaining and uses a thin scrollbar', async ({
   );
 });
 
-test('the last reply clears the composer at the bottom of a long chat', async ({
+test('only messages scroll and the last reply clears the anchored composer', async ({
   page,
 }) => {
   await page.goto('/');
@@ -83,9 +83,18 @@ test('the last reply clears the composer at the bottom of a long chat', async ({
   });
   const actions = await reply.locator('.action-bar').boundingBox();
   const composer = await page.locator('.composer').boundingBox();
+  const scrollArea = (await viewport.boundingBox())!;
+  expect(scrollArea.y + scrollArea.height).toBeLessThanOrEqual(composer!.y);
   expect(composer!.y - (actions!.y + actions!.height)).toBeGreaterThanOrEqual(
     45,
   );
+  await viewport.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  const jump = page.getByRole('button', { name: 'Scroll to bottom' });
+  await jump.click();
+  await expect(jump).toBeHidden();
+  expect((await page.locator('.composer').boundingBox())!.y).toBe(composer!.y);
 });
 
 for (const width of [1280, 390]) {

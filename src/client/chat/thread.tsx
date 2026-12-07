@@ -57,7 +57,7 @@ export function Thread({
             components={{ UserMessage, AssistantMessage, EditComposer }}
           />
         </div>
-        <ThreadPrimitive.ViewportFooter className="thread-footer">
+        <div className="thread-scroll-actions">
           <Button
             asChild
             variant="ghost"
@@ -68,13 +68,15 @@ export function Thread({
               <ArrowDown size={16} />
             </ThreadPrimitive.ScrollToBottom>
           </Button>
-          <Composer
-            draftKey={draftKey}
-            restoredText={restoredText}
-            tools={composerTools}
-          />
-        </ThreadPrimitive.ViewportFooter>
+        </div>
       </ThreadPrimitive.Viewport>
+      <div className="thread-footer">
+        <Composer
+          draftKey={draftKey}
+          restoredText={restoredText}
+          tools={composerTools}
+        />
+      </div>
     </ThreadPrimitive.Root>
   );
 }
