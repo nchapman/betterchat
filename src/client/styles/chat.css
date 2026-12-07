@@ -1,6 +1,3 @@
-:root:has(.thread) {
-  overscroll-behavior-y: none;
-}
 .thread {
   flex: 1;
   min-height: 0;
@@ -14,7 +11,8 @@
   display: flex;
   flex-direction: column;
   padding: 0 1rem;
-  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 16%, transparent) transparent;
 }
 .messages,
 .thread-footer,

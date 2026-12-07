@@ -46,7 +46,7 @@ test('the owner default is used by a fresh chat without recent models', async ({
   }
 });
 
-test('chat overscroll stays in the thread without disabling its native bounce', async ({
+test('the thread contains scroll chaining and uses a thin scrollbar', async ({
   page,
 }) => {
   await page.goto('/');
@@ -55,7 +55,12 @@ test('chat overscroll stays in the thread without disabling its native bounce', 
     'overscroll-behavior-y',
     'contain',
   );
-  await expect(page.locator('html')).toHaveCSS('overscroll-behavior-y', 'none');
+  await expect(page.locator('html')).toHaveCSS('overscroll-behavior-y', 'auto');
+  // Headless Firefox can suppress native scrollbars entirely.
+  await expect(page.locator('.thread-viewport')).toHaveCSS(
+    'scrollbar-width',
+    /^(thin|none)$/,
+  );
 });
 
 test('the last reply clears the composer at the bottom of a long chat', async ({
