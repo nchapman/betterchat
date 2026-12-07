@@ -1,3 +1,6 @@
+:root:has(.thread) {
+  overscroll-behavior-y: none;
+}
 .thread {
   flex: 1;
   min-height: 0;
@@ -7,6 +10,7 @@
 .thread-viewport {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   display: flex;
   flex-direction: column;
   padding: 0 1rem;

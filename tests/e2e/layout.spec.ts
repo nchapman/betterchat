@@ -46,6 +46,18 @@ test('the owner default is used by a fresh chat without recent models', async ({
   }
 });
 
+test('chat overscroll stays in the thread without disabling its native bounce', async ({
+  page,
+}) => {
+  await page.goto('/');
+  // Synthetic wheel events don't expose the OS rubber-band animation.
+  await expect(page.locator('.thread-viewport')).toHaveCSS(
+    'overscroll-behavior-y',
+    'contain',
+  );
+  await expect(page.locator('html')).toHaveCSS('overscroll-behavior-y', 'none');
+});
+
 test('the last reply clears the composer at the bottom of a long chat', async ({
   page,
 }) => {
