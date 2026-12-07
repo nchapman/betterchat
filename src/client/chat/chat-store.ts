@@ -15,7 +15,6 @@ import { errorFromResponse } from '../api/client';
 export interface ChatSendOptions {
   model: ModelRef | null;
   projectId: string | null;
-  webSearch: boolean;
 }
 
 export interface ChatEntry {
@@ -101,7 +100,6 @@ export function openSavedChat(
     entry = createEntry(saved.id, saved.messages, {
       model,
       projectId: saved.projectId,
-      webSearch: saved.webSearch,
     });
     loaded.set(saved, entry);
   }
@@ -201,7 +199,7 @@ function createTransport(entry: ChatEntry) {
       return response;
     },
     prepareSendMessagesRequest: ({ id, messages, trigger }) => {
-      const { model, projectId, webSearch } = entry.options;
+      const { model, projectId } = entry.options;
       if (!model) throw new Error('Choose a model first.');
       entry.sending =
         trigger === 'submit-message' ? messages.at(-1) : undefined;
@@ -210,7 +208,6 @@ function createTransport(entry: ChatEntry) {
         parentId: messages.at(-2)?.id ?? null,
         model,
         projectId,
-        webSearch,
       };
       return { api: `/api/chats/${id}/messages`, body };
     },

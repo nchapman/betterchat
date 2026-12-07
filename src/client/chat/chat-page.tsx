@@ -2,18 +2,11 @@ import { AssistantRuntimeProvider } from '@assistant-ui/react';
 import { useAISDKRuntime } from '@assistant-ui/ai-sdk';
 import { useChat } from '@ai-sdk/react';
 import { useQuery } from '@tanstack/react-query';
-import { Globe } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { ModelRef, Project } from '../../shared/api';
 import { ApiError, errorMessage } from '../api/client';
-import {
-  fetchChat,
-  keys,
-  useModels,
-  useProjects,
-  useWebSearchSettings,
-} from '../api/queries';
+import { fetchChat, keys, useModels, useProjects } from '../api/queries';
 import { ProjectIntro } from '../projects/project-page';
 import { recordRecentModel } from '../lib/storage';
 import { Button } from '../ui/button';
@@ -39,9 +32,7 @@ export function NewChatPage() {
 function NewChat({ projectId }: { projectId: string | null }) {
   const navigate = useNavigate();
   const project = useProjects().data?.find((p) => p.id === projectId);
-  const [entry] = useState(() =>
-    createNewChat({ model: null, projectId, webSearch: false }),
-  );
+  const [entry] = useState(() => createNewChat({ model: null, projectId }));
   // Move to the chat's address once it exists, unless the user has moved on.
   useEffect(
     () => onceAccepted(entry, () => void navigate(`/c/${entry.chat.id}`)),
@@ -56,7 +47,7 @@ function NewChat({ projectId }: { projectId: string | null }) {
         project ? (
           <ProjectIntro project={project} />
         ) : (
-          <h1 className="greeting">How can I help?</h1>
+          <h1 className="greeting">What’s on the agenda today?</h1>
         )
       }
     />
@@ -118,9 +109,7 @@ function ChatView({
 }) {
   const modelList = useModels().data;
   const models = modelList?.models ?? [];
-  const webSearchSettings = useWebSearchSettings().data;
   const [model, setModelState] = useState(entry.options.model);
-  const [webSearch, setWebSearchState] = useState(entry.options.webSearch);
 
   // Pick a default once models load, for chats without a usable model (new
   // chats, or ones whose model has since been removed).
@@ -138,21 +127,11 @@ function ChatView({
     setModel(next);
     recordRecentModel(next);
   }
-  function setWebSearch(next: boolean) {
-    entry.options.webSearch = next;
-    setWebSearchState(next);
-  }
 
   const chat = useChat({ chat: entry.chat, throttle: 50 });
   const runtime = useAISDKRuntime(chat, {
     adapters: { attachments: attachmentAdapter },
   });
-
-  const selected = findModel(models, model);
-  const canSearch =
-    !!webSearchSettings?.provider &&
-    webSearchSettings.hasApiKey &&
-    selected?.tools !== false;
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -169,21 +148,7 @@ function ChatView({
         draftKey={draftKey}
         restoredText={chat.error ? entry.rejected : undefined}
         empty={empty}
-        composerTools={
-          <>
-            <ModelPicker value={model} onChange={pickModel} />
-            {canSearch && (
-              <button
-                type="button"
-                className={`toggle-button${webSearch ? ' active' : ''}`}
-                aria-pressed={webSearch}
-                onClick={() => setWebSearch(!webSearch)}
-              >
-                <Globe size={15} /> Search
-              </button>
-            )}
-          </>
-        }
+        composerTools={<ModelPicker value={model} onChange={pickModel} />}
       />
     </AssistantRuntimeProvider>
   );

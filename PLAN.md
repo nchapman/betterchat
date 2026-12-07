@@ -47,7 +47,7 @@ Guiding rules:
   Markdown, CSV, code) are converted to text; scanned PDFs and images get
   English OCR so text-only models can use them. Large documents are searched
   and only relevant passages are sent.
-- Web search and URL reading as model tools, toggled per chat.
+- Configured web search and URL reading available in every chat with a tool-capable model.
 - MCP tools from the user's HTTP MCP servers. Each tool is either "ask before
   running" (default) or "always allow".
 - If a conversation grows past the model's context window, the oldest messages

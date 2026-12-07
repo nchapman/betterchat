@@ -9,8 +9,8 @@ or a household/friend group running their own server.
 - Attachments: images for vision models, and PDF, Word, Excel, text, and code
   files converted to text (with English OCR for scans and images).
 - Projects with instructions, a default model, and knowledge files.
-- Web search and page reading (Brave or Parallel), and tools from HTTP MCP
-  servers, with approval before a tool runs.
+- Configure Brave or Parallel once to let tool-capable models search the web
+  and read pages in any chat. HTTP MCP tools ask for approval by default.
 - Full-text history search (⌘K), pinning, archiving, and Markdown/JSON export.
 - Accounts: the first visitor becomes the owner and can add members. Each
   member's chats, projects, files, and MCP servers are private.

@@ -1,18 +1,38 @@
-import { Menu } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Outlet, useLocation } from 'react-router';
+import { PanelLeft } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Outlet, useLocation, useMatch } from 'react-router';
 import { Button } from '../ui/button';
+import { ConversationHeader } from './conversation-header';
 import { SearchDialog } from './search-dialog';
 import { Sidebar } from './sidebar';
 
+const mobileQuery = '(max-width: 800px)';
+function subscribeMobile(notify: () => void) {
+  const media = window.matchMedia(mobileQuery);
+  media.addEventListener('change', notify);
+  return () => media.removeEventListener('change', notify);
+}
+
 /** Sidebar plus the current page; Cmd/Ctrl+K opens search. */
 export function Workspace() {
-  const { pathname } = useLocation();
-  // On small screens the sidebar is an overlay that closes on navigation, so
-  // remember the page it was opened on rather than a plain flag.
+  const { key } = useLocation();
+  const chatId = useMatch('/c/:chatId')?.params.chatId;
+  const mobile = useSyncExternalStore(
+    subscribeMobile,
+    () => window.matchMedia(mobileQuery).matches,
+  );
   const [sidebarOpenOn, setSidebarOpenOn] = useState<string | null>(null);
-  const sidebarOpen = sidebarOpenOn === pathname;
+  const [collapsed, setCollapsed] = useState(false);
+  const sidebarOpen = mobile ? sidebarOpenOn === key : !collapsed;
   const [searchOpen, setSearchOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
+
+  function toggleSidebar(open: boolean) {
+    if (mobile) setSidebarOpenOn(open ? key : null);
+    else setCollapsed(!open);
+    requestAnimationFrame(() => (open ? closer : opener).current?.focus());
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -26,19 +46,44 @@ export function Workspace() {
   }, []);
 
   return (
-    <div className={`workspace${sidebarOpen ? ' sidebar-open' : ''}`}>
-      <Sidebar onSearch={() => setSearchOpen(true)} />
-      <div className="sidebar-scrim" onClick={() => setSidebarOpenOn(null)} />
-      <main className="workspace-main">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="sidebar-toggle"
-          aria-label="Open sidebar"
-          onClick={() => setSidebarOpenOn(pathname)}
-        >
-          <Menu size={18} />
-        </Button>
+    <div
+      className={`workspace ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}
+      onKeyDown={(event) => {
+        if (
+          mobile &&
+          sidebarOpen &&
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          event.target instanceof Element &&
+          event.target.closest('#workspace-sidebar')
+        )
+          toggleSidebar(false);
+      }}
+    >
+      <Sidebar
+        hidden={!sidebarOpen}
+        closeRef={closer}
+        onClose={() => toggleSidebar(false)}
+        onSearch={() => setSearchOpen(true)}
+      />
+      <div className="sidebar-scrim" onClick={() => toggleSidebar(false)} />
+      <main className="workspace-main" inert={mobile && sidebarOpen}>
+        {!sidebarOpen && (
+          <Button
+            ref={opener}
+            variant="ghost"
+            size="icon"
+            className="sidebar-toggle"
+            aria-label="Open sidebar"
+            title="Open sidebar"
+            aria-controls="workspace-sidebar"
+            aria-expanded={false}
+            onClick={() => toggleSidebar(true)}
+          >
+            <PanelLeft size={17} />
+          </Button>
+        )}
+        {chatId && <ConversationHeader key={chatId} chatId={chatId} />}
         <Outlet />
       </main>
       {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}

@@ -9,14 +9,15 @@
   font-size: 15px;
   line-height: 1.5;
   color: var(--text);
-  background: var(--surface);
+  background: var(--canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   color-scheme: light dark;
   --text: light-dark(#202124, #ececec);
   --surface: light-dark(#ffffff, #212121);
-  --sidebar: light-dark(#f8f8f7, #171717);
+  --canvas: light-dark(#fcfcfc, #212121);
+  --sidebar: light-dark(#fafafa, #171717);
   --border: light-dark(#e5e5e3, #383838);
   --muted: light-dark(#686868, #ababab);
   --accent: light-dark(#202124, #ececec);
@@ -24,7 +25,7 @@
   --tint: light-dark(#f2f2f0, #2d2d2d);
   --error: light-dark(#b42318, #ffb4a6);
   --success: light-dark(#2f6b4f, #93c8b1);
-  --focus: light-dark(#3c7060, #93c8b1);
+  --focus: light-dark(#737373, #b5b5b5);
   --shadow: 0 8px 30px light-dark(#0000001a, #00000066);
   --radius: 0.75rem;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

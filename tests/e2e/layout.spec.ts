@@ -17,7 +17,7 @@ test('theme selection changes the rendered colors and survives reload', async ({
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
   await expect(page.locator('html')).toHaveCSS(
     'background-color',
-    'rgb(255, 255, 255)',
+    'rgb(252, 252, 252)',
   );
 });
 
@@ -53,6 +53,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/');
     await expect(page.locator('.greeting')).toBeVisible();
+    await expect(page.getByLabel('Scroll to bottom')).toBeHidden();
     const greeting = await page.locator('.greeting').boundingBox();
     const composer = await page.locator('.composer').boundingBox();
     expect(greeting).not.toBeNull();
@@ -64,7 +65,28 @@ for (const width of [1280, 390]) {
     expect(composer!.x).toBeGreaterThanOrEqual(0);
     expect(composer!.x + composer!.width).toBeLessThanOrEqual(width);
 
-    await page.getByLabel('Message', { exact: true }).fill('Hello');
+    const input = page.getByLabel('Message', { exact: true });
+    const controls = [
+      page.getByRole('button', { name: 'Attach files' }),
+      input,
+      page.getByRole('button', { name: 'Choose model' }),
+      page.getByRole('button', { name: 'Send' }),
+    ];
+    let right = composer!.x;
+    for (const control of controls) {
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(right);
+      expect(
+        Math.abs(box.y + box.height / 2 - (composer!.y + composer!.height / 2)),
+      ).toBeLessThan(2);
+      right = box.x + box.width;
+    }
+    expect(right).toBeLessThanOrEqual(composer!.x + composer!.width);
+    await input.fill('Hello\nsecond line\nthird line');
+    expect((await input.boundingBox())!.height).toBeGreaterThan(
+      composer!.height,
+    );
+    await input.fill('Hello');
     await page.getByRole('button', { name: 'Send' }).click();
     await expect(page.locator('.message.assistant')).toContainText(
       'Echo: Hello',

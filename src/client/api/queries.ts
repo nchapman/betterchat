@@ -151,7 +151,7 @@ export function useUpdateChat() {
       id,
       ...changes
     }: { id: string } & Partial<
-      Pick<Chat, 'title' | 'pinned' | 'archived' | 'projectId' | 'webSearch'>
+      Pick<Chat, 'title' | 'pinned' | 'archived' | 'projectId'>
     >) => api<ChatSummary>(`/chats/${id}`, { method: 'PATCH', json: changes }),
     onSuccess: (updated) => {
       for (const [key, chats] of client.getQueriesData<ChatSummary[]>({

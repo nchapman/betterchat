@@ -39,7 +39,7 @@ test('browser chrome follows an explicit theme over the OS one', async ({
   await expect(meta).toHaveAttribute('content', 'rgb(23, 23, 23)');
   // An explicit Light must win, or the chrome stays dark over a light page.
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
-  await expect(meta).toHaveAttribute('content', 'rgb(248, 248, 247)');
+  await expect(meta).toHaveAttribute('content', 'rgb(250, 250, 250)');
 });
 
 test('the model picker moves focus with the arrow keys', async ({ page }) => {
@@ -82,5 +82,5 @@ test('keyboard focus is visible on the composer', async ({ page }) => {
   // The textarea suppresses its own outline, so the composer must show it.
   await input.focus();
   await expect(composer).toHaveCSS('outline-style', 'solid');
-  await expect(composer).toHaveCSS('outline-color', 'rgb(60, 112, 96)');
+  await expect(composer).toHaveCSS('outline-color', 'rgb(115, 115, 115)');
 });

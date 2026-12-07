@@ -5,10 +5,11 @@ import {
   LogOut,
   Folder,
   PenSquare,
+  PanelLeft,
   Search,
   Settings,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
 import type { Project } from '../../shared/api';
 import { api } from '../api/client';
@@ -18,34 +19,66 @@ import { Menu, MenuItem, MenuContent, MenuTrigger } from '../ui/menu';
 import { PromptDialog } from '../ui/prompt-dialog';
 import { ChatList } from './chat-list';
 
-export function Sidebar({ onSearch }: { onSearch: () => void }) {
+export function Sidebar({
+  onSearch,
+  onClose,
+  closeRef,
+  hidden,
+}: {
+  onSearch: () => void;
+  onClose: () => void;
+  closeRef: Ref<HTMLButtonElement>;
+  hidden: boolean;
+}) {
   const [showArchived, setShowArchived] = useState(false);
   const chats = useChats(showArchived).data ?? [];
 
   return (
-    <nav className="sidebar" aria-label="Chats">
+    <nav
+      className="sidebar"
+      aria-label="Chats"
+      hidden={hidden}
+      id="workspace-sidebar"
+    >
       <div className="sidebar-top">
+        <div className="sidebar-toolbar">
+          <span className="sidebar-brand">BetterChat</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Search chats"
+            title="Search chats (⌘/Ctrl K)"
+            onClick={onSearch}
+          >
+            <Search size={16} />
+          </Button>
+          <Button
+            ref={closeRef}
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close sidebar"
+            aria-controls="workspace-sidebar"
+            aria-expanded={true}
+            title="Close sidebar"
+            onClick={onClose}
+          >
+            <PanelLeft size={16} />
+          </Button>
+        </div>
         <Link to="/" className="sidebar-action">
           <PenSquare size={16} /> New chat
         </Link>
-        <button type="button" className="sidebar-action" onClick={onSearch}>
-          <Search size={16} /> Search <kbd>⌘K</kbd>
-        </button>
       </div>
 
       <div className="sidebar-scroll">
         <ProjectList />
-        {showArchived ? (
-          <section className="sidebar-section">
-            <h2>Archived</h2>
-            <ChatList chats={chats} />
-            {chats.length === 0 && (
-              <p className="muted empty">No archived chats.</p>
-            )}
-          </section>
-        ) : (
-          <ChatList chats={chats} grouped />
-        )}
+        <section className="sidebar-section">
+          <h2>{showArchived ? 'Archived' : 'Recents'}</h2>
+          <ChatList chats={chats} />
+          {showArchived && chats.length === 0 && (
+            <p className="muted empty">No archived chats.</p>
+          )}
+        </section>
         <button
           type="button"
           className="sidebar-link subtle"

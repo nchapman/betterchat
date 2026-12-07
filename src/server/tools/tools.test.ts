@@ -60,7 +60,7 @@ function send(
   chatId: string,
   message: ChatMessage,
   parentId: string | null,
-  webSearch = false,
+  webSearch?: boolean,
 ) {
   return server.owner.request(`/api/chats/${chatId}/messages`, {
     method: 'POST',
@@ -182,13 +182,12 @@ describe('web search', () => {
     });
   });
 
-  it('lets the model search when enabled for the chat', async () => {
+  it('lets the model search without a per-chat option', async () => {
     const events = await readEvents(
       await send(
         randomUUID(),
         userMessage('[tool:web_search {"query":"cats"}]'),
         null,
-        true,
       ),
     );
 
@@ -197,11 +196,55 @@ describe('web search', () => {
     expect(streamedText(events)).toContain('All about cats');
   });
 
-  it('offers no web tools when the chat has search off', async () => {
-    await readEvents(
-      await send(randomUUID(), userMessage('Hello'), null, false),
+  it('offers both web tools in an existing chat even when a legacy client sends false', async () => {
+    const id = randomUUID();
+    await readEvents(await send(id, userMessage('First turn'), null, false));
+    const saved = await server.owner.json<Chat>(`/api/chats/${id}`);
+    expect(saved.webSearch).toBe(false);
+    const events = await readEvents(
+      await send(
+        id,
+        userMessage('Next turn'),
+        saved.messages.at(-1)!.id,
+        false,
+      ),
     );
+    expect(streamedText(events)).toBe('Echo: Next turn');
+    expect(
+      server.fake.requests.at(-1)!.tools?.map((tool) => tool.function.name),
+    ).toEqual(expect.arrayContaining(['web_search', 'read_url']));
+  });
 
+  it.each([{ provider: null }, { provider: 'brave', apiKey: '' }])(
+    'omits web tools for incomplete search settings: %o',
+    async (json) => {
+      await server.owner.json('/api/settings/web-search', {
+        method: 'PUT',
+        json,
+      });
+      const events = await readEvents(
+        await send(randomUUID(), userMessage('Hello'), null),
+      );
+      expect(streamedText(events)).toBe('Echo: Hello');
+      expect(server.fake.requests.at(-1)!.tools).toBeUndefined();
+    },
+  );
+
+  it('omits configured web tools for models without tool support', async () => {
+    await server.owner.json('/api/models/settings', {
+      method: 'PUT',
+      json: {
+        providerId,
+        modelId: 'fake-model',
+        tools: false,
+        vision: null,
+        contextWindow: null,
+      },
+    });
+    const events = await readEvents(
+      await send(randomUUID(), userMessage('Hello'), null),
+    );
+    expect(streamedText(events)).toBe('Echo: Hello');
     expect(server.fake.requests.at(-1)!.tools).toBeUndefined();
   });
 });

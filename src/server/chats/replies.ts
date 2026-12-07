@@ -70,7 +70,6 @@ export class ReplyService {
         projectId: project?.id ?? null,
         providerId: body.model.providerId,
         modelId: body.model.modelId,
-        webSearch: body.webSearch,
       });
       chats.receive(chatId, message!, body.parentId);
       const history = chats.messages(chatId);
@@ -79,7 +78,7 @@ export class ReplyService {
         body.model.modelId,
       );
       const toolset = capabilities.tools
-        ? await this.tools(user, body.webSearch)
+        ? await this.tools(user)
         : { tools: {}, close: async () => {} };
       closeTools = toolset.close;
       return await this.stream(user, chatId, body, {
@@ -97,12 +96,12 @@ export class ReplyService {
     }
   }
 
-  /** Web search (when enabled for the chat) plus the user's MCP tools. */
-  private async tools(user: User, webSearch: boolean) {
+  /** Configured web tools plus the user's MCP tools. */
+  private async tools(user: User) {
     const { settings, mcp } = this.deps;
     const search = settings.webSearch();
     const web: ToolSet =
-      webSearch && search.provider && search.apiKey
+      search.provider && search.apiKey
         ? createWebTools(search, this.deps.fetcher)
         : {};
     const remote = await mcp.toolsForChat(user.id);

@@ -354,7 +354,8 @@ function WebSearch() {
     <form className="settings-section settings-form" onSubmit={onSubmit}>
       <h2>Web search</h2>
       <p className="muted">
-        Lets models search the web and read pages when a chat turns on Search.
+        Configure a provider to let tool-capable models search the web and read
+        pages in any chat.
       </p>
       <SelectField
         label="Search provider"

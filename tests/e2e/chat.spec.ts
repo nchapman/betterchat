@@ -149,12 +149,54 @@ test('an unanswered tool approval is skipped by a new message', async ({
   await expect(page.getByText('Allow this tool to run?')).toHaveCount(0);
 });
 
+async function openUploadPicker(page: Page) {
+  await page.getByRole('button', { name: 'Attach files' }).click();
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: /Add photos & files/ }).click();
+  return picker;
+}
+
+test('the attachment menu supports keyboard selection, cancel, and reselect', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Attach files' });
+  const upload = page.getByRole('menuitem', {
+    name: 'Add photos & files Upload from computer',
+  });
+  await trigger.press('ArrowDown');
+  await expect(upload).toBeFocused();
+  await expect(page.getByRole('menuitem')).toHaveCount(1);
+  await upload.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  const picker = page.waitForEvent('filechooser');
+  await upload.press('Enter');
+  // Playwright intercepts the OS dialog. Dispatch the native cancellation
+  // event on its input, just as the browser does when no file is chosen.
+  await (await picker).element().dispatchEvent('cancel');
+  await expect(page.locator('input[type=file]')).toHaveCount(0);
+  const chips = page.locator('.composer .attachment-chip');
+  await expect(chips).toHaveCount(0);
+  const file = {
+    name: 'repeat.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('same file'),
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await (await openUploadPicker(page)).setFiles(file);
+    await expect(chips).toHaveCount(1);
+    await expect(chips).toContainText(file.name);
+    await expect(chips).not.toContainText('uploading');
+    await chips.getByRole('button', { name: 'Remove attachment' }).click();
+    await expect(chips).toHaveCount(0);
+  }
+});
+
 test('attached files reach the model', async ({ page }) => {
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files' }).click();
   await (
-    await chooser
+    await openUploadPicker(page)
   ).setFiles({
     name: 'notes.txt',
     mimeType: 'text/plain',
@@ -177,10 +219,8 @@ test('attached files reach the model', async ({ page }) => {
 
 test('a failed upload says why', async ({ page }) => {
   await page.goto('/');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files' }).click();
   await (
-    await chooser
+    await openUploadPicker(page)
   ).setFiles({
     name: 'huge.txt',
     mimeType: 'text/plain',

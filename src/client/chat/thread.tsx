@@ -17,15 +17,17 @@ import {
   FileText,
   Paperclip,
   Pencil,
+  Plus,
   RotateCcw,
   Square,
   X,
 } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { MessageMetadata } from '../../shared/api';
 import { useModels } from '../api/queries';
 import { readDraft, writeDraft } from '../lib/storage';
 import { Button } from '../ui/button';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
 import { MarkdownText } from './markdown';
 import { FilePart, Reasoning, ReasoningGroup, ToolCall } from './message-parts';
 
@@ -45,9 +47,11 @@ export function Thread({
   return (
     <ThreadPrimitive.Root className="thread">
       <ThreadPrimitive.Viewport className="thread-viewport">
-        <ThreadPrimitive.Empty>
-          <div className="thread-empty">{empty}</div>
-        </ThreadPrimitive.Empty>
+        {empty != null && (
+          <ThreadPrimitive.Empty>
+            <div className="thread-empty">{empty}</div>
+          </ThreadPrimitive.Empty>
+        )}
         <div className="messages">
           <ThreadPrimitive.Messages
             components={{ UserMessage, AssistantMessage, EditComposer }}
@@ -58,7 +62,7 @@ export function Thread({
             asChild
             variant="ghost"
             size="icon"
-            className="scroll-to-bottom"
+            className="scroll-to-bottom disabled:hidden"
           >
             <ThreadPrimitive.ScrollToBottom aria-label="Scroll to bottom">
               <ArrowDown size={16} />
@@ -92,35 +96,63 @@ function Composer({
             components={{ Attachment: ComposerAttachment }}
           />
         </div>
-        <ComposerPrimitive.Input
-          className="composer-input"
-          placeholder="Message BetterChat"
-          aria-label="Message"
-          rows={1}
-          autoFocus
-        />
-        <div className="composer-toolbar">
-          <Button asChild variant="ghost" size="icon">
-            <ComposerPrimitive.AddAttachment aria-label="Attach files" multiple>
-              <Paperclip size={17} />
-            </ComposerPrimitive.AddAttachment>
-          </Button>
+        <div className="composer-row">
+          <AttachmentMenu />
+          <ComposerPrimitive.Input
+            className="composer-input"
+            placeholder="Ask BetterChat"
+            aria-label="Message"
+            rows={1}
+            autoFocus
+          />
           {tools}
-          <span className="spacer" />
           <ThreadPrimitive.If running={false}>
-            <ComposerPrimitive.Send className="send-button" aria-label="Send">
-              <ArrowUp size={18} />
-            </ComposerPrimitive.Send>
+            <Button asChild size="icon">
+              <ComposerPrimitive.Send aria-label="Send">
+                <ArrowUp size={18} />
+              </ComposerPrimitive.Send>
+            </Button>
           </ThreadPrimitive.If>
           <ThreadPrimitive.If running>
-            <ComposerPrimitive.Cancel className="send-button" aria-label="Stop">
-              <Square size={14} fill="currentColor" />
-            </ComposerPrimitive.Cancel>
+            <Button asChild size="icon">
+              <ComposerPrimitive.Cancel aria-label="Stop">
+                <Square size={14} fill="currentColor" />
+              </ComposerPrimitive.Cancel>
+            </Button>
           </ThreadPrimitive.If>
         </div>
       </ComposerPrimitive.AttachmentDropzone>
       <DraftSync draftKey={draftKey} restoredText={restoredText} />
     </ComposerPrimitive.Root>
+  );
+}
+
+function AttachmentMenu() {
+  const addAttachment = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="Attach files">
+            <Plus size={20} />
+          </Button>
+        </MenuTrigger>
+        <MenuContent
+          align="start"
+          sideOffset={6}
+          className="w-max max-w-[calc(100vw-2rem)]"
+        >
+          <MenuItem onSelect={() => addAttachment.current?.click()}>
+            <Paperclip size={16} />
+            Add photos &amp; files
+            <span className="muted small">Upload from computer</span>
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      {/* The native picker can outlive the menu. Keep its composer scope alive
+          until the user chooses files or cancels. */}
+      <ComposerPrimitive.AddAttachment ref={addAttachment} hidden multiple />
+    </>
   );
 }
 

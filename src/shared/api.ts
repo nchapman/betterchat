@@ -188,6 +188,7 @@ export interface ChatSummary {
 export interface Chat extends ChatSummary {
   providerId: string | null;
   modelId: string | null;
+  /** Legacy value retained for older clients and exports; does not control tools. */
   webSearch: boolean;
   messages: ChatMessage[];
 }
@@ -201,7 +202,6 @@ export const chatUpdateSchema = z.object({
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
   projectId: z.string().nullable().optional(),
-  webSearch: z.boolean().optional(),
 });
 
 /** Body of `POST /api/chats/:id/messages`, built by the client transport. */
@@ -211,7 +211,6 @@ export interface SendMessageBody {
   parentId: string | null;
   model: ModelRef;
   projectId: string | null;
-  webSearch: boolean;
 }
 
 /** Shape check only; message parts are validated by the AI SDK. */
@@ -228,7 +227,6 @@ export const sendMessageSchema = z.object({
     modelId: z.string().min(1),
   }),
   projectId: z.string().nullable(),
-  webSearch: z.boolean(),
 });
 
 // ---------------------------------------------------------------------------

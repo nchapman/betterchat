@@ -1,70 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { MoreHorizontal, Pin } from 'lucide-react';
+import { Pin } from 'lucide-react';
 import { useState } from 'react';
-import { NavLink, useMatch, useNavigate } from 'react-router';
+import { NavLink } from 'react-router';
 import type { ChatSummary } from '../../shared/api';
-import {
-  fetchChat,
-  keys,
-  useDeleteChat,
-  useProjects,
-  useUpdateChat,
-} from '../api/queries';
-import { forgetChat, getActiveChat } from '../chat/chat-store';
-import { ConfirmDialog } from '../ui/confirm-dialog';
-import { Input } from '../ui/form';
-import {
-  Menu,
-  MenuItem,
-  MenuContent,
-  MenuTrigger,
-  MenuLabel,
-} from '../ui/menu';
+import { fetchChat, keys } from '../api/queries';
+import { getActiveChat } from '../chat/chat-store';
+import { ChatMenu } from './chat-menu';
+import { ChatTitleInput } from './chat-title-input';
 
-const DAY = 24 * 60 * 60 * 1000;
-
-function groupByDate(chats: ChatSummary[]) {
-  const startOfToday = new Date().setHours(0, 0, 0, 0);
-  const groups: [string, ChatSummary[]][] = [
-    ['Pinned', []],
-    ['Today', []],
-    ['Previous 7 days', []],
-    ['Older', []],
-  ];
-  for (const chat of chats) {
-    const index = chat.pinned
-      ? 0
-      : chat.updatedAt >= startOfToday
-        ? 1
-        : chat.updatedAt >= startOfToday - 7 * DAY
-          ? 2
-          : 3;
-    groups[index]![1].push(chat);
-  }
-  return groups.filter(([, list]) => list.length > 0);
-}
-
-export function ChatList({
-  chats,
-  grouped = false,
-}: {
-  chats: ChatSummary[];
-  grouped?: boolean;
-}) {
-  if (!grouped) return <ChatRows chats={chats} />;
-  return (
-    <>
-      {groupByDate(chats).map(([title, list]) => (
-        <section key={title} className="sidebar-section">
-          <h2>{title}</h2>
-          <ChatRows chats={list} />
-        </section>
-      ))}
-    </>
-  );
-}
-
-function ChatRows({ chats }: { chats: ChatSummary[] }) {
+export function ChatList({ chats }: { chats: ChatSummary[] }) {
   return (
     <ul className="chat-list">
       {chats.map((chat) => (
@@ -84,29 +28,10 @@ function ChatRow({ chat }: { chat: ChatSummary }) {
       });
   };
   const [renaming, setRenaming] = useState(false);
-  const update = useUpdateChat();
-
   if (renaming)
     return (
       <li className="chat-row">
-        <form
-          className="rename-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const title = new FormData(event.currentTarget).get('title');
-            update.mutate({ id: chat.id, title: String(title ?? '') });
-            setRenaming(false);
-          }}
-        >
-          <Input
-            name="title"
-            aria-label="Chat title"
-            defaultValue={chat.title}
-            autoFocus
-            onBlur={(event) => event.currentTarget.form?.requestSubmit()}
-            onKeyDown={(event) => event.key === 'Escape' && setRenaming(false)}
-          />
-        </form>
+        <ChatTitleInput chat={chat} onDone={() => setRenaming(false)} />
       </li>
     );
 
@@ -123,100 +48,5 @@ function ChatRow({ chat }: { chat: ChatSummary }) {
       </NavLink>
       <ChatMenu chat={chat} onRename={() => setRenaming(true)} />
     </li>
-  );
-}
-
-function ChatMenu({
-  chat,
-  onRename,
-}: {
-  chat: ChatSummary;
-  onRename: () => void;
-}) {
-  const update = useUpdateChat();
-  const remove = useDeleteChat();
-  const projects = useProjects().data ?? [];
-  const navigate = useNavigate();
-  const isOpen = useMatch(`/c/${chat.id}`);
-  const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-
-  function deleteChat() {
-    forgetChat(chat.id);
-    remove.mutate(chat.id);
-    if (isOpen) void navigate('/');
-  }
-
-  return (
-    <div className="chat-menu">
-      <Menu open={open} onOpenChange={setOpen}>
-        <MenuTrigger asChild>
-          <button
-            type="button"
-            className="popover-trigger"
-            aria-label="Chat actions"
-          >
-            <MoreHorizontal size={15} />
-          </button>
-        </MenuTrigger>
-        <MenuContent>
-          <MenuItem onSelect={onRename}>Rename</MenuItem>
-          <MenuItem
-            onSelect={() =>
-              update.mutate({ id: chat.id, pinned: !chat.pinned })
-            }
-          >
-            {chat.pinned ? 'Unpin' : 'Pin'}
-          </MenuItem>
-          <MenuItem
-            onSelect={() =>
-              update.mutate({ id: chat.id, archived: !chat.archived })
-            }
-          >
-            {chat.archived ? 'Unarchive' : 'Archive'}
-          </MenuItem>
-          {projects.length > 0 && <MenuLabel>Move to project</MenuLabel>}
-          {projects.map((project) => (
-            <MenuItem
-              key={project.id}
-              onSelect={() =>
-                update.mutate({
-                  id: chat.id,
-                  projectId: chat.projectId === project.id ? null : project.id,
-                })
-              }
-            >
-              <span aria-hidden="true" className="w-3 shrink-0">
-                {chat.projectId === project.id ? '✓' : ''}
-              </span>
-              {project.name}
-            </MenuItem>
-          ))}
-          <MenuItem asChild>
-            <a href={`/api/chats/${chat.id}/export`} download>
-              Export as Markdown
-            </a>
-          </MenuItem>
-          <MenuItem
-            variant="danger"
-            onSelect={() => {
-              setConfirming(true);
-            }}
-          >
-            Delete
-          </MenuItem>
-        </MenuContent>
-      </Menu>
-      <ConfirmDialog
-        open={confirming}
-        onClose={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false);
-          deleteChat();
-        }}
-        title={`Delete “${chat.title || 'New chat'}”?`}
-        description="This cannot be undone."
-      />
-    </div>
   );
 }

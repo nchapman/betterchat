@@ -172,3 +172,45 @@ test.describe('without a saved session', () => {
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 });
+
+test('the conversation title and actions remain available with the sidebar closed', async ({
+  page,
+}) => {
+  await startChat(page, 'Header controls');
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
+  await expect(sidebar(page)).toBeHidden();
+  const header = page.locator('.conversation-header');
+  await expect(header.getByRole('heading')).toHaveText('Header controls');
+  await header.getByRole('button', { name: 'Conversation actions' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const input = header.getByRole('textbox', { name: 'Chat title' });
+  await expect(input).toBeFocused();
+  await input.fill('Discard this title');
+  await input.press('Escape');
+  await expect(header.getByRole('heading')).toHaveText('Header controls');
+  await header.getByRole('button', { name: 'Conversation actions' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await input.fill('Renamed from header');
+  await input.press('Enter');
+  await expect(header.getByRole('heading')).toHaveText('Renamed from header');
+  await page.getByRole('button', { name: 'Open sidebar' }).press('Enter');
+  await expect(
+    sidebar(page).getByRole('link', { name: 'Renamed from header' }),
+  ).toBeVisible();
+});
+
+test('mobile sidebar closes on Escape and navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const open = page.getByRole('button', { name: 'Open sidebar' });
+  await open.click();
+  await expect(
+    page.getByRole('button', { name: 'Close sidebar' }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await open.click();
+  await sidebar(page).getByRole('link', { name: 'New chat' }).click();
+  await expect(open).toBeVisible();
+  await expect(sidebar(page)).toBeHidden();
+});

@@ -16,7 +16,7 @@
 .thread-footer,
 .thread-empty {
   width: 100%;
-  max-width: 46rem;
+  max-width: 42rem;
   margin: 0 auto;
 }
 .messages {
@@ -25,34 +25,26 @@
   gap: 1.5rem;
   padding-top: 2.5rem;
 }
+/* Auto margins center short empty states but allow a tall project intro or
+   attachment list to scroll from the top on small screens. */
 .thread-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding-bottom: 1.5rem;
-}
-/* Keep the greeting and composer together until the first message. */
-.thread-viewport:has(.thread-empty) {
-  justify-content: center;
-}
-.thread-viewport:has(.thread-empty) .thread-empty {
-  flex: 0 0 auto;
-  padding-top: 2rem;
+  flex: none;
+  margin-top: auto;
+  padding: 1rem 0 0.75rem;
 }
 .thread-viewport:has(.thread-empty) .messages {
   display: none;
 }
 .thread-viewport:has(.thread-empty) .thread-footer {
-  position: static;
-  margin-top: 0;
-  padding-bottom: 2rem;
+  position: relative;
+  margin: 0 auto auto;
+  padding-bottom: 3.5rem;
   background: none;
 }
 .greeting {
   margin: 0;
-  font-size: 1.75rem;
-  font-weight: 600;
+  font-size: clamp(1.3rem, 2.2vw, 1.5rem);
+  font-weight: 500;
   text-align: center;
 }
 .project-intro {
@@ -83,7 +75,7 @@
   bottom: 0;
   margin-top: auto;
   padding: 1rem 0 1rem;
-  background: linear-gradient(to bottom, transparent, var(--surface) 1.25rem);
+  background: linear-gradient(to bottom, transparent, var(--canvas) 1.25rem);
 }
 .scroll-to-bottom {
   position: absolute;
@@ -94,9 +86,6 @@
   border-radius: 50%;
   background: var(--surface);
   box-shadow: var(--shadow);
-}
-.scroll-to-bottom:disabled {
-  display: none;
 }
 .chat-banner {
   display: flex;
@@ -298,20 +287,20 @@
 
 .composer {
   border: 1px solid var(--border);
-  border-radius: 1.25rem;
+  border-radius: 1.7rem;
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: 0 2px 12px light-dark(#0000000a, #00000026);
 }
 /* Both composers suppress their own outline, and base.css's :focus-visible
    rule sits in a lower layer, so it cannot reach them. Show focus on the
    composer instead, or keyboard users get no indicator at all. */
-.composer:has(:focus-visible),
-.edit-composer:has(:focus-visible) {
+.composer:has(.composer-input:focus-visible),
+.edit-composer:has(.composer-input:focus-visible) {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -1px;
 }
 .composer-dropzone {
-  padding: 0.6rem 0.6rem 0.5rem;
+  padding: 0.4rem;
   border-radius: inherit;
 }
 .composer-dropzone[data-dragging] {
@@ -336,38 +325,25 @@
   background: transparent;
   resize: none;
 }
-.composer-toolbar {
+.composer-row {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  margin-top: 0.25rem;
+  gap: 0.2rem;
 }
-.send-button {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
+.composer-row > .composer-input {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0.2rem;
 }
-.toggle-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.3rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.85rem;
+.composer-row > button {
+  flex: none;
 }
-.toggle-button.active {
-  border-color: var(--focus);
-  color: var(--focus);
+.composer-row .model-picker.popover-trigger {
+  max-width: min(28%, 12rem);
 }
-
+.composer-row .model-picker svg {
+  flex: none;
+}
 /* Model picker ----------------------------------------------------------- */
 
 .model-picker.popover-trigger {

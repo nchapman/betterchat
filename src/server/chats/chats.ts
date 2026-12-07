@@ -139,7 +139,7 @@ export class ChatService {
   ensure(
     userId: string,
     id: string,
-    values: Pick<ChatRow, 'projectId' | 'providerId' | 'modelId' | 'webSearch'>,
+    values: Pick<ChatRow, 'projectId' | 'providerId' | 'modelId'>,
   ): ChatRow {
     const existing = this.find(userId, id);
     if (existing) {
@@ -148,7 +148,6 @@ export class ChatService {
         .set({
           providerId: values.providerId,
           modelId: values.modelId,
-          webSearch: values.webSearch,
         })
         .where(eq(chats.id, id))
         .returning()
