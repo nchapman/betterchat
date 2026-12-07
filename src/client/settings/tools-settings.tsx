@@ -1,15 +1,27 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
-import type { McpServer, ToolPolicy } from '../../shared/api';
+import type {
+  McpServer,
+  ToolPolicy,
+  WebSearchSettings,
+} from '../../shared/api';
 import { api, errorMessage } from '../api/client';
 import {
   keys,
   useApiMutation,
   useMcpServers,
   useMcpTools,
+  useUser,
+  useWebSearchSettings,
 } from '../api/queries';
 import { Button } from '../ui/button';
-import { Field, FormStatus, Select, TextAreaField } from '../ui/form';
+import {
+  Field,
+  FormStatus,
+  Select,
+  SelectField,
+  TextAreaField,
+} from '../ui/form';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
 
@@ -25,6 +37,67 @@ function parseHeaders(text: string) {
 }
 
 export function ToolsSettings() {
+  const user = useUser();
+  return (
+    <>
+      {user.role === 'owner' && <WebSearch />}
+      <McpServers />
+    </>
+  );
+}
+
+function WebSearch() {
+  const settings = useWebSearchSettings().data;
+  const save = useApiMutation(
+    (input: { provider: string | null; apiKey?: string }) =>
+      api<WebSearchSettings>('/settings/web-search', {
+        method: 'PUT',
+        json: input,
+      }),
+    [keys.webSearch],
+  );
+  if (!settings) return null;
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { provider, apiKey } = formValues(event.currentTarget);
+    save.mutate({ provider: provider || null, apiKey: apiKey || undefined });
+  }
+
+  return (
+    <form className="settings-section settings-form" onSubmit={onSubmit}>
+      <h2>Web search</h2>
+      <p className="muted">
+        Configure a provider to let tool-capable models search the web and read
+        pages in any chat.
+      </p>
+      <SelectField
+        label="Search provider"
+        name="provider"
+        defaultValue={settings.provider ?? ''}
+      >
+        <option value="">Off</option>
+        <option value="brave">Brave Search</option>
+        <option value="parallel">Parallel</option>
+      </SelectField>
+      <Field
+        label="API key"
+        name="apiKey"
+        type="password"
+        autoComplete="off"
+        placeholder={settings.hasApiKey ? 'Saved — leave blank to keep' : ''}
+      />
+      <FormStatus error={save.error} success={save.isSuccess && 'Saved.'} />
+      <div>
+        <Button type="submit" disabled={save.isPending}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function McpServers() {
   const servers = useMcpServers().data ?? [];
   const [params] = useSearchParams();
   const [adding, setAdding] = useState(false);

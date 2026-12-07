@@ -17,7 +17,7 @@ test('a field hint stays out of the control label', async ({ page }) => {
 });
 
 test('a select is labelled by id, not by wrapping', async ({ page }) => {
-  await page.goto('/settings/models');
+  await page.goto('/settings/tools');
   // A wrapping <label> would fold any hint into the name; this one is wired
   // by id so the name is exactly the label.
   const provider = page.getByRole('combobox', { name: 'Search provider' });

@@ -1,20 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import type {
-  Model,
-  ModelRef,
-  Provider,
-  WebSearchSettings,
-} from '../../shared/api';
+import type { Model, ModelRef, Provider } from '../../shared/api';
 import { api } from '../api/client';
-import {
-  keys,
-  useApiMutation,
-  useModels,
-  useProviders,
-  useWebSearchSettings,
-} from '../api/queries';
+import { keys, useApiMutation, useModels, useProviders } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
-import { Field, FormStatus, Input, Select, SelectField } from '../ui/form';
+import { Field, FormStatus, Input, Select } from '../ui/form';
 import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
@@ -25,7 +14,6 @@ export function ModelsSettings() {
       <Providers />
       <DefaultModel />
       <ModelCapabilities />
-      <WebSearch />
     </>
   );
 }
@@ -329,56 +317,5 @@ function CapabilitySelect({
       <option value="on">On</option>
       <option value="off">Off</option>
     </Select>
-  );
-}
-
-function WebSearch() {
-  const settings = useWebSearchSettings().data;
-  const save = useApiMutation(
-    (input: { provider: string | null; apiKey?: string }) =>
-      api<WebSearchSettings>('/settings/web-search', {
-        method: 'PUT',
-        json: input,
-      }),
-    [keys.webSearch],
-  );
-  if (!settings) return null;
-
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const { provider, apiKey } = formValues(event.currentTarget);
-    save.mutate({ provider: provider || null, apiKey: apiKey || undefined });
-  }
-
-  return (
-    <form className="settings-section settings-form" onSubmit={onSubmit}>
-      <h2>Web search</h2>
-      <p className="muted">
-        Configure a provider to let tool-capable models search the web and read
-        pages in any chat.
-      </p>
-      <SelectField
-        label="Search provider"
-        name="provider"
-        defaultValue={settings.provider ?? ''}
-      >
-        <option value="">Off</option>
-        <option value="brave">Brave Search</option>
-        <option value="parallel">Parallel</option>
-      </SelectField>
-      <Field
-        label="API key"
-        name="apiKey"
-        type="password"
-        autoComplete="off"
-        placeholder={settings.hasApiKey ? 'Saved — leave blank to keep' : ''}
-      />
-      <FormStatus error={save.error} success={save.isSuccess && 'Saved.'} />
-      <div>
-        <Button type="submit" disabled={save.isPending}>
-          Save
-        </Button>
-      </div>
-    </form>
   );
 }
