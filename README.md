@@ -148,8 +148,10 @@ artifacts are retained for seven days.
 
 Every main build and version tag is published to Docker Hub after those checks
 pass; pull-request builds stay local to CI. The repository owner must configure
-`DOCKER_HUB_USERNAME` and the `DOCKER_HUB_PASSWORD` secret with access to the
-`<owner>/betterchat` repository. Credentials are not needed for pull requests
+`DOCKER_HUB_USERNAME` and the `DOCKER_HUB_PASSWORD` secret. Use a Docker Hub
+access token with read/write access to `<owner>/betterchat`, rather than an
+account password.
+Credentials are not needed for pull requests
 or a local `docker compose up --build`.
 
 | Event            | Tags                                 |
@@ -158,9 +160,9 @@ or a local `docker compose up --build`.
 | Git tag `v1.2.3` | `1.2.3`, `latest`, `ci-<commit SHA>` |
 | Pull request     | `ci-<commit SHA>` locally only       |
 
-Tags and branches are evaluated separately: a version tag on an earlier
-commit can move `latest` to that older build. Use release tags for deliberate
-production releases.
+Tags and branches are evaluated separately. Main and release tags both
+update `latest`, so whichever build completes last wins. Use `main` for
+rolling development builds and a version tag for a specific release.
 
 ## Code layout
 

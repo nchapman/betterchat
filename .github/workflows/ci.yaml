@@ -26,10 +26,9 @@ jobs:
       - run: corepack enable && corepack prepare pnpm@12.4.2 --activate
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm test:e2e:all
-        env:
-          # Build once in the check step; test:e2e:all would otherwise rebuild.
-          BC_SKIP_BUILD: '1'
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -46,9 +45,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             if [[ "$GITHUB_REF" == refs/tags/* ]]; then
               version="${GITHUB_REF#refs/tags/v}"
-              tags+",${{ steps.image.outputs.name }}:$version,${{ steps.image.outputs.name }}:latest"
+              tags+=",${{ steps.image.outputs.name }}:$version,${{ steps.image.outputs.name }}:latest"
             elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
-              tags+",${{ steps.image.outputs.name }}:main,${{ steps.image.outputs.name }}:latest"
+              tags+=",${{ steps.image.outputs.name }}:main,${{ steps.image.outputs.name }}:latest"
             fi
           fi
           {
@@ -81,15 +80,15 @@ jobs:
             sleep 2
           done
           exit 1
-      - name: Stop test container
-        if: always()
-        run: docker rm --force betterchat-health
-      - name: Upload image logs
+      - name: Capture image diagnostics
         if: failure()
         run: |
           docker logs betterchat-health > betterchat-health.log 2>&1 || true
           printf '\n' >> betterchat-health.log
           docker inspect betterchat-health >> betterchat-health.log 2>&1 || true
+      - name: Stop test container
+        if: always()
+        run: docker rm --force betterchat-health
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -101,10 +100,6 @@ jobs:
         if: github.event_name == 'push' && success()
         run: |
           IFS=',' read -ra tags <<< "$TAGS"
-          args=()
-          for tag in "${tags[@]}"; do
-            args+=(--tag "$tag")
-          done
-          docker buildx build --push "${args[@]}" .
+          for tag in "${tags[@]}"; do docker push "$tag"; done
         env:
           TAGS: ${{ steps.tags.outputs.value }}
