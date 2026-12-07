@@ -75,9 +75,9 @@ jobs:
       - name: Upload image logs
         if: failure()
         run: |
-          docker logs betterchat-health > betterchat-health.log
+          docker logs betterchat-health > betterchat-health.log 2>&1 || true
           printf '\n' >> betterchat-health.log
-          docker inspect betterchat-health >> betterchat-health.log
+          docker inspect betterchat-health >> betterchat-health.log 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -86,7 +86,7 @@ jobs:
           retention-days: 7
       # Publishing follows successful validation, including image health checks.
       - name: Publish image
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && success()
         run: |
           IFS=',' read -ra tags <<< "$TAGS"
           args=()
