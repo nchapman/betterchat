@@ -68,3 +68,32 @@ test('rich rendering preserves dollar amounts, tables, and highlighted code', as
   await expect(reply.locator('strong')).toHaveText('Hello');
   await expect(reply).toContainText('$199.99');
 });
+
+test('prose lists and links keep markers and underline under preflight', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page
+    .getByLabel('Message', { exact: true })
+    .fill(
+      'Lists:\n\n- one\n- two\n  - nested\n\n1. first\n2. second\n\n[example](https://example.com)',
+    );
+  await page.getByRole('button', { name: 'Send' }).click();
+  const reply = page.locator('.message.assistant');
+  await expect(reply.locator('ul > li').first()).toHaveText('one');
+  await expect(reply.locator('ul').first()).toHaveCSS(
+    'list-style-type',
+    'disc',
+  );
+  await expect(reply.locator('ul ul')).toHaveCSS('list-style-type', 'circle');
+  await expect(reply.locator('ol')).toHaveCSS('list-style-type', 'decimal');
+  const indent = await reply
+    .locator('ul')
+    .first()
+    .evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+  expect(indent).toBeGreaterThan(0);
+  await expect(reply.locator('a')).toHaveCSS(
+    'text-decoration-line',
+    'underline',
+  );
+});

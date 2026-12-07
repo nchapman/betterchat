@@ -1,9 +1,8 @@
-/* Cascade order: our reset, our component styles, then Tailwind utilities.
-   Preflight is deliberately skipped: base.css owns the reset, and skipping
-   it keeps default list markers for Markdown prose. */
+/* Cascade order: Tailwind theme + preflight, our base styles, our component
+   styles, then Tailwind utilities. Preflight owns the reset; prose and app
+   styles state everything they need explicitly. */
 @layer theme, base, components, utilities;
-@import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities);
+@import 'tailwindcss';
 @import './base.css' layer(base);
 @import './layout.css' layer(components);
 @import './chat.css' layer(components);

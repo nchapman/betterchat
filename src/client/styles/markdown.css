@@ -18,6 +18,30 @@
 .markdown h3,
 .markdown h4 {
   margin: 1.25rem 0 0.5rem;
+  font-weight: 700;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 1.4rem;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ul ul {
+  list-style: circle;
+}
+.markdown ul ul ul {
+  list-style: square;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li > ul,
+.markdown li > ol {
+  margin: 0.2rem 0;
+}
+.markdown a {
+  text-decoration: underline;
 }
 .markdown h1 {
   font-size: 1.4rem;

@@ -185,6 +185,7 @@
 .page > h1 {
   margin: 0 0 1.25rem;
   font-size: 1.6rem;
+  font-weight: 700;
 }
 @media (max-width: 800px) {
   .page {

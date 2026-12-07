@@ -277,6 +277,7 @@
 .search-results {
   margin: 0;
   padding: 0 0.7rem 0.5rem 2rem;
+  list-style: disc;
   font-size: 0.85rem;
 }
 .tool-approval {
