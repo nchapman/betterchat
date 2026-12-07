@@ -5,10 +5,12 @@ import { queryClient, startQueryPersistence } from './api/cache';
 import { fetchChat, keys } from './api/queries';
 import { App } from './app';
 import { setChatFinishHandler } from './chat/chat-store';
+import { startThemeColorSync } from './lib/theme';
 import { applyTheme, readTheme } from './lib/storage';
 import './styles/index.css';
 
 applyTheme(readTheme());
+startThemeColorSync();
 
 startQueryPersistence();
 

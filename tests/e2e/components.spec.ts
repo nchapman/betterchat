@@ -29,6 +29,19 @@ test('a select is labelled by id, not by wrapping', async ({ page }) => {
   );
 });
 
+test('browser chrome follows an explicit theme over the OS one', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/settings/account');
+  const meta = page.locator('meta[name="theme-color"]');
+  // The OS reports dark, so the chrome starts dark.
+  await expect(meta).toHaveAttribute('content', 'rgb(23, 23, 23)');
+  // An explicit Light must win, or the chrome stays dark over a light page.
+  await page.getByRole('radio', { name: 'Light', exact: true }).click();
+  await expect(meta).toHaveAttribute('content', 'rgb(248, 248, 247)');
+});
+
 test('the model picker moves focus with the arrow keys', async ({ page }) => {
   await page.goto('/settings/models');
   await page
