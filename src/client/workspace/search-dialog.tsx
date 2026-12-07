@@ -7,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '../ui/dialog';
+import { Input } from '../ui/form';
 
 /** Full-text search over the user's chats. */
 export function SearchDialog({ onClose }: { onClose: () => void }) {
@@ -30,8 +31,8 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
         <DialogDescription className="sr-only">
           Full-text search over your chats.
         </DialogDescription>
-        <input
-          className="input mt-4"
+        <Input
+          className="mt-4"
           autoFocus
           placeholder="Search chats"
           aria-label="Search chats"

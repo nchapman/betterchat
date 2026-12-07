@@ -16,6 +16,19 @@ test('a field hint stays out of the control label', async ({ page }) => {
   );
 });
 
+test('a select is labelled by id, not by wrapping', async ({ page }) => {
+  await page.goto('/settings/models');
+  // A wrapping <label> would fold any hint into the name; this one is wired
+  // by id so the name is exactly the label.
+  const provider = page.getByRole('combobox', { name: 'Search provider' });
+  await expect(provider).toBeVisible();
+  const id = await provider.getAttribute('id');
+  expect(id).toBeTruthy();
+  await expect(page.locator(`label[for="${id}"]`)).toHaveText(
+    'Search provider',
+  );
+});
+
 test('keyboard focus is visible on the composer', async ({ page }) => {
   await page.goto('/');
   const composer = page.locator('.composer');

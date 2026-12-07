@@ -9,7 +9,7 @@ import {
   useMcpTools,
 } from '../api/queries';
 import { Button } from '../ui/button';
-import { Field, FormStatus, TextAreaField } from '../ui/form';
+import { Field, FormStatus, Select, TextAreaField } from '../ui/form';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
 
@@ -243,8 +243,8 @@ function ToolList({
             <code>{tool.name}</code>
             <span className="muted small"> {tool.description}</span>
           </span>
-          <select
-            className="input narrow"
+          <Select
+            className="narrow"
             aria-label={`${tool.name} permission`}
             value={tool.policy}
             onChange={(event) =>
@@ -253,7 +253,7 @@ function ToolList({
           >
             <option value="ask">Ask first</option>
             <option value="allow">Always allow</option>
-          </select>
+          </Select>
         </li>
       ))}
     </ul>

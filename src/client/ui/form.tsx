@@ -2,6 +2,7 @@ import {
   useId,
   type InputHTMLAttributes,
   type ReactNode,
+  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
 import { cn } from '../lib/utils';
@@ -12,6 +13,36 @@ interface LabelledProps {
   /** Keep the label for assistive tech without showing it, for controls that
    * carry their own visible text or a placeholder. */
   hideLabel?: boolean;
+}
+
+/** A bare input. Use Field for one with a label. */
+export function Input({
+  className,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={cn('input', className)} />;
+}
+
+/** A bare textarea. Use TextAreaField for one with a label. */
+export function TextArea({
+  className,
+  rows = 5,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} rows={rows} className={cn('input', className)} />;
+}
+
+/** A bare select. Use SelectField for one with a label. */
+export function Select({
+  className,
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select {...props} className={cn('input', className)}>
+      {children}
+    </select>
+  );
 }
 
 /**
@@ -39,10 +70,10 @@ export function Field({
         {label}
       </label>
       {/* Spread first so the wiring below always wins. */}
-      <input
+      <Input
         {...props}
         id={id}
-        className={cn('input', className)}
+        className={className}
         aria-describedby={hint ? hintId : undefined}
       />
       {hint && (
@@ -69,13 +100,45 @@ export function TextAreaField({
       <label htmlFor={id} className={cn('field-label', hideLabel && 'sr-only')}>
         {label}
       </label>
-      <textarea
+      <TextArea
         {...props}
         id={id}
         rows={rows}
-        className={cn('input', className)}
+        className={className}
         aria-describedby={hint ? hintId : undefined}
       />
+      {hint && (
+        <span id={hintId} className="field-hint">
+          {hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** A labelled select. */
+export function SelectField({
+  label,
+  hint,
+  hideLabel = false,
+  className,
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement> & LabelledProps) {
+  const { id, hintId } = useFieldIds();
+  return (
+    <div className="field">
+      <label htmlFor={id} className={cn('field-label', hideLabel && 'sr-only')}>
+        {label}
+      </label>
+      <Select
+        {...props}
+        id={id}
+        className={className}
+        aria-describedby={hint ? hintId : undefined}
+      >
+        {children}
+      </Select>
       {hint && (
         <span id={hintId} className="field-hint">
           {hint}

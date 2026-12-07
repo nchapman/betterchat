@@ -6,6 +6,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from './dialog';
+import { Input } from './form';
 
 /** Single-value input dialog, replacing native window.prompt. */
 export function PromptDialog({
@@ -63,8 +64,7 @@ function PromptForm({
       <DialogTitle>{title}</DialogTitle>
       <DialogDescription className="sr-only">{label}</DialogDescription>
       <form onSubmit={submit} className="mt-4 grid gap-4">
-        <input
-          className="input"
+        <Input
           autoFocus
           type={type}
           aria-label={label}

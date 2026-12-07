@@ -4,6 +4,7 @@ import type { Model, ModelRef } from '../../shared/api';
 import { useModels } from '../api/queries';
 import { modelKey, readModelPreferences, toggleFavorite } from '../lib/storage';
 import { Button } from '../ui/button';
+import { Input } from '../ui/form';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { findModel } from './models';
 
@@ -95,8 +96,7 @@ function ModelList({
 
   return (
     <div className="model-list">
-      <input
-        className="input"
+      <Input
         autoFocus
         placeholder="Search models"
         aria-label="Search models"

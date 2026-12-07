@@ -12,6 +12,7 @@ import {
 } from '../api/queries';
 import { forgetChat, getActiveChat } from '../chat/chat-store';
 import { ConfirmDialog } from '../ui/confirm-dialog';
+import { Input } from '../ui/form';
 import {
   Menu,
   MenuItem,
@@ -97,8 +98,7 @@ function ChatRow({ chat }: { chat: ChatSummary }) {
             setRenaming(false);
           }}
         >
-          <input
-            className="input"
+          <Input
             name="title"
             aria-label="Chat title"
             defaultValue={chat.title}

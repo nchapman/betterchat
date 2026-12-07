@@ -14,7 +14,7 @@ import {
   useWebSearchSettings,
 } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
-import { Field, FormStatus } from '../ui/form';
+import { Field, FormStatus, Input, Select, SelectField } from '../ui/form';
 import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
@@ -211,8 +211,7 @@ function ModelCapabilities() {
           {error.providerName}: {error.message}
         </p>
       ))}
-      <input
-        className="input"
+      <Input
         type="search"
         placeholder="Filter models"
         aria-label="Filter models"
@@ -284,8 +283,8 @@ function ModelRow({ model }: { model: Model }) {
         />
       </td>
       <td>
-        <input
-          className="input narrow"
+        <Input
+          className="narrow"
           type="number"
           min={512}
           aria-label={`${model.name} context window`}
@@ -316,8 +315,8 @@ function CapabilitySelect({
   onChange: (value: boolean | null) => void;
 }) {
   return (
-    <select
-      className="input narrow"
+    <Select
+      className="narrow"
       aria-label={label}
       value={value === null ? 'auto' : value ? 'on' : 'off'}
       onChange={(event) =>
@@ -329,7 +328,7 @@ function CapabilitySelect({
       <option value="auto">Auto ({detected ? 'on' : 'off'})</option>
       <option value="on">On</option>
       <option value="off">Off</option>
-    </select>
+    </Select>
   );
 }
 
@@ -357,18 +356,15 @@ function WebSearch() {
       <p className="muted">
         Lets models search the web and read pages when a chat turns on Search.
       </p>
-      <label className="field">
-        <span className="field-label">Search provider</span>
-        <select
-          className="input"
-          name="provider"
-          defaultValue={settings.provider ?? ''}
-        >
-          <option value="">Off</option>
-          <option value="brave">Brave Search</option>
-          <option value="parallel">Parallel</option>
-        </select>
-      </label>
+      <SelectField
+        label="Search provider"
+        name="provider"
+        defaultValue={settings.provider ?? ''}
+      >
+        <option value="">Off</option>
+        <option value="brave">Brave Search</option>
+        <option value="parallel">Parallel</option>
+      </SelectField>
       <Field
         label="API key"
         name="apiKey"

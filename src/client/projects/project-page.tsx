@@ -1,5 +1,5 @@
 import { FileText, Trash2, Upload } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import type { FileInfo, ModelRef, Project } from '../../shared/api';
 import { api } from '../api/client';
@@ -71,6 +71,8 @@ function ProjectForm({ project }: { project: Project }) {
     [keys.projects],
   );
 
+  const modelLabelId = useId();
+
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const { name = '', instructions = '' } = formValues(event.currentTarget);
@@ -97,8 +99,11 @@ function ProjectForm({ project }: { project: Project }) {
         defaultValue={project.instructions}
         hint="Added to every chat in this project."
       />
-      <div className="field">
-        <span className="field-label">Default model</span>
+      {/* The picker labels itself; this names the picker-plus-Clear group. */}
+      <div className="field" role="group" aria-labelledby={modelLabelId}>
+        <span id={modelLabelId} className="field-label">
+          Default model
+        </span>
         <div className="row">
           <ModelPicker value={model} onChange={setModel} />
           {model && (
