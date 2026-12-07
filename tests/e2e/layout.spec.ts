@@ -96,6 +96,7 @@ for (const width of [1280, 390]) {
     expect(activeComposer!.y + activeComposer!.height).toBeGreaterThan(750);
     const reply = page.locator('.message.assistant .markdown');
     await expect(reply).toHaveCSS('font-size', '16px');
+    await expect(reply).toHaveCSS('line-height', '26px');
     const column = await reply.boundingBox();
     expect(column!.x).toBeCloseTo(activeComposer!.x, 0);
     expect(column!.width).toBeCloseTo(activeComposer!.width, 0);
@@ -103,7 +104,7 @@ for (const width of [1280, 390]) {
       expect(column!.width).toBe(768);
       await expect(page.getByRole('navigation', { name: 'Chats' })).toHaveCSS(
         'width',
-        '270px',
+        '288px',
       );
     }
   });

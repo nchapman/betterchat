@@ -1,4 +1,5 @@
 .markdown {
+  line-height: 1.625;
   overflow-wrap: anywhere;
 }
 .markdown > :first-child {

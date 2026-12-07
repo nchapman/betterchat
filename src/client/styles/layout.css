@@ -9,7 +9,7 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  width: 18rem;
+  width: 288px;
   flex: none;
   background: var(--sidebar);
   border-right: 1px solid var(--border);
@@ -74,7 +74,7 @@
   justify-content: space-between;
   margin: 0 0 0.2rem;
   padding: 0 0.55rem;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--muted);
   min-height: 28px;
