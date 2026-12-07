@@ -125,20 +125,42 @@ textarea.input {
   padding: 1rem;
   background: var(--surface);
 }
-.segmented {
+.theme-choice {
   display: inline-flex;
+  justify-self: start;
+  padding: 0.2rem;
   border: 1px solid var(--border);
-  border-radius: 0.6rem;
-  overflow: hidden;
-}
-.segmented button {
-  border: 0;
-  background: transparent;
-  padding: 0.4rem 0.9rem;
-}
-.segmented button[aria-checked='true'] {
+  border-radius: 0.65rem;
   background: var(--tint);
+}
+.theme-choice label {
+  position: relative;
+}
+.theme-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.theme-choice span {
+  display: block;
+  padding: 0.3rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.theme-choice input:checked + span {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
   font-weight: 600;
+}
+.theme-choice input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 /* Popovers and menus ---------------------------------------------------- */

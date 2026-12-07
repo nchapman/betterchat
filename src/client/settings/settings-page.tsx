@@ -1,3 +1,10 @@
+import {
+  Database,
+  SlidersHorizontal,
+  UserRound,
+  UsersRound,
+  Wrench,
+} from 'lucide-react';
 import { Link, Navigate, useParams } from 'react-router';
 import { useUser } from '../api/queries';
 import { AccountSettings } from './account-settings';
@@ -10,18 +17,38 @@ const sections = [
   {
     id: 'account',
     label: 'Account',
+    Icon: UserRound,
     Component: AccountSettings,
     ownerOnly: false,
   },
-  { id: 'models', label: 'Models', Component: ModelsSettings, ownerOnly: true },
-  { id: 'tools', label: 'Tools', Component: ToolsSettings, ownerOnly: false },
+  {
+    id: 'models',
+    label: 'Models',
+    Icon: SlidersHorizontal,
+    Component: ModelsSettings,
+    ownerOnly: true,
+  },
+  {
+    id: 'tools',
+    label: 'Tools',
+    Icon: Wrench,
+    Component: ToolsSettings,
+    ownerOnly: false,
+  },
   {
     id: 'members',
     label: 'Members',
+    Icon: UsersRound,
     Component: MembersSettings,
     ownerOnly: true,
   },
-  { id: 'data', label: 'Data', Component: DataSettings, ownerOnly: false },
+  {
+    id: 'data',
+    label: 'Data',
+    Icon: Database,
+    Component: DataSettings,
+    ownerOnly: false,
+  },
 ];
 
 /** `/settings/:section`: one page per settings area. */
@@ -42,11 +69,13 @@ export function SettingsPage() {
             className={`tab${s === current ? ' active' : ''}`}
             aria-current={s === current ? 'page' : undefined}
           >
-            {s.label}
+            <s.Icon size={15} aria-hidden="true" /> {s.label}
           </Link>
         ))}
       </nav>
-      <current.Component />
+      <div className="settings-panel">
+        <current.Component />
+      </div>
     </div>
   );
 }

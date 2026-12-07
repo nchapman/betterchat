@@ -20,16 +20,24 @@ export function DataSettings() {
   return (
     <section className="settings-section">
       <h2>Your data</h2>
-      <p className="muted">
-        Export your chats and projects as JSON. Importing adds them to this
-        account as copies, alongside what is already here.
-      </p>
-      <div className="row">
+      <div className="data-action">
+        <div>
+          <h3>Export a backup</h3>
+          <p>Download your chats and projects as a JSON file.</p>
+        </div>
         <Button asChild variant="secondary">
           <a href="/api/data/export" download>
             Export
           </a>
         </Button>
+      </div>
+      <div className="data-action">
+        <div>
+          <h3>Import a backup</h3>
+          <p>
+            Add chats and projects as copies. Your existing data stays in place.
+          </p>
+        </div>
         <Button
           variant="secondary"
           disabled={importData.isPending}

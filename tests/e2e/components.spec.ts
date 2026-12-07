@@ -29,6 +29,27 @@ test('a select is labelled by id, not by wrapping', async ({ page }) => {
   );
 });
 
+test('theme choices share a tab stop and arrow keys select the theme', async ({
+  page,
+}) => {
+  await page.goto('/settings/account');
+  const group = page.getByRole('radiogroup', { name: 'Theme' });
+  const system = group.getByRole('radio', { name: 'System' });
+  const light = group.getByRole('radio', { name: 'Light' });
+
+  // Safari's system keyboard preference governs whether Tab enters radio groups.
+  await system.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(light).toBeFocused();
+  await expect(light).toBeChecked();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.keyboard.press('ArrowLeft');
+  await expect(system).toBeChecked();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light dark');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Current password')).toBeFocused();
+});
+
 test('browser chrome follows an explicit theme over the OS one', async ({
   page,
 }) => {

@@ -1,3 +1,4 @@
+import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import type {
@@ -22,6 +23,7 @@ import {
   SelectField,
   TextAreaField,
 } from '../ui/form';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
 
@@ -110,14 +112,13 @@ function McpServers() {
         Connect Model Context Protocol servers to give models more tools. Tools
         ask before running unless you allow them.
       </p>
-      {oauthResult === 'connected' && (
-        <p className="form-success">Server connected.</p>
-      )}
-      {oauthResult === 'failed' && (
-        <p className="form-error">
-          Authorization failed. Try connecting again.
-        </p>
-      )}
+      <FormStatus
+        success={oauthResult === 'connected' && 'Server connected.'}
+        error={
+          oauthResult === 'failed' &&
+          'Authorization failed. Try connecting again.'
+        }
+      />
       {servers.map((server) => (
         <ServerCard key={server.id} server={server} />
       ))}
@@ -162,6 +163,7 @@ function ServerForm({
         label="Name"
         name="name"
         defaultValue={server?.name}
+        autoFocus
         required
         placeholder="GitHub"
       />
@@ -228,41 +230,70 @@ function ServerCard({ server }: { server: McpServer }) {
 
   return (
     <div className="card mcp-server">
-      <div className="row">
+      <div className="server-heading">
+        <div className="server-identity">
+          <strong>{server.name}</strong>
+          <span className="muted small">{server.url}</span>
+        </div>
         <label className="switch">
           <input
             type="checkbox"
             checked={server.enabled}
-            aria-label={`Enable ${server.name}`}
+            disabled={update.isPending}
+            aria-label={`Enabled: ${server.name}`}
             onChange={(event) =>
               update.mutate({ enabled: event.target.checked })
             }
           />
+          Enabled
         </label>
-        <span className="truncate">
-          <strong>{server.name}</strong>{' '}
-          <span className="muted">{server.url}</span>
-        </span>
+        <Menu>
+          <MenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Actions for ${server.name}`}
+            >
+              <MoreHorizontal size={16} />
+            </Button>
+          </MenuTrigger>
+          <MenuContent>
+            <MenuItem onSelect={() => setEditing(true)}>
+              <Pencil size={15} />
+              Edit server
+            </MenuItem>
+            <MenuItem variant="danger" onSelect={() => setConfirming(true)}>
+              <Trash2 size={15} />
+              Remove server
+            </MenuItem>
+          </MenuContent>
+        </Menu>
       </div>
       <div className="row">
-        <Button variant="secondary" onClick={() => setShowTools(!showTools)}>
+        <Button
+          variant="secondary"
+          aria-expanded={showTools}
+          onClick={() => setShowTools(!showTools)}
+        >
           {showTools ? 'Hide tools' : 'Tools'}
         </Button>
         {server.authorized ? (
-          <Button variant="secondary" onClick={() => disconnect.mutate()}>
+          <Button
+            variant="secondary"
+            disabled={disconnect.isPending}
+            onClick={() => disconnect.mutate()}
+          >
             Disconnect
           </Button>
         ) : (
-          <Button variant="secondary" onClick={() => connect.mutate()}>
+          <Button
+            variant="secondary"
+            disabled={connect.isPending}
+            onClick={() => connect.mutate()}
+          >
             Connect with OAuth
           </Button>
         )}
-        <Button variant="secondary" onClick={() => setEditing(true)}>
-          Edit
-        </Button>
-        <Button variant="destructive" onClick={() => setConfirming(true)}>
-          Remove
-        </Button>
       </div>
       <FormStatus
         error={

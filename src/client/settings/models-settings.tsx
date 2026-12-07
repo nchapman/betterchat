@@ -3,7 +3,7 @@ import type { Model, ModelRef, Provider } from '../../shared/api';
 import { api } from '../api/client';
 import { keys, useApiMutation, useModels, useProviders } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
-import { Field, FormStatus, Input, Select } from '../ui/form';
+import { Field, FormStatus, SelectField } from '../ui/form';
 import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { formValues } from '../lib/form-values';
@@ -27,7 +27,7 @@ function Providers() {
       <p className="muted">
         Any OpenAI-compatible API: OpenAI, OpenRouter, Ollama, LM Studio, vLLM…
       </p>
-      <ul className="item-list">
+      <ul className="item-list min-w-0">
         {providers.map((provider) =>
           editing === provider.id ? (
             <li key={provider.id} className="editing">
@@ -44,6 +44,7 @@ function Providers() {
               </span>
               <Button
                 variant="secondary"
+                aria-label={`Edit ${provider.name}`}
                 onClick={() => setEditing(provider.id)}
               >
                 Edit
@@ -195,24 +196,23 @@ function ModelCapabilities() {
         is detected wrong.
       </p>
       {data?.errors.map((error) => (
-        <p key={error.providerId} className="form-error">
+        <p key={error.providerId} className="form-error wrap-anywhere">
           {error.providerName}: {error.message}
         </p>
       ))}
-      <Input
+      <Field
+        label="Filter models"
         type="search"
-        placeholder="Filter models"
-        aria-label="Filter models"
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
       />
-      <table className="models-table">
+      <table className="models-table" aria-label="Model capabilities">
         <thead>
           <tr>
-            <th>Model</th>
-            <th>Vision</th>
-            <th>Tools</th>
-            <th>Context</th>
+            <th scope="col">Model</th>
+            <th scope="col">Vision</th>
+            <th scope="col">Tools</th>
+            <th scope="col">Context window</th>
           </tr>
         </thead>
         <tbody>
@@ -240,6 +240,7 @@ function ModelRow({ model }: { model: Model }) {
       }),
     [keys.models],
   );
+  const [invalidContext, setInvalidContext] = useState(false);
   const current: Overrides = {
     vision: model.overrides.vision ?? null,
     tools: model.overrides.tools ?? null,
@@ -256,7 +257,9 @@ function ModelRow({ model }: { model: Model }) {
       </td>
       <td>
         <CapabilitySelect
-          label={`${model.name} vision`}
+          label="Vision"
+          modelName={`${model.name} (${model.providerName})`}
+          disabled={save.isPending}
           value={current.vision}
           detected={model.vision}
           onChange={(vision) => update({ vision })}
@@ -264,28 +267,46 @@ function ModelRow({ model }: { model: Model }) {
       </td>
       <td>
         <CapabilitySelect
-          label={`${model.name} tools`}
+          label="Tools"
+          modelName={`${model.name} (${model.providerName})`}
+          disabled={save.isPending}
           value={current.tools}
           detected={model.tools}
           onChange={(tools) => update({ tools })}
         />
       </td>
       <td>
-        <Input
-          className="narrow"
+        <Field
+          label="Context window"
           type="number"
           min={512}
-          aria-label={`${model.name} context window`}
+          max={10_000_000}
+          step={1}
+          aria-label={`${model.name} (${model.providerName}) Context window`}
+          aria-invalid={invalidContext || undefined}
+          hint={
+            invalidContext && (
+              <span className="form-error" role="alert">
+                Enter a whole number from 512 to 10,000,000, or leave blank for
+                auto.
+              </span>
+            )
+          }
+          onChange={(event) => {
+            if (event.currentTarget.validity.valid) setInvalidContext(false);
+          }}
           placeholder={String(model.contextWindow)}
           defaultValue={current.contextWindow ?? ''}
           onBlur={(event) => {
-            const value = event.target.value
-              ? Number(event.target.value)
-              : null;
+            const input = event.currentTarget;
+            setInvalidContext(!input.validity.valid);
+            if (!input.validity.valid) return;
+            const value = input.value === '' ? null : input.valueAsNumber;
             if (value !== current.contextWindow)
               update({ contextWindow: value });
           }}
         />
+        <FormStatus error={save.error} />
       </td>
     </tr>
   );
@@ -293,19 +314,24 @@ function ModelRow({ model }: { model: Model }) {
 
 function CapabilitySelect({
   label,
+  modelName,
+  disabled,
   value,
   detected,
   onChange,
 }: {
   label: string;
+  modelName: string;
+  disabled: boolean;
   value: boolean | null;
   detected: boolean;
   onChange: (value: boolean | null) => void;
 }) {
   return (
-    <Select
-      className="narrow"
-      aria-label={label}
+    <SelectField
+      label={label}
+      aria-label={`${modelName} ${label}`}
+      disabled={disabled}
       value={value === null ? 'auto' : value ? 'on' : 'off'}
       onChange={(event) =>
         onChange(
@@ -316,6 +342,6 @@ function CapabilitySelect({
       <option value="auto">Auto ({detected ? 'on' : 'off'})</option>
       <option value="on">On</option>
       <option value="off">Off</option>
-    </Select>
+    </SelectField>
   );
 }

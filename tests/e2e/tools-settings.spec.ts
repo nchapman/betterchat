@@ -15,6 +15,35 @@ test('web search is the first Tools section for the owner, not a model setting',
   await expect(page.getByLabel('Search provider')).toBeVisible();
 });
 
+test('server settings expose tools and confirm removal from the keyboard', async ({
+  page,
+}) => {
+  await page.goto('/settings/tools');
+  const card = page.locator('.mcp-server', {
+    has: page.getByRole('checkbox', { name: 'Enabled: fake' }),
+  });
+  const tools = card.getByRole('button', { name: 'Tools', exact: true });
+  await tools.press('Enter');
+  await expect(
+    card.getByRole('button', { name: 'Hide tools' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  const actions = card.getByRole('button', { name: 'Actions for fake' });
+  await actions.press('Enter');
+  await expect(
+    page.getByRole('menuitem', { name: 'Edit server' }),
+  ).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(
+    page.getByRole('menuitem', { name: 'Remove server' }),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(card).toBeVisible();
+});
+
 test('members can manage MCP servers without seeing owner web search settings', async ({
   page,
   baseURL,

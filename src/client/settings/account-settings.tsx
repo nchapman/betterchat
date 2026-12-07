@@ -12,8 +12,8 @@ export function AccountSettings() {
   return (
     <>
       <ProfileForm />
-      <PasswordForm />
       <AppearanceForm />
+      <PasswordForm />
     </>
   );
 }
@@ -118,20 +118,21 @@ function AppearanceForm() {
   return (
     <section className="settings-section">
       <h2>Appearance</h2>
-      <div className="segmented" role="radiogroup" aria-label="Theme">
+      <div className="theme-choice" role="radiogroup" aria-label="Theme">
         {options.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={theme === value}
-            onClick={() => {
-              applyTheme(value);
-              setTheme(value);
-            }}
-          >
-            {label}
-          </button>
+          <label key={value}>
+            <input
+              type="radio"
+              name="theme"
+              value={value}
+              checked={theme === value}
+              onChange={() => {
+                applyTheme(value);
+                setTheme(value);
+              }}
+            />
+            <span>{label}</span>
+          </label>
         ))}
       </div>
     </section>

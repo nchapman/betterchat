@@ -43,12 +43,14 @@ export function MembersSettings() {
                 <>
                   <Button
                     variant="secondary"
+                    aria-label={`Reset password for ${member.displayName} (${member.username})`}
                     onClick={() => setResetting(member)}
                   >
                     Reset password
                   </Button>
                   <Button
                     variant="destructive"
+                    aria-label={`Delete ${member.displayName} (${member.username})`}
                     onClick={() => setRemoving(member)}
                   >
                     Delete
