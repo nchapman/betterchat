@@ -37,7 +37,7 @@ export function PopoverContent({
           if (handedOff) event.preventDefault();
         }}
         className={cn(
-          'z-50 w-80 rounded-2xl border border-border bg-surface/95 p-2 text-popover-foreground shadow-[var(--shadow)] backdrop-blur-2xl outline-none',
+          'z-50 w-80 rounded-2xl border border-border bg-surface/95 p-2 text-popover-foreground shadow-pop backdrop-blur-2xl outline-none',
           className,
         )}
         {...props}

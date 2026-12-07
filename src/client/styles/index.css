@@ -16,11 +16,14 @@
   --color-muted-foreground: var(--muted);
   --color-primary: var(--accent);
   --color-primary-foreground: var(--on-accent);
-  --color-popover: var(--surface);
   --color-popover-foreground: var(--text);
   --color-surface: var(--surface);
   --color-tint: var(--tint);
   --color-border: var(--border);
   --color-ring: var(--focus);
   --color-destructive: var(--error);
+  /* Surfaces that float above the page (dialogs, popovers). Naming it in
+     Tailwind's shadow namespace keeps `shadow-pop` a first-class utility
+     instead of a shadow-[var(--shadow)] escape hatch. */
+  --shadow-pop: var(--shadow);
 }

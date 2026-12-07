@@ -23,7 +23,7 @@ export function DialogContent({
           already focused, so an autoFocus child always wins on its own. */}
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface/95 p-6 shadow-[var(--shadow)] backdrop-blur-xl focus:outline-none',
+          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface/95 p-6 shadow-pop backdrop-blur-xl focus:outline-none',
           className,
         )}
         {...props}
