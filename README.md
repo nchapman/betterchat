@@ -139,6 +139,29 @@ Inside the container, `localhost` is the container itself. To reach a model
 server on the host, use `host.docker.internal`. On Linux, add
 `extra_hosts: ['host.docker.internal:host-gateway']`.
 
+### Continuous integration and images
+
+CI runs on pushes to `main`, version tags, and pull requests. It runs the same
+checks as `pnpm check`, all three browser suites, and a Docker build. CI then
+starts the image and waits for its health check to become healthy. Test failure
+artifacts are retained for seven days.
+
+Every main build and version tag is published to Docker Hub after those checks
+pass; pull-request builds stay local to CI. The repository owner must configure
+`DOCKER_HUB_USERNAME` and the `DOCKER_HUB_PASSWORD` secret with access to the
+`<owner>/betterchat` repository. Credentials are not needed for pull requests
+or a local `docker compose up --build`.
+
+| Event            | Tags                                 |
+| ---------------- | ------------------------------------ |
+| Push to `main`   | `main`, `latest`, `ci-<commit SHA>`  |
+| Git tag `v1.2.3` | `1.2.3`, `latest`, `ci-<commit SHA>` |
+| Pull request     | `ci-<commit SHA>` locally only       |
+
+Tags and branches are evaluated separately: a version tag on an earlier
+commit can move `latest` to that older build. Use release tags for deliberate
+production releases.
+
 ## Code layout
 
 ```text
