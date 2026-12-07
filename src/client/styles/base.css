@@ -46,6 +46,10 @@ textarea {
 }
 button {
   cursor: pointer;
+  /* The base kit assumes preflight's button reset; we skip preflight. */
+  border: 0;
+  background: transparent;
+  padding: 0;
 }
 button:disabled {
   cursor: default;

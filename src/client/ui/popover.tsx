@@ -10,6 +10,7 @@ export function PopoverContent({
   className,
   align = 'end',
   sideOffset = 10,
+  onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>) {
   return (
@@ -17,6 +18,21 @@ export function PopoverContent({
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}
+        onCloseAutoFocus={(event) => {
+          // A dialog or form field outside the menu owns focus now (confirm
+          // dialog, rename input); otherwise return focus to the trigger.
+          // The menu's own content also carries role="dialog", so exclude it.
+          const active = document.activeElement;
+          const scope = event.currentTarget as HTMLElement | null;
+          const outside =
+            active instanceof HTMLElement && !!scope && !scope.contains(active);
+          const handedOff =
+            outside &&
+            (active.closest('[role="dialog"]') !== null ||
+              active.matches('input, textarea, select'));
+          if (handedOff) event.preventDefault();
+          onCloseAutoFocus?.(event);
+        }}
         className={cn(
           'z-50 w-80 rounded-2xl border border-border bg-surface/95 p-2 text-popover-foreground shadow-[var(--shadow)] backdrop-blur-2xl outline-none',
           className,

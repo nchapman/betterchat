@@ -29,14 +29,22 @@ test('chats can be renamed, searched, archived, and deleted', async ({
   await expect(sidebar(page)).toContainText('Garden ideas');
 
   await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('textbox', { name: 'Search chats' }).fill('garden');
+  // Type without focusing first: proves the input owns initial focus.
+  await page.keyboard.type('garden');
   await expect(page.locator('.search-list')).toContainText('Garden ideas');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/c\//);
 
   const renamed = sidebar(page).locator('.chat-row', {
     hasText: 'Garden ideas',
   });
   await renamed.hover();
+  await renamed.getByRole('button', { name: 'Chat actions' }).click();
+  // Closing without selecting returns focus to the trigger.
+  await page.keyboard.press('Escape');
+  await expect(
+    renamed.getByRole('button', { name: 'Chat actions' }),
+  ).toBeFocused();
   await renamed.getByRole('button', { name: 'Chat actions' }).click();
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(sidebar(page)).not.toContainText('Garden ideas');
@@ -65,6 +73,8 @@ test('delete confirmation can be cancelled', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Keep me');
+  // The menu hands focus to the dialog's safe default action.
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(sidebar(page)).toContainText('Keep me');

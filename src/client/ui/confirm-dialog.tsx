@@ -30,15 +30,15 @@ export function ConfirmDialog({
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="mt-1">{description}</DialogDescription>
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
           <Button
-            variant="destructive"
-            onClick={onConfirm}
+            variant="secondary"
+            onClick={onClose}
             disabled={busy}
             autoFocus
           >
+            Cancel
+          </Button>
+          <Button variant="destructive" onClick={onConfirm} disabled={busy}>
             {confirmLabel}
           </Button>
         </div>

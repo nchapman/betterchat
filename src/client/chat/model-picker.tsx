@@ -36,11 +36,7 @@ export function ModelPicker({
           <ChevronDown size={14} />
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        side="top"
-        className="model-list w-[min(22rem,80vw)]"
-      >
+      <PopoverContent align="start" side="top" className="w-[min(22rem,80vw)]">
         <ModelList
           models={models}
           value={value}
