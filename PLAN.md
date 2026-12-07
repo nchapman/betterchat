@@ -92,7 +92,7 @@ One process, one container, one volume (`/data`).
 
 | Concern    | Choice                                                          |
 | ---------- | --------------------------------------------------------------- |
-| UI         | React, assistant-ui, TanStack Query, React Router, plain CSS    |
+| UI         | React, assistant-ui, TanStack Query, React Router, Tailwind CSS |
 | Server     | Hono on Node.js                                                 |
 | Models     | Vercel AI SDK (`streamText`, UI message streams, tool approval) |
 | Database   | SQLite via better-sqlite3 and Drizzle; FTS5 for search          |

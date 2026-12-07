@@ -187,7 +187,9 @@
   color: var(--muted);
   font-size: 0.78rem;
 }
-.edit-composer {
+/* `.message.user` sets align-items with higher specificity, so this needs
+   the same specificity to win. */
+.message.edit-composer {
   align-self: stretch;
   align-items: stretch;
   padding: 0.6rem;
@@ -299,6 +301,14 @@
   border-radius: 1.25rem;
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+/* Both composers suppress their own outline, and base.css's :focus-visible
+   rule sits in a lower layer, so it cannot reach them. Show focus on the
+   composer instead, or keyboard users get no indicator at all. */
+.composer:has(:focus-visible),
+.edit-composer:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .composer-dropzone {
   padding: 0.6rem 0.6rem 0.5rem;

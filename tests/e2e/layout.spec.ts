@@ -21,6 +21,19 @@ test('theme selection changes the rendered colors and survives reload', async ({
   );
 });
 
+test('keyboard focus is visible on the composer', async ({ page }) => {
+  await page.goto('/');
+  const composer = page.locator('.composer');
+  const input = page.getByLabel('Message', { exact: true });
+  // The composer autofocuses on load; move focus away to get a clean start.
+  await input.blur();
+  await expect(composer).toHaveCSS('outline-style', 'none');
+  // The textarea suppresses its own outline, so the composer must show it.
+  await input.focus();
+  await expect(composer).toHaveCSS('outline-style', 'solid');
+  await expect(composer).toHaveCSS('outline-color', 'rgb(60, 112, 96)');
+});
+
 test('the owner default is used by a fresh chat without recent models', async ({
   page,
 }) => {

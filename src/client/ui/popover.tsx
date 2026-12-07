@@ -19,6 +19,10 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         onCloseAutoFocus={(event) => {
+          // The caller knows best whether it is taking focus; let it decide
+          // first so it can opt out of the trigger-returning default.
+          onCloseAutoFocus?.(event);
+          if (event.defaultPrevented) return;
           // A dialog or form field outside the menu owns focus now (confirm
           // dialog, rename input); otherwise return focus to the trigger.
           // The menu's own content also carries role="dialog", so exclude it.
@@ -31,7 +35,6 @@ export function PopoverContent({
             (active.closest('[role="dialog"]') !== null ||
               active.matches('input, textarea, select'));
           if (handedOff) event.preventDefault();
-          onCloseAutoFocus?.(event);
         }}
         className={cn(
           'z-50 w-80 rounded-2xl border border-border bg-surface/95 p-2 text-popover-foreground shadow-[var(--shadow)] backdrop-blur-2xl outline-none',
