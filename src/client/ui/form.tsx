@@ -1,24 +1,56 @@
-import type {
-  InputHTMLAttributes,
-  ReactNode,
-  TextareaHTMLAttributes,
+import {
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type TextareaHTMLAttributes,
 } from 'react';
+import { cn } from '../lib/utils';
+
+interface LabelledProps {
+  label: string;
+  hint?: ReactNode;
+  /** Keep the label for assistive tech without showing it, for controls that
+   * carry their own visible text or a placeholder. */
+  hideLabel?: boolean;
+}
+
+/**
+ * Wires a label and optional hint to a control by id. A wrapping <label>
+ * would fold the hint into the control's accessible name, so the hint is
+ * announced separately through aria-describedby instead.
+ */
+function useFieldIds() {
+  const id = useId();
+  return { id, hintId: `${id}-hint` };
+}
 
 /** A labelled input. */
 export function Field({
   label,
   hint,
+  hideLabel = false,
+  className,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & {
-  label: string;
-  hint?: ReactNode;
-}) {
+}: InputHTMLAttributes<HTMLInputElement> & LabelledProps) {
+  const { id, hintId } = useFieldIds();
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      <input className="input" {...props} />
-      {hint && <span className="field-hint">{hint}</span>}
-    </label>
+    <div className="field">
+      <label htmlFor={id} className={cn('field-label', hideLabel && 'sr-only')}>
+        {label}
+      </label>
+      {/* Spread first so the wiring below always wins. */}
+      <input
+        {...props}
+        id={id}
+        className={cn('input', className)}
+        aria-describedby={hint ? hintId : undefined}
+      />
+      {hint && (
+        <span id={hintId} className="field-hint">
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -26,17 +58,30 @@ export function Field({
 export function TextAreaField({
   label,
   hint,
+  hideLabel = false,
+  className,
+  rows = 5,
   ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & {
-  label: string;
-  hint?: ReactNode;
-}) {
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & LabelledProps) {
+  const { id, hintId } = useFieldIds();
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      <textarea className="input" rows={5} {...props} />
-      {hint && <span className="field-hint">{hint}</span>}
-    </label>
+    <div className="field">
+      <label htmlFor={id} className={cn('field-label', hideLabel && 'sr-only')}>
+        {label}
+      </label>
+      <textarea
+        {...props}
+        id={id}
+        rows={rows}
+        className={cn('input', className)}
+        aria-describedby={hint ? hintId : undefined}
+      />
+      {hint && (
+        <span id={hintId} className="field-hint">
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 

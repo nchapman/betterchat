@@ -1,6 +1,6 @@
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ButtonHTMLAttributes } from 'react';
+import type { ComponentProps } from 'react';
 import { cn } from '../lib/utils';
 
 const buttonVariants = cva(
@@ -35,9 +35,8 @@ const buttonVariants = cva(
 );
 
 export interface ButtonProps
-  extends
-    ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+  extends ComponentProps<'button'>, VariantProps<typeof buttonVariants> {
+  /** Render the child instead of a <button>, keeping these styles. */
   asChild?: boolean;
 }
 
@@ -49,12 +48,8 @@ export function Button({
   type = 'button',
   ...props
 }: ButtonProps) {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      type={type}
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
-  );
+  const classes = cn(buttonVariants({ variant, size, className }));
+  // `type` says nothing on a non-button element, so asChild leaves it off.
+  if (asChild) return <Slot className={classes} {...props} />;
+  return <button type={type} className={classes} {...props} />;
 }
