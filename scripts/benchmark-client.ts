@@ -115,7 +115,7 @@ try {
     });
     const start = performance.now();
     await page.getByRole('button', { name: 'Choose model' }).click();
-    await page.getByRole('listbox', { name: 'Models' }).waitFor();
+    await page.getByRole('textbox', { name: 'Search models' }).waitFor();
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>
