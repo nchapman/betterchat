@@ -16,11 +16,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v3
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.21.0'
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm test:e2e:all
+        env:
+          # CI has its own browsers; the default suite's rebuild would race
+          # against Vitest workers loading the same dist/ directory.
+          BC_SKIP_BUILD: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -72,6 +77,9 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Stop test container
+        if: always()
+        run: docker rm --force betterchat-health
       - name: Upload image logs
         if: failure()
         run: |
