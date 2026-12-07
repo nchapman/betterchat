@@ -146,6 +146,7 @@
 /* Main area -------------------------------------------------------------- */
 
 .workspace-main {
+  --chat-header-fade-height: 80px;
   position: relative;
   flex: 1;
   min-width: 0;
@@ -185,11 +186,38 @@
 .conversation-header {
   display: flex;
   flex: none;
-  min-height: 3.2rem;
+  min-height: 52px;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.35rem 0.7rem 0.35rem 1.4rem;
+}
+/* Float over the scrolling thread, but stay in flow above errors and loading states. */
+.conversation-header:has(+ .thread) {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  pointer-events: none;
+}
+.conversation-header:has(+ .thread)::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--chat-header-fade-height);
+  z-index: -1;
+  background: var(--canvas);
+  mask-image: linear-gradient(
+    to bottom,
+    black 24%,
+    rgb(0 0 0 / 95%) 38%,
+    rgb(0 0 0 / 75%) 52%,
+    rgb(0 0 0 / 22%) 75%,
+    rgb(0 0 0 / 4%) 90%,
+    transparent
+  );
+}
+.conversation-header > * {
+  pointer-events: auto;
 }
 .conversation-header h1 {
   margin: 0;

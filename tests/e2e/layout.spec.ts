@@ -117,6 +117,12 @@ for (const width of [1280, 390]) {
       'Echo: Hello',
     );
     await expect(page.locator('.greeting')).toHaveCount(0);
+    const header = (await page.locator('.conversation-header').boundingBox())!;
+    const viewport = (await page.locator('.thread-viewport').boundingBox())!;
+    const firstMessage = (await page.locator('.message.user').boundingBox())!;
+    expect(header.height).toBe(52);
+    expect(viewport.y).toBe(header.y);
+    expect(firstMessage.y).toBeGreaterThanOrEqual(header.y + 80);
     const activeComposer = await page.locator('.composer').boundingBox();
     expect(activeComposer!.y + activeComposer!.height).toBeGreaterThan(750);
     const reply = page.locator('.message.assistant .markdown');

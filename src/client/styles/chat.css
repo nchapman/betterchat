@@ -25,6 +25,12 @@
   gap: 1.5rem;
   padding-block: 2.5rem clamp(2rem, 4vw, 3rem);
 }
+.conversation-header + .thread .thread-viewport {
+  scroll-padding-top: var(--chat-header-fade-height);
+}
+.conversation-header + .thread .messages {
+  padding-top: calc(var(--chat-header-fade-height) + 0.5rem);
+}
 /* Auto margins center short empty states but allow a tall project intro or
    attachment list to scroll from the top on small screens. */
 .thread-empty {
