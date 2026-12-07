@@ -9,6 +9,8 @@ import { streamSSE } from 'hono/streaming';
  *
  * - default: streams "Echo: <prompt>"
  * - `[think]`: streams `<think>` reasoning before the answer
+ * - `[think-hold]`: streams reasoning, then holds so the client shows a live
+ *   "Thinking" indicator until `release()` is called
  * - `[tool:name {"json":"args"}]`: calls the tool once, then reports its result
  * - `[hold]`: waits until `release()` is called or the request is aborted
  *   (with a tool marker: after the tool has run)
@@ -141,9 +143,8 @@ export function createFakeOpenAI() {
         });
 
       await send({ role: 'assistant', content: '' });
-      if (prompt.includes('[hold]') && !toolCall) {
-        await send({ content: 'Holding… ' });
-        await new Promise<void>((resolve) => {
+      const hold = () =>
+        new Promise<void>((resolve) => {
           const release = () => {
             holds.delete(release);
             resolve();
@@ -151,24 +152,38 @@ export function createFakeOpenAI() {
           holds.add(release);
           stream.onAbort(release);
         });
+      if (prompt.includes('[think-hold]')) {
+        // Stream a native reasoning delta, then pause so the client shows a
+        // live "Thinking" indicator (as real reasoning models do).
+        await send({ reasoning_content: 'Thinking it over.' });
+        await hold();
         if (stream.aborted) return;
-      }
-      if (toolCall) {
-        await send({
-          tool_calls: [
-            {
-              index: 0,
-              id: 'call_fake',
-              type: 'function',
-              function: toolCall,
-            },
-          ],
-        });
-        await send({}, 'tool_calls');
-      } else {
         for (const piece of text.match(/.{1,12}/gs) ?? [])
           await send({ content: piece });
         await send({}, 'stop');
+      } else {
+        if (prompt.includes('[hold]') && !toolCall) {
+          await send({ content: 'Holding… ' });
+          await hold();
+          if (stream.aborted) return;
+        }
+        if (toolCall) {
+          await send({
+            tool_calls: [
+              {
+                index: 0,
+                id: 'call_fake',
+                type: 'function',
+                function: toolCall,
+              },
+            ],
+          });
+          await send({}, 'tool_calls');
+        } else {
+          for (const piece of text.match(/.{1,12}/gs) ?? [])
+            await send({ content: piece });
+          await send({}, 'stop');
+        }
       }
       await stream.writeSSE({
         data: JSON.stringify({

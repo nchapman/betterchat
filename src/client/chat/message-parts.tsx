@@ -4,16 +4,29 @@ import type {
   ReasoningMessagePartProps,
   ToolCallMessagePartProps,
 } from '@assistant-ui/react';
-import { Brain, ChevronRight, FileText, Globe, Wrench } from 'lucide-react';
+import { useAuiState } from '@assistant-ui/react';
+import { ChevronRight, FileText, Globe, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../ui/button';
 
-/** Groups consecutive reasoning parts into one collapsible block. */
-export function ReasoningGroup({ children }: ReasoningGroupProps) {
+/**
+ * Groups consecutive reasoning parts into one collapsible block. While the
+ * reasoning is still streaming the label reads "Thinking" with a shimmer;
+ * once it settles it reads "Thought". Either way it expands to the text.
+ */
+export function ReasoningGroup({ children, endIndex }: ReasoningGroupProps) {
+  const thinking = useAuiState((s) => {
+    const message = s.message;
+    if (message.status?.type !== 'running') return false;
+    const last = message.content.length - 1;
+    return last === endIndex && message.content[last]?.type === 'reasoning';
+  });
   return (
     <details className="reasoning">
       <summary>
-        <Brain size={15} /> Reasoning
+        <span className={`thinking-label${thinking ? ' active' : ''}`}>
+          {thinking ? 'Thinking' : 'Thought'}
+        </span>
       </summary>
       <div className="reasoning-body">{children}</div>
     </details>
@@ -39,10 +52,15 @@ interface SearchResult {
 }
 
 /** Human labels for built-in tools; MCP tools are named `server__tool`. */
-function describeTool(toolName: string, args: Record<string, unknown>) {
+function describeTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  running: boolean,
+) {
   if (toolName === 'web_search')
-    return `Searched the web for “${String(args.query ?? '')}”`;
-  if (toolName === 'read_url') return `Read ${String(args.url ?? 'a page')}`;
+    return `${running ? 'Searching' : 'Searched'} the web for “${String(args.query ?? '')}”`;
+  if (toolName === 'read_url')
+    return `${running ? 'Reading' : 'Read'} ${String(args.url ?? 'a page')}`;
   const [server, ...rest] = toolName.split('__');
   return rest.length ? `${server} · ${rest.join('__')}` : toolName;
 }
@@ -82,28 +100,28 @@ export function ToolCall({
         aria-expanded={open}
       >
         {isWeb ? <Globe size={15} /> : <Wrench size={15} />}
-        <span>{describeTool(toolName, args)}</span>
-        {running && <span className="muted">running…</span>}
+        <span className={`tool-label${running ? ' active' : ''}`}>
+          {describeTool(toolName, args, running)}
+        </span>
         {approval?.approved === false && (
           <span className="muted">declined</span>
         )}
         <ChevronRight size={15} className="chevron" />
       </button>
 
-      {results.length > 0 && (
-        <ul className="search-results">
-          {results.map((item) => (
-            <li key={item.url}>
-              <a href={item.url} target="_blank" rel="noreferrer noopener">
-                {item.title || item.url}
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-
       {open && (
         <div className="tool-call-details">
+          {results.length > 0 && (
+            <ul className="search-results">
+              {results.map((item) => (
+                <li key={item.url}>
+                  <a href={item.url} target="_blank" rel="noreferrer noopener">
+                    {item.title || item.url}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="label">Input</div>
           <pre>{formatJson(args)}</pre>
           {result !== undefined && (

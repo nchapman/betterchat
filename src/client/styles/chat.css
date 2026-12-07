@@ -236,26 +236,64 @@
   margin: 0 0 0.5rem;
   white-space: pre-wrap;
 }
+
+/* A highlight sweeps across the label while work is in progress. */
+.thinking-label,
+.tool-label {
+  color: var(--muted);
+}
+.thinking-label.active,
+.tool-label.active {
+  background: linear-gradient(
+    90deg,
+    var(--muted) 30%,
+    var(--text) 50%,
+    var(--muted) 70%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: label-shimmer 1.6s linear infinite;
+}
+@keyframes label-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking-label.active,
+  .tool-label.active {
+    animation: none;
+    background: none;
+    color: var(--muted);
+  }
+}
+
 .tool-call {
   margin: 0.4rem 0;
-  border: 1px solid var(--border);
-  border-radius: 0.65rem;
+  color: var(--muted);
   font-size: 0.9rem;
 }
-.tool-call.error {
-  border-color: var(--error);
+.tool-call.error .tool-label {
+  color: var(--error);
 }
 .tool-call-summary {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   width: 100%;
-  padding: 0.45rem 0.7rem;
+  padding: 0.15rem 0;
   border: 0;
   background: transparent;
+  color: inherit;
   text-align: left;
+  cursor: pointer;
 }
-.tool-call-summary > span:first-of-type {
+.tool-label {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -270,7 +308,9 @@
   transform: rotate(90deg);
 }
 .tool-call-details {
-  padding: 0 0.7rem 0.6rem;
+  margin-top: 0.4rem;
+  padding-left: 0.85rem;
+  border-left: 2px solid var(--border);
 }
 .tool-call-details .label {
   margin-top: 0.4rem;
@@ -288,8 +328,8 @@
   overflow-wrap: anywhere;
 }
 .search-results {
-  margin: 0;
-  padding: 0 0.7rem 0.5rem 2rem;
+  margin: 0 0 0.4rem;
+  padding-left: 1.2rem;
   list-style: disc;
   font-size: 0.85rem;
 }
@@ -298,8 +338,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 0.7rem;
-  border-top: 1px solid var(--border);
+  margin-top: 0.4rem;
 }
 .tool-approval span {
   flex: 1;

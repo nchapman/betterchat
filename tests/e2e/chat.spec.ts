@@ -22,7 +22,47 @@ test('a new chat streams a reply, gets an address, and survives reload', async (
   await page.reload();
   await expect(page.locator('.message.user')).toHaveText('Hello [think] there');
   await expect(reply(page)).toContainText('Echo: Hello [think] there');
-  await expect(reply(page).getByText('Reasoning')).toBeVisible();
+  const reasoning = reply(page).locator('.reasoning');
+  await expect(reasoning.locator('.thinking-label')).toHaveText('Thought');
+  await reasoning.locator('summary').click();
+  await expect(reasoning).toContainText('Thinking it over.');
+});
+
+test('reasoning shows a live Thinking indicator while it streams', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await send(page, 'Hello [think-hold]');
+  const reasoning = reply(page).locator('.reasoning');
+  await expect(reasoning.locator('.thinking-label.active')).toHaveText(
+    'Thinking',
+  );
+  await reasoning.locator('summary').click();
+  await expect(reasoning).toContainText('Thinking it over.');
+
+  // Stopping settles the indicator; the partial reasoning stays readable.
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(reasoning.locator('.thinking-label')).toHaveText('Thought');
+  await expect(reasoning.locator('.thinking-label.active')).toHaveCount(0);
+  await expect(reasoning).toContainText('Thinking it over.');
+});
+
+test('a tool call is one line that expands to its input and output', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await send(page, 'Use it [tool:fake__echo {"text":"hi"}]');
+  await reply(page).getByRole('button', { name: 'Allow' }).click();
+
+  const tool = reply(page).locator('.tool-call');
+  await expect(tool.locator('.tool-label')).toHaveText('fake · echo');
+  await expect(tool.locator('.tool-call-details')).toHaveCount(0);
+
+  await tool.locator('.tool-call-summary').click();
+  const details = tool.locator('.tool-call-details');
+  await expect(details).toContainText('Input');
+  await expect(details).toContainText('hi');
+  await expect(details).toContainText('Output');
 });
 
 test('editing a message replaces everything after it', async ({ page }) => {
