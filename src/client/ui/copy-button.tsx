@@ -28,6 +28,9 @@ export function CopyButton({
   useEffect(() => () => clearTimeout(timer.current), []);
 
   async function copy() {
+    // Drop any pending reset first, so an earlier success cannot cut this
+    // attempt's feedback short.
+    clearTimeout(timer.current);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -37,7 +40,6 @@ export function CopyButton({
       return;
     }
     setState('copied');
-    clearTimeout(timer.current);
     timer.current = setTimeout(() => setState('idle'), 1500);
   }
 
