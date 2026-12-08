@@ -36,9 +36,10 @@ export const keys = {
   mcpTools: (id: string) => ['mcp-servers', id, 'tools'],
 } satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>;
 
-export const useSession = () =>
+export const useSession = (enabled = true) =>
   useQuery({
     queryKey: keys.session,
+    enabled,
     queryFn: async () => {
       const session = await api<SessionInfo>('/session');
       if (!session.user) notifyUnauthorized();

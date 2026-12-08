@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
 import { api } from '../api/client';
+import { isDesktop, setToken } from '../api/connection';
 import { keys } from '../api/queries';
+import type { AuthResult } from '../../shared/api';
 import { Button } from '../ui/button';
 import { Field, FormStatus } from '../ui/form';
 import { formValues } from '../lib/form-values';
@@ -10,8 +12,16 @@ import { formValues } from '../lib/form-values';
 export function SignIn({ setup }: { setup: boolean }) {
   const queryClient = useQueryClient();
   const submit = useMutation({
-    mutationFn: (values: Record<string, string>) =>
-      api(setup ? '/setup' : '/login', { method: 'POST', json: values }),
+    mutationFn: async (values: Record<string, string>) => {
+      const result = await api<AuthResult>(setup ? '/setup' : '/login', {
+        method: 'POST',
+        json: values,
+      });
+      // Desktop/mobile clients keep the bearer token; the web client uses the
+      // session cookie the server just set.
+      if (isDesktop() && result.token) setToken(result.token);
+      return result;
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.session }),
   });
 

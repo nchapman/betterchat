@@ -1,5 +1,6 @@
 import { dehydrate, hydrate, QueryClient } from '@tanstack/react-query';
 import { ApiError, setUnauthorizedHandler } from './client';
+import { clearToken } from './connection';
 import type { SessionInfo } from '../../shared/api';
 
 export const CACHE_KEY = 'betterchat:queries:v1';
@@ -99,6 +100,9 @@ export function startQueryPersistence() {
 export function endSession() {
   if (endingSession) return;
   endingSession = true;
+  // Drop the desktop/mobile bearer token but keep the server address, so the
+  // next sign-in returns to the same server.
+  clearToken();
   persistence?.clear();
   try {
     for (const key of Object.keys(localStorage)) {

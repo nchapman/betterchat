@@ -33,23 +33,31 @@ function precompress(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
+  // The desktop build (`--mode standalone`) bundles into desktop/ for Tauri and
+  // talks to a chosen server directly, so it needs no dev proxy.
+  const standalone = mode === 'standalone';
   const env = loadEnv(mode, process.cwd(), '');
   const apiPort = process.env.PORT ?? env.PORT ?? '3000';
   return {
     plugins: [react(), tailwindcss(), precompress()],
-    base: '/',
+    // Relative assets for the Tauri bundle; absolute for the served web app.
+    base: standalone ? './' : '/',
     build: {
-      outDir: 'dist/client',
+      outDir: standalone ? 'desktop/dist' : 'dist/client',
       // Preserve light-dark(): lowering it breaks runtime color-scheme changes.
       cssTarget: ['chrome123', 'firefox120', 'safari18'],
     },
-    server: {
-      host: '127.0.0.1',
-      port: 5173,
-      strictPort: true,
-      proxy: {
-        '/api': `http://127.0.0.1:${apiPort}`,
-      },
-    },
+    ...(standalone
+      ? {}
+      : {
+          server: {
+            host: '127.0.0.1',
+            port: 5173,
+            strictPort: true,
+            proxy: {
+              '/api': `http://127.0.0.1:${apiPort}`,
+            },
+          },
+        }),
   };
 });

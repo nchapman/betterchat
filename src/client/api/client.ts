@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from '../../shared/api';
+import { getServerUrl, getToken } from './connection';
 
 /** An error response from the API, with its user-facing message. */
 export class ApiError extends Error {
@@ -46,7 +47,11 @@ export async function api<T = void>(
   const { json, ...init } = options;
   const headers = new Headers(init.headers);
   if (json !== undefined) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`/api${path}`, {
+  // Desktop/mobile clients authenticate with a bearer token; the web client
+  // relies on the same-origin session cookie instead.
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(`${getServerUrl()}/api${path}`, {
     ...init,
     headers,
     body: json !== undefined ? JSON.stringify(json) : init.body,

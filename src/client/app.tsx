@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import { errorMessage } from './api/client';
+import { hasServer, isDesktop } from './api/connection';
 import { useSession } from './api/queries';
+import { ServerPicker } from './auth/server-picker';
 import { SignIn } from './auth/sign-in';
 import { ChatPage, NewChatPage } from './chat/chat-page';
 import { ProjectPage } from './projects/project-page';
@@ -26,9 +29,15 @@ const router = createBrowserRouter([
   },
 ]);
 
-/** Shows setup or sign-in until there is a session, then the workspace. */
+/** Shows setup or sign-in until there is a session, then the workspace. The
+ * desktop app first asks which server to connect to. */
 export function App() {
-  const session = useSession();
+  const [serverReady, setServerReady] = useState(
+    () => !isDesktop() || hasServer(),
+  );
+  const session = useSession(serverReady);
+  if (!serverReady)
+    return <ServerPicker onConnected={() => setServerReady(true)} />;
   if (session.isPending) return null;
   if (session.error && !session.data)
     return <div className="page-message">{errorMessage(session.error)}</div>;
