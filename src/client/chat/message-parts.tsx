@@ -9,6 +9,7 @@ import { ChevronRight, FileText, Globe, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { FileLink } from '../lib/files';
 import { Button } from '../ui/button';
+import { describeTool } from './tool-label';
 
 /**
  * Groups consecutive reasoning parts into one collapsible block. While the
@@ -56,25 +57,6 @@ interface SearchResult {
   publishDate?: string;
   excerpts?: string[];
   snippets?: string[];
-}
-
-/** Human labels for built-in tools; MCP tools are named `server__tool`. */
-function describeTool(
-  toolName: string,
-  args: Record<string, unknown>,
-  running: boolean,
-) {
-  if (toolName === 'web_search') {
-    // Brave takes one query; Parallel takes a batch.
-    const query = Array.isArray(args.queries)
-      ? args.queries.join(', ')
-      : String(args.query ?? '');
-    return `${running ? 'Searching' : 'Searched'} the web for “${query}”`;
-  }
-  if (toolName === 'read_url')
-    return `${running ? 'Reading' : 'Read'} ${String(args.url ?? 'a page')}`;
-  const [server, ...rest] = toolName.split('__');
-  return rest.length ? `${server} · ${rest.join('__')}` : toolName;
 }
 
 function formatJson(value: unknown) {
