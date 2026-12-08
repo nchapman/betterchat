@@ -283,3 +283,107 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Desktop chrome (Tauri) --------------------------------------------------- */
+
+/* The shell draws its own 48px titlebar band instead of native window
+   decorations; it sits above the workspace or the auth screens. */
+.workspace-root,
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+.workspace-root > .workspace {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.app-shell > .sign-in {
+  flex: 1;
+  min-height: 0;
+}
+
+.window-titlebar {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: 48px;
+  user-select: none;
+}
+.titlebar-zone {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  padding-left: 0.55rem;
+  background: var(--sidebar);
+}
+/* The band continues the sidebar's width and edge while it is open. */
+.titlebar-zone.wide {
+  width: 288px;
+  border-right: 1px solid var(--border);
+}
+/* Clearance for the macOS traffic lights that float over the band. */
+.titlebar-lights {
+  flex: none;
+  width: 84px;
+}
+.titlebar-nav {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  padding-right: 0.6rem;
+  background: var(--canvas);
+}
+.window-buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.4rem;
+}
+
+/* The titlebar replaces the floating sidebar toggle, so the paddings that
+   compensated for it no longer apply. */
+.desktop-chrome .sidebar-closed .conversation-header {
+  padding-left: 1.4rem;
+}
+.desktop-chrome .sidebar-closed .page {
+  padding-top: 2.5rem;
+}
+
+/* On narrow windows the sidebar overlays the page; slide it in below the
+   band and keep the band on top. */
+@media (max-width: 800px) {
+  .window-titlebar {
+    position: relative;
+    z-index: 40;
+  }
+  .desktop-chrome .sidebar-open .sidebar {
+    top: 48px;
+  }
+}
+
+/* Thin scrollbars in the app's muted tones. */
+.desktop-chrome * {
+  scrollbar-width: thin;
+  scrollbar-color: light-dark(#00000033, #ffffff2e) transparent;
+}
+.desktop-chrome ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.desktop-chrome ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.desktop-chrome ::-webkit-scrollbar-thumb {
+  background: light-dark(#00000026, #ffffff26);
+  border-radius: 4px;
+}
+.desktop-chrome ::-webkit-scrollbar-thumb:hover {
+  background: light-dark(#00000042, #ffffff42);
+}

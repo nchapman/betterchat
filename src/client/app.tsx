@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { windowChrome } from './lib/window-chrome';
 import { queryClient } from './api/cache';
 import { errorMessage } from './api/client';
 import { hasServer, isDesktop } from './api/connection';
@@ -10,6 +11,7 @@ import { SignIn } from './auth/sign-in';
 import { ChatPage, NewChatPage } from './chat/chat-page';
 import { ProjectPage } from './projects/project-page';
 import { Workspace } from './workspace/workspace';
+import { WindowTitlebar } from './window-titlebar';
 
 const router = createBrowserRouter([
   {
@@ -51,12 +53,24 @@ export function App() {
       })
       .catch(() => {});
   }, []);
+  let screen: ReactNode;
   if (!serverReady)
-    return <ServerPicker onConnected={() => setServerReady(true)} />;
-  if (session.isPending) return null;
-  if (session.error && !session.data)
-    return <div className="page-message">{errorMessage(session.error)}</div>;
-  if (!session.data?.user)
-    return <SignIn setup={session.data?.setupRequired ?? false} />;
-  return <RouterProvider router={router} />;
+    screen = <ServerPicker onConnected={() => setServerReady(true)} />;
+  else if (session.isPending) screen = null;
+  else if (session.error && !session.data)
+    screen = <div className="page-message">{errorMessage(session.error)}</div>;
+  else if (!session.data?.user)
+    screen = <SignIn setup={session.data?.setupRequired ?? false} />;
+  // The workspace draws its own titlebar (it owns the sidebar toggle).
+  else return <RouterProvider router={router} />;
+
+  // Outside the workspace, the desktop shell still needs the titlebar band so
+  // the window can be dragged and closed on every screen.
+  if (!windowChrome) return screen;
+  return (
+    <div className="app-shell desktop-chrome">
+      <WindowTitlebar />
+      {screen}
+    </div>
+  );
 }

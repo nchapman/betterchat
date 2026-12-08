@@ -13,6 +13,7 @@ import { useState, type Ref } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
 import type { Project } from '../../shared/api';
 import { api } from '../api/client';
+import { windowChrome } from '../lib/window-chrome';
 import { useApiMutation, useChats, useProjects, useUser } from '../api/queries';
 import { Button } from '../ui/button';
 import { Menu, MenuItem, MenuContent, MenuTrigger } from '../ui/menu';
@@ -52,18 +53,21 @@ export function Sidebar({
           >
             <Search size={16} />
           </Button>
-          <Button
-            ref={closeRef}
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close sidebar"
-            aria-controls="workspace-sidebar"
-            aria-expanded={true}
-            title="Close sidebar"
-            onClick={onClose}
-          >
-            <PanelLeft size={16} />
-          </Button>
+          {/* On desktop the sidebar toggle lives in the titlebar band. */}
+          {!windowChrome && (
+            <Button
+              ref={closeRef}
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close sidebar"
+              aria-controls="workspace-sidebar"
+              aria-expanded={true}
+              title="Close sidebar"
+              onClick={onClose}
+            >
+              <PanelLeft size={16} />
+            </Button>
+          )}
         </div>
         <Link to="/" className="sidebar-action">
           <PenSquare size={16} /> New chat

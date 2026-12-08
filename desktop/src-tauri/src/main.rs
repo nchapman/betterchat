@@ -52,10 +52,34 @@ fn main() {
             } else {
                 None
             };
-            let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+            let builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 // Start dragging before the webview regains focus after clicking an
                 // unfocused window.
-                .accept_first_mouse(true)
+                .accept_first_mouse(true);
+
+            // ChatGPT-style custom titlebar: on macOS the native traffic lights
+            // float over a 48px band the client draws itself; on Windows/Linux
+            // the window loses its decorations and the client draws the
+            // min/max/close buttons. The client learns which it got from the
+            // initialization script instead of sniffing the user agent.
+            #[cfg(target_os = "macos")]
+            let (builder, chrome_flag) = {
+                (
+                    builder
+                        .title_bar_style(tauri::TitleBarStyle::Overlay)
+                        .hidden_title(true)
+                        // 26pt centers the native buttons on the 48px band.
+                        .traffic_light_position(tauri::LogicalPosition::new(14.0, 26.0)),
+                    "traffic-lights",
+                )
+            };
+            #[cfg(not(target_os = "macos"))]
+            let (builder, chrome_flag) = (builder.decorations(false), "window-buttons");
+
+            let window = builder
+                .initialization_script(format!(
+                    "Object.defineProperty(window, '__BETTERCHAT_TITLEBAR__', {{ value: '{chrome_flag}' }})"
+                ))
                 .on_navigation(move |url| is_local_page(url, dev_origin.as_ref()))
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .build()?;

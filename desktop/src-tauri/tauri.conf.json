@@ -33,6 +33,26 @@
               "allow": [{ "url": "http://*" }, { "url": "https://*" }]
             }
           ]
+        },
+        {
+          "identifier": "titlebar-drag",
+          "description": "Let the custom titlebar move the window and maximize on double-click.",
+          "windows": ["main"],
+          "permissions": [
+            "core:window:allow-start-dragging",
+            "core:window:allow-toggle-maximize"
+          ]
+        },
+        {
+          "identifier": "titlebar-buttons",
+          "description": "Custom minimize/maximize/close buttons on Windows and Linux.",
+          "windows": ["main"],
+          "platforms": ["windows", "linux"],
+          "permissions": [
+            "core:window:allow-minimize",
+            "core:window:allow-is-maximized",
+            "core:window:allow-close"
+          ]
         }
       ],
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; connect-src 'self' ipc: http: https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"

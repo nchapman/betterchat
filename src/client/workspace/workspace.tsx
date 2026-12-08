@@ -2,9 +2,11 @@ import { PanelLeft } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Outlet, useLocation, useMatch } from 'react-router';
 import { Button } from '../ui/button';
+import { windowChrome } from '../lib/window-chrome';
 import { ConversationHeader } from './conversation-header';
 import { SearchDialog } from './search-dialog';
 import { Sidebar } from './sidebar';
+import { WindowTitlebar } from '../window-titlebar';
 
 const mobileQuery = '(max-width: 800px)';
 function subscribeMobile(notify: () => void) {
@@ -45,7 +47,7 @@ export function Workspace() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  return (
+  const workspace = (
     <div
       className={`workspace ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}
       onKeyDown={(event) => {
@@ -68,7 +70,7 @@ export function Workspace() {
       />
       <div className="sidebar-scrim" onClick={() => toggleSidebar(false)} />
       <main className="workspace-main" inert={mobile && sidebarOpen}>
-        {!sidebarOpen && (
+        {!sidebarOpen && !windowChrome && (
           <Button
             ref={opener}
             variant="ghost"
@@ -87,6 +89,19 @@ export function Workspace() {
         <Outlet />
       </main>
       {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}
+    </div>
+  );
+
+  // On desktop the ChatGPT-style titlebar replaces the native window frame;
+  // the floating sidebar toggle moves into the band.
+  if (!windowChrome) return workspace;
+  return (
+    <div className="workspace-root desktop-chrome">
+      <WindowTitlebar
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => toggleSidebar(!sidebarOpen)}
+      />
+      {workspace}
     </div>
   );
 }
