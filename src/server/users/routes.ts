@@ -19,19 +19,37 @@ export function sessionCookie(context: Context) {
   return getCookie(context, SESSION_COOKIE);
 }
 
+/**
+ * The session credential for a request: the session cookie for browser clients,
+ * or an `Authorization: Bearer <token>` header for desktop and mobile clients
+ * that cannot send a cross-site cookie.
+ */
+export function sessionToken(context: Context): string | undefined {
+  const authorization = context.req.header('authorization');
+  if (authorization) {
+    const [scheme, token] = authorization.split(' ');
+    if (scheme?.toLowerCase() === 'bearer' && token?.trim())
+      return token.trim();
+  }
+  return sessionCookie(context);
+}
+
+/** Starts a session, sets the cookie, and returns the token. */
 function startSession(
   context: Context,
   users: UserService,
   userId: string,
   secure: boolean,
-) {
-  setCookie(context, SESSION_COOKIE, users.createSession(userId), {
+): string {
+  const token = users.createSession(userId);
+  setCookie(context, SESSION_COOKIE, token, {
     httpOnly: true,
     secure,
     sameSite: 'Lax',
     path: '/',
     maxAge: 30 * 24 * 60 * 60,
   });
+  return token;
 }
 
 /** Routes available without signing in. */
@@ -39,7 +57,7 @@ export function sessionRoutes(users: UserService, secureCookies: boolean) {
   return new Hono()
     .get('/session', (c) => {
       const body: SessionInfo = {
-        user: users.authenticate(sessionCookie(c)) ?? null,
+        user: users.authenticate(sessionToken(c)) ?? null,
         setupRequired: !users.hasUsers(),
       };
       return c.json(body);
@@ -47,17 +65,17 @@ export function sessionRoutes(users: UserService, secureCookies: boolean) {
     .post('/setup', async (c) => {
       const input = await readJson(c, signupSchema);
       const owner = await users.createOwner(input);
-      startSession(c, users, owner.id, secureCookies);
-      return c.json({ user: users.get(owner.id) });
+      const token = startSession(c, users, owner.id, secureCookies);
+      return c.json({ user: users.get(owner.id), token });
     })
     .post('/login', async (c) => {
       const { username, password } = await readJson(c, loginSchema);
       const row = await users.login(username, password);
-      startSession(c, users, row.id, secureCookies);
-      return c.json({ user: users.get(row.id) });
+      const token = startSession(c, users, row.id, secureCookies);
+      return c.json({ user: users.get(row.id), token });
     })
     .post('/logout', (c) => {
-      const token = sessionCookie(c);
+      const token = sessionToken(c);
       if (token) users.endSession(token);
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
       return c.body(null, 204);

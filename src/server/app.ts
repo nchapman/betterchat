@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
-import { csrf } from 'hono/csrf';
 import { HTTPException } from 'hono/http-exception';
+import { corsCsrf } from './cors.js';
 import type { ApiErrorBody } from '../shared/api.js';
 import { ChatService } from './chats/chats.js';
 import { ReplyService } from './chats/replies.js';
@@ -22,13 +22,16 @@ import { settingsRoutes } from './settings/routes.js';
 import { SettingsService } from './settings/settings.js';
 import { McpService } from './tools/mcp.js';
 import { mcpRoutes } from './tools/routes.js';
-import { accountRoutes, sessionCookie, sessionRoutes } from './users/routes.js';
+import { accountRoutes, sessionToken, sessionRoutes } from './users/routes.js';
 import { UserService } from './users/users.js';
 
 export interface AppOptions {
   dataDir: string;
   secureCookies: boolean;
   modelsDevEnabled: boolean;
+  /** Extra browser origins allowed to call the API (besides same-origin and
+   * packaged desktop origins). */
+  corsOrigins?: string[];
   /** Injected in tests to reach fake model and search servers. */
   fetcher?: typeof fetch;
 }
@@ -70,10 +73,10 @@ export function createApp(options: AppOptions) {
       await next();
       c.header('Cache-Control', 'no-store');
     })
-    .use(csrf())
+    .use(corsCsrf(options.corsOrigins ?? []))
     .route('/', sessionRoutes(users, options.secureCookies))
     .use(async (c, next) => {
-      const user = users.authenticate(sessionCookie(c));
+      const user = users.authenticate(sessionToken(c));
       if (!user) throw new HttpError(401, 'Sign in to continue.');
       c.set('user', user);
       await next();

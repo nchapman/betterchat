@@ -89,6 +89,51 @@ describe('setup and sessions', () => {
   });
 });
 
+describe('bearer-token sessions', () => {
+  it('returns a token on login and accepts it as a bearer header', async () => {
+    await server.setup();
+    const login = await server.raw('/api/login', {
+      method: 'POST',
+      json: { username: 'owner', password: 'password123' },
+    });
+    const { token } = (await login.json()) as { token: string };
+    expect(token).toBeTruthy();
+
+    const chats = await server.raw('/api/chats', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(chats.status).toBe(200);
+  });
+
+  it('rejects an invalid bearer token', async () => {
+    await server.setup();
+    const chats = await server.raw('/api/chats', {
+      headers: { Authorization: 'Bearer not-a-real-token' },
+    });
+    expect(chats.status).toBe(401);
+  });
+
+  it('ends the bearer session on logout', async () => {
+    await server.setup();
+    const login = await server.raw('/api/login', {
+      method: 'POST',
+      json: { username: 'owner', password: 'password123' },
+    });
+    const { token } = (await login.json()) as { token: string };
+
+    const logout = await server.raw('/api/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(logout.status).toBe(204);
+
+    const chats = await server.raw('/api/chats', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(chats.status).toBe(401);
+  });
+});
+
 describe('accounts', () => {
   beforeEach(async () => {
     await server.setup();

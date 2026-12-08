@@ -62,6 +62,13 @@ export interface SessionInfo {
   setupRequired: boolean;
 }
 
+/** Returned by setup and login: the account plus a bearer session token that
+ * desktop and mobile clients send as `Authorization: Bearer <token>`. */
+export interface AuthResult {
+  user: User;
+  token: string;
+}
+
 // ---------------------------------------------------------------------------
 // Providers and models
 

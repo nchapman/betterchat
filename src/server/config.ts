@@ -12,6 +12,10 @@ const environmentSchema = z.object({
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   /** Set to "false" to skip fetching model metadata from models.dev. */
   MODELS_DEV_ENABLED: z.enum(['true', 'false']).default('true'),
+  /** Comma-separated extra origins allowed to call the API, e.g. a custom
+   * desktop or mobile origin. Same-origin and packaged desktop origins are
+   * always allowed. */
+  CORS_ORIGINS: z.string().optional(),
 });
 
 export type Config = ReturnType<typeof readConfig>;
@@ -32,5 +36,9 @@ export function readConfig(environment: NodeJS.ProcessEnv) {
     production: env.NODE_ENV === 'production',
     secureCookies: env.COOKIE_SECURE === 'true',
     modelsDevEnabled: env.MODELS_DEV_ENABLED === 'true',
+    corsOrigins: (env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
   };
 }

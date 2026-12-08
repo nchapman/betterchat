@@ -62,11 +62,35 @@ export async function startTestServer(
 
   const owner = client();
 
+  /** A request that sends exactly the headers given — no automatic Origin or
+   * cookie — for exercising CORS and bearer-token paths. */
+  function raw(
+    path: string,
+    init: {
+      method?: string;
+      headers?: Record<string, string>;
+      json?: unknown;
+    } = {},
+  ) {
+    const headers = new Headers(init.headers);
+    let body: BodyInit | undefined;
+    if (init.json !== undefined) {
+      headers.set('Content-Type', 'application/json');
+      body = JSON.stringify(init.json);
+    }
+    return instance.app.request(`${ORIGIN}${path}`, {
+      method: init.method ?? 'GET',
+      headers,
+      body,
+    });
+  }
+
   return {
     dataDir,
     fake,
     owner,
     client,
+    raw,
     /** Creates the owner account and signs the owner client in. */
     async setup() {
       await owner.json('/api/setup', {
