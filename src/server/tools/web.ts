@@ -2,11 +2,16 @@ import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { WebSearchConfig } from '../settings/settings.js';
 
-/** A Brave result: a title, a URL, and a short snippet. */
+/**
+ * A Brave LLM Context result: a title, a URL, the page content chunks Brave
+ * extracted for the query, and an optional publish date from the sources
+ * metadata.
+ */
 export interface BraveSearchResult {
   title: string;
   url: string;
-  snippet: string;
+  publishDate?: string;
+  snippets: string[];
 }
 
 /**
@@ -22,6 +27,8 @@ export interface ParallelSearchResult {
 
 const MAX_RESULTS = 6;
 const MAX_PAGE_CHARACTERS = 20_000;
+/** Token budget for the content Brave extracts into a search result. */
+const MAX_CONTEXT_TOKENS = 4096;
 
 /**
  * Web search and page reading tools for the model. The search tool keeps one
@@ -59,9 +66,9 @@ export function createWebTools(
 function braveSearchTool(config: WebSearchConfig, fetcher: typeof fetch) {
   return tool({
     description:
-      'Search the web with Brave. Returns titles, URLs, and short snippets; ' +
-      'use read_url to read a result in full. Optionally limit results by ' +
-      'page age.',
+      'Search the web with Brave. Returns titles, URLs, and the content ' +
+      'Brave extracted from the most relevant pages — often enough to ' +
+      'answer without read_url. Optionally limit results by page age.',
     inputSchema: z.object({
       query: z.string().min(1).describe('The search query'),
       freshness: z
@@ -91,14 +98,15 @@ async function searchBrave(
   fetcher: typeof fetch,
   signal?: AbortSignal,
 ): Promise<BraveSearchResult[]> {
-  const url = new URL('https://api.search.brave.com/res/v1/web/search');
+  const url = new URL('https://api.search.brave.com/res/v1/llm/context');
   url.searchParams.set('q', query);
-  url.searchParams.set('count', String(MAX_RESULTS));
+  url.searchParams.set('maximum_number_of_tokens', String(MAX_CONTEXT_TOKENS));
   if (freshness) url.searchParams.set('freshness', freshness);
   const body = await requestJson<{
-    web?: {
-      results?: { title: string; url: string; description?: string }[];
+    grounding?: {
+      generic?: { url: string; title?: string; snippets?: string[] }[];
     };
+    sources?: Record<string, { age?: string[] }>;
   }>(fetcher, url, {
     headers: {
       'X-Subscription-Token': config.apiKey,
@@ -106,11 +114,17 @@ async function searchBrave(
     },
     signal: withTimeout(signal),
   });
-  return (body.web?.results ?? []).slice(0, MAX_RESULTS).map((result) => ({
-    title: stripTags(result.title),
-    url: result.url,
-    snippet: stripTags(result.description ?? ''),
-  }));
+  return (body.grounding?.generic ?? []).map((result) => {
+    // The sources metadata lists a page date in four fixed positions;
+    // the second is always YYYY-MM-DD.
+    const age = body.sources?.[result.url]?.age;
+    return {
+      title: stripTags(result.title ?? result.url),
+      url: result.url,
+      ...(age?.[1] ? { publishDate: age[1] } : {}),
+      snippets: result.snippets ?? [],
+    };
+  });
 }
 
 function parallelSearchTool(config: WebSearchConfig, fetcher: typeof fetch) {

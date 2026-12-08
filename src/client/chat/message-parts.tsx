@@ -46,14 +46,16 @@ export function FilePart({ data, filename, mimeType }: FileMessagePartProps) {
   );
 }
 
-/** A search result as the providers produce it: Brave snippets, or Parallel
- * excerpts with a publish date. */
+/** A search result as the providers produce it: Brave content chunks or
+ * Parallel excerpts with a publish date. Older history may carry Brave's
+ * former single `snippet`. */
 interface SearchResult {
   title: string;
   url: string;
   snippet?: string;
   publishDate?: string;
   excerpts?: string[];
+  snippets?: string[];
 }
 
 /** Human labels for built-in tools; MCP tools are named `server__tool`. */
@@ -123,21 +125,25 @@ export function ToolCall({
         <div className="tool-call-details">
           {results.length > 0 && (
             <ul className="search-results">
-              {results.map((item, index) => (
-                <li key={`${item.url}-${index}`}>
-                  <a href={item.url} target="_blank" rel="noreferrer noopener">
-                    {item.title || item.url}
-                  </a>
-                  {item.publishDate && (
-                    <span className="search-date">{item.publishDate}</span>
-                  )}
-                  {(item.snippet ?? item.excerpts?.[0]) && (
-                    <p className="search-preview">
-                      {item.snippet ?? item.excerpts?.[0]}
-                    </p>
-                  )}
-                </li>
-              ))}
+              {results.map((item, index) => {
+                const preview =
+                  item.snippet ?? item.excerpts?.[0] ?? item.snippets?.[0];
+                return (
+                  <li key={`${item.url}-${index}`}>
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      {item.title || item.url}
+                    </a>
+                    {item.publishDate && (
+                      <span className="search-date">{item.publishDate}</span>
+                    )}
+                    {preview && <p className="search-preview">{preview}</p>}
+                  </li>
+                );
+              })}
             </ul>
           )}
           <div className="label">Input</div>

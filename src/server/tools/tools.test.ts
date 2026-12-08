@@ -35,14 +35,27 @@ const fetcher: typeof fetch = async (input, init) => {
     searches.push(url.searchParams.get('q') ?? '');
     freshness.push(url.searchParams.get('freshness') ?? '');
     return Response.json({
-      web: {
-        results: [
+      grounding: {
+        generic: [
           {
-            title: 'Cats &amp; kittens',
             url: 'https://cats.example',
-            description: '<b>All</b> about cats',
+            title: 'Cats & kittens',
+            snippets: ['All about cats.', 'A second relevant chunk.'],
           },
         ],
+        map: [],
+      },
+      sources: {
+        'https://cats.example': {
+          title: 'Cats & kittens',
+          hostname: 'cats.example',
+          age: [
+            'Friday, December 4, 2026',
+            '2026-12-04',
+            '1 day ago',
+            '2026-12-04T10:00:00Z',
+          ],
+        },
       },
     });
   }
@@ -214,7 +227,12 @@ describe('web search', () => {
 
     expect(searches).toEqual(['cats']);
     expect(streamedText(events)).toContain('Cats & kittens');
-    expect(streamedText(events)).toContain('All about cats');
+    // The extracted content chunks survive as snippets, not a short snippet.
+    expect(streamedText(events)).toContain('All about cats.');
+    expect(streamedText(events)).toContain('A second relevant chunk.');
+    expect(streamedText(events)).toContain('snippets');
+    // The publish date from the sources metadata is passed through.
+    expect(streamedText(events)).toContain('2026-12-04');
   });
 
   it('passes Brave freshness through to the API', async () => {
