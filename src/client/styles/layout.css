@@ -390,6 +390,12 @@ html.mac-glass .sidebar-link.active {
    at its edge, so fade them out under the top of the thread the way the
    floating header did on the web, and keep the first message below the
    fade. */
+/* The band replaces the floating header, so the desktop fade only has to
+   soften the scroll edge under a short strip instead of the web's full
+   header-height zone. */
+.desktop-chrome .workspace-main {
+  --chat-header-fade-height: 40px;
+}
 .desktop-chrome .thread {
   position: relative;
 }
