@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { queryClient } from './api/cache';
 import { errorMessage } from './api/client';
 import { hasServer, isDesktop } from './api/connection';
 import { useSession } from './api/queries';
+import { checkForUpdate } from './api/updater';
 import { ServerPicker } from './auth/server-picker';
 import { SignIn } from './auth/sign-in';
 import { ChatPage, NewChatPage } from './chat/chat-page';
@@ -36,6 +38,19 @@ export function App() {
     () => !isDesktop() || hasServer(),
   );
   const session = useSession(serverReady);
+
+  // Check for desktop updates once on launch so the About panel has a result
+  // ready. Failures are ignored; the panel surfaces them when opened.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    void queryClient
+      .fetchQuery({
+        queryKey: ['desktop-update'],
+        queryFn: checkForUpdate,
+        retry: false,
+      })
+      .catch(() => {});
+  }, []);
   if (!serverReady)
     return <ServerPicker onConnected={() => setServerReady(true)} />;
   if (session.isPending) return null;

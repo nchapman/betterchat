@@ -1,0 +1,67 @@
+{
+  "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "BetterChat",
+  "identifier": "com.nchapman.betterchat.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm -C .. run dev:desktop -- --host 127.0.0.1 --port 1420 --strictPort",
+    "beforeBuildCommand": "pnpm -C .. run build:desktop",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "BetterChat",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 520,
+        "minHeight": 460,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "browser-links",
+          "description": "Let links in the app open HTTP(S) pages in the default browser.",
+          "windows": ["main"],
+          "permissions": [
+            {
+              "identifier": "opener:allow-open-url",
+              "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+            }
+          ]
+        }
+      ],
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; connect-src 'self' ipc: http: https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdGRUM1REE2RTZCNUVEMTIKUldRUzdiWG1wbDNzZjhsK3BJWG1pMzAvR0l4dkVoZS9lOUV5a0lQMVJYZGV3Skt5blI4ZUgzdnEK",
+      "endpoints": [
+        "https://github.com/nchapman/betterchat/releases/latest/download/latest.json"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "category": "Productivity",
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    },
+    "shortDescription": "A desktop client for BetterChat",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

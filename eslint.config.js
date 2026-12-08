@@ -8,6 +8,9 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 export default defineConfig([
   globalIgnores([
     'dist/**',
+    'desktop/dist/**',
+    'desktop/src-tauri/target/**',
+    'desktop/src-tauri/gen/**',
     '.data/**',
     'coverage/**',
     'playwright-report/**',

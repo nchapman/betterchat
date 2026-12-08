@@ -55,7 +55,14 @@ export default defineConfig(({ mode }) => {
             port: 5173,
             strictPort: true,
             proxy: {
-              '/api': `http://127.0.0.1:${apiPort}`,
+              '/api': {
+                target: `http://127.0.0.1:${apiPort}`,
+                // Vite defaults changeOrigin to true, rewriting Host to the
+                // target. That hides the dev origin from the API's same-origin
+                // CSRF check and blocks every mutation. Preserve the browser's
+                // Host so the proxied request reads as same-origin.
+                changeOrigin: false,
+              },
             },
           },
         }),

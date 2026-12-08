@@ -1,12 +1,15 @@
 import {
   Database,
+  Info,
   SlidersHorizontal,
   UserRound,
   UsersRound,
   Wrench,
 } from 'lucide-react';
 import { Link, Navigate, useParams } from 'react-router';
+import { isDesktop } from '../api/connection';
 import { useUser } from '../api/queries';
+import { AboutSettings } from './about-settings';
 import { AccountSettings } from './account-settings';
 import { DataSettings } from './data-settings';
 import { MembersSettings } from './members-settings';
@@ -49,13 +52,25 @@ const sections = [
     Component: DataSettings,
     ownerOnly: false,
   },
+  {
+    id: 'about',
+    label: 'About',
+    Icon: Info,
+    Component: AboutSettings,
+    ownerOnly: false,
+    desktopOnly: true,
+  },
 ];
 
 /** `/settings/:section`: one page per settings area. */
 export function SettingsPage() {
   const user = useUser();
   const { section = 'account' } = useParams();
-  const visible = sections.filter((s) => !s.ownerOnly || user.role === 'owner');
+  const visible = sections.filter(
+    (s) =>
+      (!s.ownerOnly || user.role === 'owner') &&
+      (!s.desktopOnly || isDesktop()),
+  );
   const current = visible.find((s) => s.id === section);
   if (!current) return <Navigate to="/settings" replace />;
   return (

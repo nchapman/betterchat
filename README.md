@@ -38,15 +38,17 @@ under **Settings → Models**. Any OpenAI-compatible endpoint works, for example
 The SQLite and Argon2 native addons need a C++ toolchain and Python to install
 (Xcode Command Line Tools on macOS; `python3`, `make`, and `g++` on Debian).
 
-| Command             | Purpose                                                    |
-| ------------------- | ---------------------------------------------------------- |
-| `pnpm dev`          | Start the server and Vite together                         |
-| `pnpm check`        | Formatting, lint, type checks, and unit/integration tests  |
-| `pnpm test:e2e`     | Build, then run the Playwright suite in Chromium           |
-| `pnpm test:e2e:all` | The same in Chromium, Firefox, and WebKit                  |
-| `pnpm build`        | Build the client and server into `dist/`                   |
-| `pnpm start`        | Serve `dist/` (set `NODE_ENV=production` to serve the UI)  |
-| `pnpm db:generate`  | Generate a migration after changing `src/server/db/schema` |
+| Command              | Purpose                                                    |
+| -------------------- | ---------------------------------------------------------- |
+| `pnpm dev`           | Start the server and Vite together                         |
+| `pnpm check`         | Formatting, lint, type checks, and unit/integration tests  |
+| `pnpm test:e2e`      | Build, then run the Playwright suite in Chromium           |
+| `pnpm test:e2e:all`  | The same in Chromium, Firefox, and WebKit                  |
+| `pnpm build`         | Build the client and server into `dist/`                   |
+| `pnpm start`         | Serve `dist/` (set `NODE_ENV=production` to serve the UI)  |
+| `pnpm desktop:dev`   | Run the native desktop app against a dev server            |
+| `pnpm desktop:build` | Bundle a release build of the desktop app                  |
+| `pnpm db:generate`   | Generate a migration after changing `src/server/db/schema` |
 
 Install browsers once with `pnpm exec playwright install`. Tests use an
 in-process fake OpenAI server (`tests/fixtures/fake-openai.ts`) and a fake MCP
@@ -96,19 +98,49 @@ check on reload. API responses use `no-store` rather than relying on a shared
 HTTP cache for private data. Live replies take precedence over background
 history refreshes, and stream reconnect waits for current saved approval state.
 
+## Desktop app
+
+A native desktop client lives in [`desktop/`](desktop/), built with
+[Tauri](https://tauri.app). It packages the same React client and connects to
+any BetterChat server you choose, so one server can serve the web, desktop,
+and (soon) mobile clients.
+
+A home-lab server is often plain HTTP on a LAN or Tailscale address, where
+cross-site cookies are unavailable. The desktop client therefore signs in with
+a bearer session token instead of a cookie. On first launch it asks for the
+server URL, signs in once, and remembers both. The server allows these
+cross-origin requests and accepts the token via `Authorization: Bearer`.
+
+Building needs [Rust](https://rustup.rs) plus the platform prerequisites for
+Tauri (on Linux: `libwebkit2gtk-4.1-dev`, `libxdo-dev`,
+`libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `pkg-config`).
+
+```sh
+pnpm desktop:dev    # run against a local dev server
+pnpm desktop:build  # bundle a release build
+```
+
+The app checks for updates on launch and can install them from **Settings →
+About**. Releases are signed with a Tauri minisign key: the public key is
+committed in `desktop/src-tauri/tauri.conf.json`, and the private key is stored
+as the `TAURI_SIGNING_PRIVATE_KEY` CI secret. Pushing a `vX.Y.Z` tag builds the
+macOS, Windows, and Linux apps and publishes them to GitHub Releases together
+with the updater manifest. See `.github/workflows/desktop.yaml`.
+
 ## Configuration
 
 Settings are environment variables; copy `.env.example` to `.env` for local
 overrides.
 
-| Variable             | Default                           | Purpose                                  |
-| -------------------- | --------------------------------- | ---------------------------------------- |
-| `HOST`               | `127.0.0.1` (`0.0.0.0` in Docker) | Listen address                           |
-| `PORT`               | `3000`                            | HTTP port                                |
-| `DATA_DIR`           | `.data` (`/data` in Docker)       | Database and uploaded files              |
-| `NODE_ENV`           | `development`                     | `production` also serves the built UI    |
-| `COOKIE_SECURE`      | `false`                           | Set `true` when served over HTTPS        |
-| `MODELS_DEV_ENABLED` | `true`                            | Look up model capabilities on models.dev |
+| Variable             | Default                           | Purpose                                            |
+| -------------------- | --------------------------------- | -------------------------------------------------- |
+| `HOST`               | `127.0.0.1` (`0.0.0.0` in Docker) | Listen address                                     |
+| `PORT`               | `3000`                            | HTTP port                                          |
+| `DATA_DIR`           | `.data` (`/data` in Docker)       | Database and uploaded files                        |
+| `NODE_ENV`           | `development`                     | `production` also serves the built UI              |
+| `COOKIE_SECURE`      | `false`                           | Set `true` when served over HTTPS                  |
+| `MODELS_DEV_ENABLED` | `true`                            | Look up model capabilities on models.dev           |
+| `CORS_ORIGINS`       | (none)                            | Extra cross-origin origins allowed to call the API |
 
 Everything else (providers, web search, members, MCP servers) is configured in
 the app.
@@ -146,13 +178,11 @@ checks as `pnpm check`, all three browser suites, and a Docker build. CI then
 starts the image and waits for its health check to become healthy. Test failure
 artifacts are retained for seven days.
 
-Every main build and version tag is published to Docker Hub after those checks
-pass; pull-request builds stay local to CI. The repository owner must configure
-`DOCKER_HUB_USERNAME` and the `DOCKER_HUB_PASSWORD` secret. Use a Docker Hub
-access token with read/write access to `<owner>/betterchat`, rather than an
-account password.
-Credentials are not needed for pull requests
-or a local `docker compose up --build`.
+Every main build and version tag is published to the GitHub Container Registry
+(`ghcr.io/<owner>/betterchat`) after those checks pass; pull-request builds stay
+local to CI. Publishing uses the workflow's built-in `GITHUB_TOKEN` with
+`packages: write`, so no extra secrets are required. Credentials are not needed
+for pull requests or a local `docker compose up --build`.
 
 | Event            | Tags                                 |
 | ---------------- | ------------------------------------ |
@@ -172,5 +202,6 @@ src/server/   Hono app: one folder per domain (users, providers, chats, files,
 src/client/   React app: api/ (fetch + TanStack Query), chat/ (assistant-ui
               thread, AI SDK chat store), workspace/, settings/, projects/
 src/shared/   Types and Zod schemas used by both sides
+desktop/      Tauri desktop client: src-tauri/ (Rust) wrapping the client build
 tests/        Fake model/MCP servers, test helpers, Playwright specs
 ```

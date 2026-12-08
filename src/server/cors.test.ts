@@ -15,6 +15,11 @@ describe('isAllowedOrigin', () => {
       expect(isAllowedOrigin(origin, 'anything', '', [])).toBe(true);
   });
 
+  it('allows Tauri dev webview origins', () => {
+    for (const origin of ['http://127.0.0.1:1420', 'http://localhost:1420'])
+      expect(isAllowedOrigin(origin, 'nas.local:3000', '', [])).toBe(true);
+  });
+
   it('allows configured extra origins, ignoring case', () => {
     expect(
       isAllowedOrigin('https://app.example', 'host', '', [

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Local-network permission prompt (macOS 15+). BetterChat talks to a server
+       the user chooses, which often lives on a LAN or tailnet address. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>BetterChat connects to the BetterChat server you choose to sync your chats.</string>
+  <!-- The server URL is user-supplied and frequently plain HTTP on a LAN or
+       Tailscale address, which cannot be enumerated up front. ATS is relaxed so
+       WKWebView (InWebContent) and the native updater/plugin side
+       (ArbitraryLoads) can both reach it; HTTPS still validates certificates. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+</dict>
+</plist>

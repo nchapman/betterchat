@@ -11,6 +11,16 @@ const TAURI_ORIGINS = new Set([
   'https://tauri.localhost',
 ]);
 
+/**
+ * Origins the Tauri dev server serves the desktop UI from during `tauri dev`.
+ * The webview loads the frontend from a local dev server (port 1420 by
+ * convention), which is cross-origin to the API only while developing.
+ */
+const TAURI_DEV_ORIGINS = new Set([
+  'http://127.0.0.1:1420',
+  'http://localhost:1420',
+]);
+
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
@@ -52,7 +62,7 @@ export function isAllowedOrigin(
 ): boolean {
   const value = origin.trim().toLowerCase();
   if (!value) return false;
-  if (TAURI_ORIGINS.has(value)) return true;
+  if (TAURI_ORIGINS.has(value) || TAURI_DEV_ORIGINS.has(value)) return true;
   if (extraOrigins.some((extra) => extra.trim().toLowerCase() === value))
     return true;
   if (requestOrigin && value === requestOrigin.toLowerCase()) return true;
