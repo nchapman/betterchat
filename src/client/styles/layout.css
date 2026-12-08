@@ -355,6 +355,30 @@
   margin-left: 0.4rem;
 }
 
+/* macOS vibrancy (desktop only): the shell marks the document with
+   mac-glass before first paint when the window is transparent and carries
+   native blur. The sidebar column turns into blurred glass; the main column
+   keeps its opaque background. */
+html.mac-glass {
+  background: transparent;
+}
+html.mac-glass .titlebar-zone.wide,
+html.mac-glass .workspace .sidebar {
+  background: transparent;
+}
+html.mac-glass .workspace-main,
+html.mac-glass .app-shell {
+  background: var(--canvas);
+}
+/* Selection and hover chips stay translucent over the glass, like native
+   sidebar rows, instead of painting an opaque patch. */
+html.mac-glass .sidebar-link:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+html.mac-glass .sidebar-link.active {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
 /* The titlebar replaces the floating sidebar toggle, so the paddings that
    compensated for it no longer apply. */
 .desktop-chrome .sidebar-closed .conversation-header {

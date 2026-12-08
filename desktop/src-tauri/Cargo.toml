@@ -17,5 +17,9 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"
 
+# Native macOS window vibrancy (blurred glass behind the transparent window).
+[target.'cfg(target_os = "macos")'.dependencies]
+window-vibrancy = "0.8"
+
 [features]
 custom-protocol = ["tauri/custom-protocol"]

@@ -70,6 +70,10 @@ fn main() {
             // the window loses its decorations and the client draws the
             // min/max/close buttons. The client learns which it got from the
             // initialization script instead of sniffing the user agent.
+            //
+            // On macOS the window is transparent so native vibrancy (blurred
+            // glass) can sit behind the page wherever the page CSS is
+            // transparent — the sidebar column, like a native sidebar.
             #[cfg(target_os = "macos")]
             let (builder, chrome_flag) = {
                 (
@@ -77,12 +81,40 @@ fn main() {
                         .title_bar_style(tauri::TitleBarStyle::Overlay)
                         .hidden_title(true)
                         // 26pt centers the native buttons on the 48px band.
-                        .traffic_light_position(tauri::LogicalPosition::new(14.0, 26.0)),
+                        .traffic_light_position(tauri::LogicalPosition::new(14.0, 26.0))
+                        // Lets the vibrancy layer show through the page CSS.
+                        .transparent(true),
                     "traffic-lights",
                 )
             };
             #[cfg(not(target_os = "macos"))]
             let (builder, chrome_flag) = (builder.decorations(false), "window-buttons");
+
+            // The client styles itself as glass only once the vibrancy layer
+            // is confirmed, so a vibrancy failure falls back to opaque
+            // backgrounds instead of raw desktop showing through. The Sidebar
+            // material adapts to light/dark automatically. Done here rather
+            // than at window creation because the page must exist before the
+            // styling class can be added to it.
+            #[cfg(target_os = "macos")]
+            let builder = builder.on_page_load(|window, _| {
+                let vibrancy = window_vibrancy::apply_vibrancy(
+                    &window,
+                    window_vibrancy::NSVisualEffectMaterial::Sidebar,
+                    None,
+                    None,
+                );
+                match vibrancy {
+                    Ok(()) => {
+                        if let Err(err) = window
+                            .eval("document.documentElement.classList.add('mac-glass')")
+                        {
+                            eprintln!("could not enable glass styling: {err}");
+                        }
+                    }
+                    Err(err) => eprintln!("window vibrancy unavailable: {err}"),
+                }
+            });
 
             let window = builder
                 .initialization_script(format!(
