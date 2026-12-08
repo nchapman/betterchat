@@ -26,12 +26,21 @@ interface WindowControls {
  * only rendered when the Tauri shell reports a chrome style, so web builds
  * never see it.
  */
+export interface TitlebarNav {
+  onBack: () => void;
+  onForward: () => void;
+  canBack: boolean;
+  canForward: boolean;
+}
+
 export function WindowTitlebar({
   sidebarOpen,
   onToggleSidebar,
+  nav,
 }: {
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
+  nav?: TitlebarNav;
 }) {
   const [win, setWin] = useState<WindowControls | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -105,26 +114,33 @@ export function WindowTitlebar({
             <PanelLeft size={16} />
           </Button>
         )}
+        {/* Back/forward sit beside the sidebar toggle, like ChatGPT and tacet. */}
+        {nav && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Back"
+              title="Back"
+              disabled={!nav.canBack}
+              onClick={nav.onBack}
+            >
+              <ChevronLeft size={17} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Forward"
+              title="Forward"
+              disabled={!nav.canForward}
+              onClick={nav.onForward}
+            >
+              <ChevronRight size={17} />
+            </Button>
+          </>
+        )}
       </div>
       <div className="titlebar-nav">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back"
-          title="Back"
-          onClick={() => history.go(-1)}
-        >
-          <ChevronLeft size={17} />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Forward"
-          title="Forward"
-          onClick={() => history.go(1)}
-        >
-          <ChevronRight size={17} />
-        </Button>
         {windowChrome === 'window-buttons' && win && (
           <div className="window-buttons">
             <Button

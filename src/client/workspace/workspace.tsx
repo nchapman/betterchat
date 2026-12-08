@@ -1,6 +1,18 @@
 import { PanelLeft } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Outlet, useLocation, useMatch } from 'react-router';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  Outlet,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useNavigationType,
+} from 'react-router';
 import { Button } from '../ui/button';
 import { windowChrome } from '../lib/window-chrome';
 import { ConversationHeader } from './conversation-header';
@@ -46,6 +58,28 @@ export function Workspace() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Titlebar back/forward, mirroring tacet: traverse only app history entries
+  // (react-router's idx), disabling each button at the ends so it can never
+  // step out of the app to a blank page.
+  const navigate = useNavigate();
+  const action = useNavigationType();
+  const navIndex = window.history.state?.idx ?? 0;
+  const furthest = useRef(navIndex);
+  useLayoutEffect(() => {
+    // A PUSH discards any forward history, so the furthest entry is now here.
+    furthest.current =
+      action === 'PUSH' ? navIndex : Math.max(navIndex, furthest.current);
+  }, [key, action, navIndex]);
+  const titlebarNav = {
+    onBack: () => void navigate(-1),
+    onForward: () => void navigate(1),
+    canBack: navIndex > 0,
+    // Safe to read: useLayoutEffect syncs the ref before paint (tacet's
+    // history-position tracking).
+    // eslint-disable-next-line react-hooks/refs
+    canForward: action !== 'PUSH' && navIndex < furthest.current,
+  };
 
   const workspace = (
     <div
@@ -100,6 +134,7 @@ export function Workspace() {
       <WindowTitlebar
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => toggleSidebar(!sidebarOpen)}
+        nav={titlebarNav}
       />
       {workspace}
     </div>
