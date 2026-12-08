@@ -354,21 +354,6 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  /* Center the row in the whole top zone (band + the thread's 2.5rem top
-     padding), not just the band, so the space above and below the title
-     matches: shift down by half that padding. The row then overhangs the
-     band, so let wheel events fall through to the thread and paint above
-     the scroll fade. */
-  position: relative;
-  z-index: 3;
-  transform: translateY(1.25rem);
-  pointer-events: none;
-}
-.titlebar-nav .conversation-header > * {
-  pointer-events: auto;
-}
-.titlebar-nav .conversation-header h1 {
-  pointer-events: none;
 }
 .window-buttons {
   display: flex;
@@ -399,43 +384,6 @@ html.mac-glass .sidebar-link:hover {
 }
 html.mac-glass .sidebar-link.active {
   background: color-mix(in srgb, var(--text) 9%, transparent);
-}
-
-/* Without a floating header the opaque band would clip scrolled messages
-   at its edge, so fade them out under the top of the thread the way the
-   floating header did on the web, and keep the first message below the
-   fade. */
-/* The band replaces the floating header. The thread keeps its base 2.5rem
-   (40px) top padding, so the fade is sized to 40px - 0.5rem = 32px: the
-   first message rests 8px below the fade end, the same invariant as the
-   web's 80px fade under 80.5px of padding, and the fade only softens the
-   scroll edge under the band. */
-.desktop-chrome .workspace-main {
-  --chat-header-fade-height: 32px;
-}
-.desktop-chrome .thread {
-  position: relative;
-}
-.desktop-chrome .thread::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--chat-header-fade-height);
-  z-index: 2;
-  pointer-events: none;
-  background: var(--canvas);
-  mask-image: linear-gradient(
-    to bottom,
-    black 24%,
-    rgb(0 0 0 / 95%) 38%,
-    rgb(0 0 0 / 75%) 52%,
-    rgb(0 0 0 / 22%) 75%,
-    rgb(0 0 0 / 4%) 90%,
-    transparent
-  );
-}
-.desktop-chrome .thread-viewport {
-  scroll-padding-top: var(--chat-header-fade-height);
 }
 
 /* The titlebar replaces the floating sidebar toggle, so the paddings that
