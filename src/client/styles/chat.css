@@ -18,7 +18,7 @@
 .composer,
 .thread-empty {
   width: 100%;
-  max-width: 768px;
+  max-width: 672px;
   margin: 0 auto;
 }
 .messages {
@@ -51,7 +51,7 @@
 }
 .greeting {
   margin: 0;
-  font-size: clamp(1.3rem, 2.2vw, 1.5rem);
+  font-size: clamp(1.4rem, 2.4vw, 1.75rem);
   font-weight: 500;
   text-align: center;
 }
@@ -349,7 +349,7 @@
 .composer {
   border: 1px solid var(--border);
   border-radius: 1.7rem;
-  background: var(--surface);
+  background: light-dark(var(--surface), var(--tint));
   box-shadow: 0 2px 12px light-dark(#0000000a, #00000026);
 }
 .edit-composer:has(.composer-input:focus-visible) {
@@ -381,6 +381,7 @@
   outline: 0;
   background: transparent;
   resize: none;
+  font-size: 16px;
 }
 .composer-row {
   display: flex;

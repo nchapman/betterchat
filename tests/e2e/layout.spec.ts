@@ -7,12 +7,12 @@ test('theme selection changes the rendered colors and survives reload', async ({
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveCSS(
     'background-color',
-    'rgb(33, 33, 33)',
+    'rgb(23, 23, 23)',
   );
   await page.reload();
   await expect(page.locator('html')).toHaveCSS(
     'background-color',
-    'rgb(33, 33, 33)',
+    'rgb(23, 23, 23)',
   );
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
   await expect(page.locator('html')).toHaveCSS(
@@ -158,7 +158,7 @@ for (const width of [1280, 390]) {
     expect(column!.x).toBeCloseTo(activeComposer!.x, 0);
     expect(column!.width).toBeCloseTo(activeComposer!.width, 0);
     if (width === 1280) {
-      expect(column!.width).toBe(768);
+      expect(column!.width).toBe(672);
       await expect(page.getByRole('navigation', { name: 'Chats' })).toHaveCSS(
         'width',
         '288px',

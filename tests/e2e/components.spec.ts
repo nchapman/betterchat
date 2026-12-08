@@ -57,7 +57,7 @@ test('browser chrome follows an explicit theme over the OS one', async ({
   await page.goto('/settings/account');
   const meta = page.locator('meta[name="theme-color"]');
   // The OS reports dark, so the chrome starts dark.
-  await expect(meta).toHaveAttribute('content', 'rgb(23, 23, 23)');
+  await expect(meta).toHaveAttribute('content', 'rgb(33, 33, 33)');
   // An explicit Light must win, or the chrome stays dark over a light page.
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
   await expect(meta).toHaveAttribute('content', 'rgb(250, 250, 250)');

@@ -16,8 +16,8 @@
   color-scheme: light dark;
   --text: light-dark(#202124, #ececec);
   --surface: light-dark(#ffffff, #212121);
-  --canvas: light-dark(#fcfcfc, #212121);
-  --sidebar: light-dark(#fafafa, #171717);
+  --canvas: light-dark(#fcfcfc, #171717);
+  --sidebar: light-dark(#fafafa, #212121);
   --border: light-dark(#e5e5e3, #383838);
   --muted: light-dark(#686868, #ababab);
   --accent: light-dark(#202124, #ececec);
