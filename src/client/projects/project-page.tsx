@@ -11,6 +11,7 @@ import {
   useProjects,
 } from '../api/queries';
 import { ModelPicker } from '../chat/model-picker';
+import { FileLink } from '../lib/files';
 import { Button } from '../ui/button';
 import { Field, FormStatus, TextAreaField } from '../ui/form';
 import { ConfirmDialog } from '../ui/confirm-dialog';
@@ -150,14 +151,13 @@ function ProjectFiles({ projectId }: { projectId: string }) {
         {files.map((file) => (
           <li key={file.id}>
             <FileText size={15} />
-            <a
-              href={`/api/files/${file.id}`}
-              target="_blank"
-              rel="noreferrer"
+            <FileLink
+              path={`/api/files/${file.id}`}
+              filename={file.name}
               className="truncate"
             >
               {file.name}
-            </a>
+            </FileLink>
             {!file.hasText && <span className="muted">no text</span>}
             <Button
               variant="ghost"

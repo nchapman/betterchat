@@ -40,6 +40,14 @@ fn main() {
             desktop_install_update,
         ])
         .plugin(tauri_plugin_opener::init())
+        // macOS gets single-instancing from the OS; on Windows/Linux a second
+        // launch would otherwise share the window-state and storage files.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::default()

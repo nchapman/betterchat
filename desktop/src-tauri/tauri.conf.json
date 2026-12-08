@@ -30,7 +30,12 @@
           "permissions": [
             {
               "identifier": "opener:allow-open-url",
-              "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+              "allow": [
+                { "url": "http://*" },
+                { "url": "https://*" },
+                { "url": "mailto:*" },
+                { "url": "tel:*" }
+              ]
             }
           ]
         },
@@ -63,7 +68,8 @@
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdGRUM1REE2RTZCNUVEMTIKUldRUzdiWG1wbDNzZjhsK3BJWG1pMzAvR0l4dkVoZS9lOUV5a0lQMVJYZGV3Skt5blI4ZUgzdnEK",
       "endpoints": [
         "https://github.com/nchapman/betterchat/releases/latest/download/latest.json"
-      ]
+      ],
+      "requireSignedVersion": true
     }
   },
   "bundle": {

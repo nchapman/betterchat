@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import type { SessionInfo } from '../../shared/api';
 import { getServerUrl, setServer } from '../api/connection';
 import { Button } from '../ui/button';
 import { Field, FormStatus } from '../ui/form';
@@ -24,6 +25,17 @@ export function ServerPicker({ onConnected }: { onConnected: () => void }) {
     try {
       const response = await fetch(`${base}/api/session`);
       if (!response.ok) throw new Error(`Server replied ${response.status}.`);
+      // Confirm it is actually a BetterChat server before trusting it with
+      // the password: any 200 (a proxy, a lookalike host) would pass a bare
+      // status check. A non-JSON body is not JSON-parseable either way.
+      let session: Partial<SessionInfo> | null = null;
+      try {
+        session = await response.json();
+      } catch {
+        session = null;
+      }
+      if (!session || typeof session.setupRequired !== 'boolean')
+        throw new Error('That address is not a BetterChat server.');
       setServer(base);
       onConnected();
     } catch (err) {
@@ -56,6 +68,12 @@ export function ServerPicker({ onConnected }: { onConnected: () => void }) {
           required
           autoFocus
         />
+        {/^http:\/\//i.test(url.trim()) && (
+          <p className="muted">
+            This address is not encrypted. Traffic, including your password,
+            travels in plain text.
+          </p>
+        )}
         <FormStatus error={error} />
         <Button type="submit" disabled={pending}>
           Connect

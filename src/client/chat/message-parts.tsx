@@ -7,6 +7,7 @@ import type {
 import { useAuiState } from '@assistant-ui/react';
 import { ChevronRight, FileText, Globe, Wrench } from 'lucide-react';
 import { useState } from 'react';
+import { FileLink } from '../lib/files';
 import { Button } from '../ui/button';
 
 /**
@@ -39,9 +40,9 @@ export function Reasoning({ text }: ReasoningMessagePartProps) {
 
 export function FilePart({ data, filename, mimeType }: FileMessagePartProps) {
   return (
-    <a className="file-chip" href={data} target="_blank" rel="noreferrer">
+    <FileLink className="file-chip" path={data} filename={filename ?? mimeType}>
       <FileText size={15} /> {filename ?? mimeType}
-    </a>
+    </FileLink>
   );
 }
 

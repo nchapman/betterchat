@@ -25,7 +25,9 @@ import {
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { MessageMetadata } from '../../shared/api';
 import { useModels } from '../api/queries';
+import { FileLink } from '../lib/files';
 import { readDraft, writeDraft } from '../lib/storage';
+import { useFileSrc } from '../lib/use-file-src';
 import { Button } from '../ui/button';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu';
 import { MarkdownText } from './markdown';
@@ -204,22 +206,33 @@ function ComposerAttachment() {
 
 function MessageAttachment({ attachment }: { attachment: Attachment }) {
   const part = attachment.content?.[0];
+  const path =
+    part?.type === 'image'
+      ? part.image
+      : part?.type === 'file'
+        ? part.data
+        : undefined;
+  // Desktop resolves API files through the bearer token; see lib/files.tsx.
+  const src = useFileSrc(path);
+  if (!path) return null;
   if (part?.type === 'image')
     return (
-      <a
-        href={part.image}
-        target="_blank"
-        rel="noreferrer"
+      <FileLink
         className="attachment-image"
+        path={path}
+        filename={attachment.name}
       >
-        <img src={part.image} alt={attachment.name} />
-      </a>
+        <img src={src} alt={attachment.name} />
+      </FileLink>
     );
-  const href = part?.type === 'file' ? part.data : undefined;
   return (
-    <a className="attachment-chip" href={href} target="_blank" rel="noreferrer">
+    <FileLink
+      className="attachment-chip"
+      path={path}
+      filename={attachment.name}
+    >
       <FileText size={14} /> {attachment.name}
-    </a>
+    </FileLink>
   );
 }
 
