@@ -330,6 +330,14 @@
   flex: none;
   width: 84px;
 }
+/* Back/forward sit at the right edge of the sidebar zone, ChatGPT-style. */
+.titlebar-arrows {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  padding-right: 0.45rem;
+}
 .titlebar-nav {
   flex: 1;
   min-width: 0;

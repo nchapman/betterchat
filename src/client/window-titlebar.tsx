@@ -114,9 +114,9 @@ export function WindowTitlebar({
             <PanelLeft size={16} />
           </Button>
         )}
-        {/* Back/forward sit beside the sidebar toggle, like ChatGPT and tacet. */}
+        {/* Back/forward are right-aligned at the edge of the sidebar zone, like ChatGPT. */}
         {nav && (
-          <>
+          <div className="titlebar-arrows">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -137,7 +137,7 @@ export function WindowTitlebar({
             >
               <ChevronRight size={17} />
             </Button>
-          </>
+          </div>
         )}
       </div>
       <div className="titlebar-nav">
