@@ -130,29 +130,27 @@ async function searchBrave(
 function parallelSearchTool(config: WebSearchConfig, fetcher: typeof fetch) {
   return tool({
     description:
-      'Search the web with Parallel. State the research goal in the ' +
-      'objective — a self-contained sentence with context and any ' +
-      'freshness or source requirements — and give two or three diverse ' +
-      'short keyword queries; all run in one call. Returns titles, URLs, ' +
-      'publish dates, and markdown excerpts per result — the excerpts are ' +
-      'often enough to answer without read_url.',
+      'Search the web with Parallel in a single call. Returns titles, ' +
+      'URLs, publish dates, and markdown excerpts per result — the ' +
+      'excerpts are often enough to answer without read_url.',
     inputSchema: z.object({
       objective: z
         .string()
         .min(1)
         .max(5000)
         .describe(
-          'What the user is trying to learn: a self-contained sentence or ' +
-            'two with the context, freshness, and source requirements of ' +
-            'the research goal',
+          'Describe the search goal in a concise, standalone sentence. ' +
+            'Name the key entity or topic.',
         ),
       queries: z
         .array(z.string().min(1).max(200))
         .min(1)
         .max(5)
         .describe(
-          'Two or three diverse keyword queries, 3-6 words each; vary ' +
-            'entity names, synonyms, and angles. Never write sentences.',
+          'Provide 1-3 keyword queries of 3-6 words each. Include the key ' +
+            'entity or topic in every query. For multiple queries, vary ' +
+            'names, synonyms, or angles. Do not use sentences, ' +
+            'instructions, or site: operators.',
         ),
     }),
     execute: async ({ objective, queries }, { abortSignal }) => ({
