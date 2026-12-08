@@ -2,94 +2,178 @@ import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { WebSearchConfig } from '../settings/settings.js';
 
-export interface SearchResult {
+/** A Brave result: a title, a URL, and a short snippet. */
+export interface BraveSearchResult {
   title: string;
   url: string;
   snippet: string;
 }
 
+/**
+ * A Parallel result: long markdown excerpts and a publish date, kept as the
+ * API produces them instead of being flattened into a snippet.
+ */
+export interface ParallelSearchResult {
+  title: string;
+  url: string;
+  publishDate?: string;
+  excerpts: string[];
+}
+
 const MAX_RESULTS = 6;
 const MAX_PAGE_CHARACTERS = 20_000;
 
-/** Web search and page reading tools for the model. */
+/**
+ * Web search and page reading tools for the model. The search tool keeps one
+ * name so chat history survives switching providers, but each provider gets
+ * the inputs it accepts and the output it produces rather than a shared
+ * normalized shape.
+ */
 export function createWebTools(
   config: WebSearchConfig,
   fetcher: typeof fetch = fetch,
 ): ToolSet {
-  return {
-    web_search: tool({
-      description:
-        'Search the web for current information. Returns titles, URLs, and snippets.',
-      inputSchema: z.object({
-        query: z.string().min(1).describe('The search query'),
-      }),
-      execute: async ({ query }, { abortSignal }) => ({
-        results: await search(config, query, fetcher, abortSignal),
-      }),
-    }),
-    read_url: tool({
-      description:
-        'Read the text content of a web page. Use for URLs from search results or the user.',
-      inputSchema: z.object({ url: z.url({ protocol: /^https?$/ }) }),
-      execute: async ({ url }, { abortSignal }) =>
-        readPage(url, fetcher, abortSignal),
-    }),
-  };
+  const readUrl = tool({
+    description:
+      'Read the text content of a web page. Use for URLs from search results or the user.',
+    inputSchema: z.object({ url: z.url({ protocol: /^https?$/ }) }),
+    execute: async ({ url }, { abortSignal }) =>
+      readPage(url, fetcher, abortSignal),
+  });
+  switch (config.provider) {
+    case 'brave':
+      return {
+        web_search: braveSearchTool(config, fetcher),
+        read_url: readUrl,
+      };
+    case 'parallel':
+      return {
+        web_search: parallelSearchTool(config, fetcher),
+        read_url: readUrl,
+      };
+    default:
+      throw new Error('Web search is not configured.');
+  }
 }
 
-async function search(
+function braveSearchTool(config: WebSearchConfig, fetcher: typeof fetch) {
+  return tool({
+    description:
+      'Search the web with Brave. Returns titles, URLs, and short snippets; ' +
+      'use read_url to read a result in full. Optionally limit results by ' +
+      'page age.',
+    inputSchema: z.object({
+      query: z.string().min(1).describe('The search query'),
+      freshness: z
+        .enum(['pd', 'pw', 'pm', 'py'])
+        .optional()
+        .describe(
+          'Only return recent pages: pd (24 hours), pw (7 days), ' +
+            'pm (31 days), py (1 year)',
+        ),
+    }),
+    execute: async ({ query, freshness }, { abortSignal }) => ({
+      results: await searchBrave(
+        config,
+        query,
+        freshness,
+        fetcher,
+        abortSignal,
+      ),
+    }),
+  });
+}
+
+async function searchBrave(
   config: WebSearchConfig,
   query: string,
+  freshness: string | undefined,
   fetcher: typeof fetch,
   signal?: AbortSignal,
-): Promise<SearchResult[]> {
+): Promise<BraveSearchResult[]> {
+  const url = new URL('https://api.search.brave.com/res/v1/web/search');
+  url.searchParams.set('q', query);
+  url.searchParams.set('count', String(MAX_RESULTS));
+  if (freshness) url.searchParams.set('freshness', freshness);
+  const body = await requestJson<{
+    web?: {
+      results?: { title: string; url: string; description?: string }[];
+    };
+  }>(fetcher, url, {
+    headers: {
+      'X-Subscription-Token': config.apiKey,
+      Accept: 'application/json',
+    },
+    signal: withTimeout(signal),
+  });
+  return (body.web?.results ?? []).slice(0, MAX_RESULTS).map((result) => ({
+    title: stripTags(result.title),
+    url: result.url,
+    snippet: stripTags(result.description ?? ''),
+  }));
+}
+
+function parallelSearchTool(config: WebSearchConfig, fetcher: typeof fetch) {
+  return tool({
+    description:
+      'Search the web with Parallel. Give short keyword queries (3-6 words ' +
+      'each) for everything to research; all queries run in one call. ' +
+      'Returns titles, URLs, publish dates, and markdown excerpts per ' +
+      'result — the excerpts are often enough to answer without read_url.',
+    inputSchema: z.object({
+      queries: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(5)
+        .describe(
+          'Short keyword queries, 3-6 words each; two or three work best',
+        ),
+    }),
+    execute: async ({ queries }, { abortSignal }) => ({
+      results: await searchParallel(config, queries, fetcher, abortSignal),
+    }),
+  });
+}
+
+async function searchParallel(
+  config: WebSearchConfig,
+  queries: string[],
+  fetcher: typeof fetch,
+  signal?: AbortSignal,
+): Promise<ParallelSearchResult[]> {
+  const body = await requestJson<{
+    results?: {
+      title?: string | null;
+      url: string;
+      publish_date?: string | null;
+      excerpts?: string[];
+    }[];
+  }>(fetcher, 'https://api.parallel.ai/v1/search', {
+    method: 'POST',
+    headers: {
+      'x-api-key': config.apiKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      search_queries: queries,
+      mode: 'basic',
+      max_chars_total: 12_000,
+      advanced_settings: { max_results: MAX_RESULTS },
+    }),
+    signal: withTimeout(signal),
+  });
+  return (body.results ?? []).map((result) => ({
+    title: result.title ?? result.url,
+    url: result.url,
+    ...(result.publish_date ? { publishDate: result.publish_date } : {}),
+    excerpts: result.excerpts ?? [],
+  }));
+}
+
+/** Caps a request at 20s, keeping any caller-supplied abort signal. */
+function withTimeout(signal?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(20_000);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  if (config.provider === 'brave') {
-    const url = new URL('https://api.search.brave.com/res/v1/web/search');
-    url.searchParams.set('q', query);
-    url.searchParams.set('count', String(MAX_RESULTS));
-    const body = await requestJson<{
-      web?: {
-        results?: { title: string; url: string; description?: string }[];
-      };
-    }>(fetcher, url, {
-      headers: {
-        'X-Subscription-Token': config.apiKey,
-        Accept: 'application/json',
-      },
-      signal: combined,
-    });
-    return (body.web?.results ?? []).slice(0, MAX_RESULTS).map((result) => ({
-      title: stripTags(result.title),
-      url: result.url,
-      snippet: stripTags(result.description ?? ''),
-    }));
-  }
-  if (config.provider === 'parallel') {
-    const body = await requestJson<{
-      results?: { title?: string | null; url: string; excerpts?: string[] }[];
-    }>(fetcher, 'https://api.parallel.ai/v1/search', {
-      method: 'POST',
-      headers: {
-        'x-api-key': config.apiKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        search_queries: [query],
-        mode: 'basic',
-        max_chars_total: 12_000,
-        advanced_settings: { max_results: MAX_RESULTS },
-      }),
-      signal: combined,
-    });
-    return (body.results ?? []).map((result) => ({
-      title: result.title ?? result.url,
-      url: result.url,
-      snippet: (result.excerpts ?? []).join('\n'),
-    }));
-  }
-  throw new Error('Web search is not configured.');
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
 async function requestJson<T>(

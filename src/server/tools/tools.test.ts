@@ -22,12 +22,18 @@ let server: TestServer;
 let mcp: Awaited<ReturnType<typeof startFakeMcp>>;
 let providerId: string;
 const searches: string[] = [];
+const freshness: string[] = [];
+const parallelRequests: unknown[] = [];
 
-/** Answers Brave search requests; everything else goes to the network stack. */
+/**
+ * Answers Brave and Parallel search requests; everything else goes to the
+ * network stack.
+ */
 const fetcher: typeof fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.hostname === 'api.search.brave.com') {
     searches.push(url.searchParams.get('q') ?? '');
+    freshness.push(url.searchParams.get('freshness') ?? '');
     return Response.json({
       web: {
         results: [
@@ -40,11 +46,26 @@ const fetcher: typeof fetch = async (input, init) => {
       },
     });
   }
+  if (url.hostname === 'api.parallel.ai') {
+    parallelRequests.push(JSON.parse(String(init?.body)));
+    return Response.json({
+      results: [
+        {
+          url: 'https://dogs.example',
+          title: 'All about dogs',
+          publish_date: '2026-12-01',
+          excerpts: ['**Dogs** are wonderful.', 'Second excerpt.'],
+        },
+      ],
+    });
+  }
   return fetch(input, init);
 };
 
 beforeEach(async () => {
   searches.length = 0;
+  freshness.length = 0;
+  parallelRequests.length = 0;
   server = await startTestServer({ fetcher });
   mcp = await startFakeMcp();
   await server.setup();
@@ -194,6 +215,48 @@ describe('web search', () => {
     expect(searches).toEqual(['cats']);
     expect(streamedText(events)).toContain('Cats & kittens');
     expect(streamedText(events)).toContain('All about cats');
+  });
+
+  it('passes Brave freshness through to the API', async () => {
+    await readEvents(
+      await send(
+        randomUUID(),
+        userMessage('[tool:web_search {"query":"cats","freshness":"pw"}]'),
+        null,
+      ),
+    );
+
+    expect(freshness).toEqual(['pw']);
+  });
+
+  it('runs Parallel queries in one call and keeps its native output', async () => {
+    await server.owner.json('/api/settings/web-search', {
+      method: 'PUT',
+      json: { provider: 'parallel', apiKey: 'parallel-key' },
+    });
+    const events = await readEvents(
+      await send(
+        randomUUID(),
+        userMessage(
+          '[tool:web_search {"queries":["dog breeds","puppy care"]}]',
+        ),
+        null,
+      ),
+    );
+
+    // Both queries reach Parallel in a single request.
+    expect(parallelRequests).toEqual([
+      expect.objectContaining({
+        search_queries: ['dog breeds', 'puppy care'],
+      }),
+    ]);
+    // Parallel's excerpts and publish dates survive unwrapped, instead of
+    // being flattened into a generic snippet.
+    const reply = streamedText(events);
+    expect(reply).toContain('excerpts');
+    expect(reply).toContain('**Dogs** are wonderful.');
+    expect(reply).toContain('2026-12-01');
+    expect(reply).not.toContain('snippet');
   });
 
   it('offers both web tools in an existing chat even when a legacy client sends false', async () => {

@@ -46,10 +46,14 @@ export function FilePart({ data, filename, mimeType }: FileMessagePartProps) {
   );
 }
 
+/** A search result as the providers produce it: Brave snippets, or Parallel
+ * excerpts with a publish date. */
 interface SearchResult {
   title: string;
   url: string;
-  snippet: string;
+  snippet?: string;
+  publishDate?: string;
+  excerpts?: string[];
 }
 
 /** Human labels for built-in tools; MCP tools are named `server__tool`. */
@@ -58,8 +62,13 @@ function describeTool(
   args: Record<string, unknown>,
   running: boolean,
 ) {
-  if (toolName === 'web_search')
-    return `${running ? 'Searching' : 'Searched'} the web for “${String(args.query ?? '')}”`;
+  if (toolName === 'web_search') {
+    // Brave takes one query; Parallel takes a batch.
+    const query = Array.isArray(args.queries)
+      ? args.queries.join(', ')
+      : String(args.query ?? '');
+    return `${running ? 'Searching' : 'Searched'} the web for “${query}”`;
+  }
   if (toolName === 'read_url')
     return `${running ? 'Reading' : 'Read'} ${String(args.url ?? 'a page')}`;
   const [server, ...rest] = toolName.split('__');
@@ -114,11 +123,19 @@ export function ToolCall({
         <div className="tool-call-details">
           {results.length > 0 && (
             <ul className="search-results">
-              {results.map((item) => (
-                <li key={item.url}>
+              {results.map((item, index) => (
+                <li key={`${item.url}-${index}`}>
                   <a href={item.url} target="_blank" rel="noreferrer noopener">
                     {item.title || item.url}
                   </a>
+                  {item.publishDate && (
+                    <span className="search-date">{item.publishDate}</span>
+                  )}
+                  {(item.snippet ?? item.excerpts?.[0]) && (
+                    <p className="search-preview">
+                      {item.snippet ?? item.excerpts?.[0]}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
