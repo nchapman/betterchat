@@ -7,7 +7,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Button } from './ui/button';
 import { windowChrome } from './lib/window-chrome';
 
@@ -37,10 +37,13 @@ export function WindowTitlebar({
   sidebarOpen,
   onToggleSidebar,
   nav,
+  children,
 }: {
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   nav?: TitlebarNav;
+  /** Content for the band right of the sidebar zone, e.g. the chat title. */
+  children?: ReactNode;
 }) {
   const [win, setWin] = useState<WindowControls | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -141,6 +144,7 @@ export function WindowTitlebar({
         )}
       </div>
       <div className="titlebar-nav">
+        {children}
         {windowChrome === 'window-buttons' && win && (
           <div className="window-buttons">
             <Button

@@ -348,6 +348,13 @@
   padding-right: 0.6rem;
   background: var(--canvas);
 }
+/* The chat title fills the band right of the sidebar zone; the band's
+   height wins over the floating header's min-height. */
+.titlebar-nav .conversation-header {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
 .window-buttons {
   display: flex;
   align-items: center;
@@ -377,6 +384,38 @@ html.mac-glass .sidebar-link:hover {
 }
 html.mac-glass .sidebar-link.active {
   background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+/* Without a floating header the opaque band would clip scrolled messages
+   at its edge, so fade them out under the top of the thread the way the
+   floating header did on the web, and keep the first message below the
+   fade. */
+.desktop-chrome .thread {
+  position: relative;
+}
+.desktop-chrome .thread::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--chat-header-fade-height);
+  z-index: 2;
+  pointer-events: none;
+  background: var(--canvas);
+  mask-image: linear-gradient(
+    to bottom,
+    black 24%,
+    rgb(0 0 0 / 95%) 38%,
+    rgb(0 0 0 / 75%) 52%,
+    rgb(0 0 0 / 22%) 75%,
+    rgb(0 0 0 / 4%) 90%,
+    transparent
+  );
+}
+.desktop-chrome .thread .messages {
+  padding-top: calc(var(--chat-header-fade-height) + 0.5rem);
+}
+.desktop-chrome .thread-viewport {
+  scroll-padding-top: var(--chat-header-fade-height);
 }
 
 /* The titlebar replaces the floating sidebar toggle, so the paddings that

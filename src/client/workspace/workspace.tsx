@@ -119,7 +119,9 @@ export function Workspace() {
             <PanelLeft size={17} />
           </Button>
         )}
-        {chatId && <ConversationHeader key={chatId} chatId={chatId} />}
+        {!windowChrome && chatId && (
+          <ConversationHeader key={chatId} chatId={chatId} />
+        )}
         <Outlet />
       </main>
       {searchOpen && <SearchDialog onClose={() => setSearchOpen(false)} />}
@@ -135,7 +137,13 @@ export function Workspace() {
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => toggleSidebar(!sidebarOpen)}
         nav={titlebarNav}
-      />
+      >
+        {/* On desktop the chat title lives in the band, at the top of the
+            window, instead of floating over the thread. */}
+        {chatId && (
+          <ConversationHeader key={chatId} chatId={chatId} inTitlebar />
+        )}
+      </WindowTitlebar>
       {workspace}
     </div>
   );

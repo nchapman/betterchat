@@ -4,7 +4,15 @@ import { fetchChat, keys, useChats } from '../api/queries';
 import { ChatMenu } from './chat-menu';
 import { ChatTitleInput } from './chat-title-input';
 
-export function ConversationHeader({ chatId }: { chatId: string }) {
+export function ConversationHeader({
+  chatId,
+  inTitlebar,
+}: {
+  chatId: string;
+  /** The desktop titlebar band is itself the header landmark, so the title
+   * renders as a plain container there instead of nesting a header. */
+  inTitlebar?: boolean;
+}) {
   const [renaming, setRenaming] = useState(false);
   const summary = useChats().data?.find((chat) => chat.id === chatId);
   // Archived conversations aren't in the default sidebar list. Share the
@@ -18,8 +26,9 @@ export function ConversationHeader({ chatId }: { chatId: string }) {
   const chat =
     summary ?? archived.data?.find((chat) => chat.id === chatId) ?? detail.data;
   if (!chat) return null;
+  const Root = inTitlebar ? 'div' : 'header';
   return (
-    <header className="conversation-header">
+    <Root className="conversation-header">
       {renaming ? (
         <ChatTitleInput chat={chat} onDone={() => setRenaming(false)} />
       ) : (
@@ -32,6 +41,6 @@ export function ConversationHeader({ chatId }: { chatId: string }) {
           />
         </>
       )}
-    </header>
+    </Root>
   );
 }
