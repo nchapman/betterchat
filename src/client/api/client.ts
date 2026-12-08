@@ -61,6 +61,21 @@ export async function api<T = void>(
   return (await response.json()) as T;
 }
 
+/**
+ * Like api(), but returns the raw Response for streaming endpoints. `path`
+ * already includes the /api prefix. Applies the configured server base URL and
+ * bearer token so desktop clients reach their server, not the webview origin.
+ */
+export function apiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return fetch(`${getServerUrl()}${path}`, { ...init, headers });
+}
+
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong.';
 }

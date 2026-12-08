@@ -9,7 +9,7 @@ import type {
   ModelRef,
   SendMessageBody,
 } from '../../shared/api';
-import { errorFromResponse } from '../api/client';
+import { apiFetch, errorFromResponse } from '../api/client';
 
 /** Per-chat choices that are sent along with every message. */
 export interface ChatSendOptions {
@@ -179,7 +179,7 @@ function createTransport(entry: ChatEntry) {
         'abort',
         () => {
           if (isBusy(entry))
-            entry.stopping = fetch(`/api/chats/${chatId}/stop`, {
+            entry.stopping = apiFetch(`/api/chats/${chatId}/stop`, {
               method: 'POST',
             }).finally(() => {
               entry.stopping = undefined;
@@ -190,7 +190,7 @@ function createTransport(entry: ChatEntry) {
       const isSend = init?.method === 'POST';
       // The server accepts a new message only once the stopped run has ended.
       if (isSend) await entry.stopping?.catch(() => {});
-      const response = await fetch(input, init);
+      const response = await apiFetch(input as string, init);
       if (!response.ok) {
         if (isSend) takeBackRejected(entry);
         throw await errorFromResponse(response);
