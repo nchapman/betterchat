@@ -256,15 +256,17 @@ describe('web search', () => {
       await send(
         randomUUID(),
         userMessage(
-          '[tool:web_search {"queries":["dog breeds","puppy care"]}]',
+          '[tool:web_search {"objective":"Find reliable care advice for a new ' +
+            'puppy","queries":["dog breeds","puppy care"]}]',
         ),
         null,
       ),
     );
 
-    // Both queries reach Parallel in a single request.
+    // The objective and both queries reach Parallel in a single request.
     expect(parallelRequests).toEqual([
       expect.objectContaining({
+        objective: 'Find reliable care advice for a new puppy',
         search_queries: ['dog breeds', 'puppy care'],
       }),
     ]);

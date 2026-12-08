@@ -130,27 +130,46 @@ async function searchBrave(
 function parallelSearchTool(config: WebSearchConfig, fetcher: typeof fetch) {
   return tool({
     description:
-      'Search the web with Parallel. Give short keyword queries (3-6 words ' +
-      'each) for everything to research; all queries run in one call. ' +
-      'Returns titles, URLs, publish dates, and markdown excerpts per ' +
-      'result — the excerpts are often enough to answer without read_url.',
+      'Search the web with Parallel. State the research goal in the ' +
+      'objective — a self-contained sentence with context and any ' +
+      'freshness or source requirements — and give two or three diverse ' +
+      'short keyword queries; all run in one call. Returns titles, URLs, ' +
+      'publish dates, and markdown excerpts per result — the excerpts are ' +
+      'often enough to answer without read_url.',
     inputSchema: z.object({
+      objective: z
+        .string()
+        .min(1)
+        .max(5000)
+        .describe(
+          'What the user is trying to learn: a self-contained sentence or ' +
+            'two with the context, freshness, and source requirements of ' +
+            'the research goal',
+        ),
       queries: z
-        .array(z.string().min(1))
+        .array(z.string().min(1).max(200))
         .min(1)
         .max(5)
         .describe(
-          'Short keyword queries, 3-6 words each; two or three work best',
+          'Two or three diverse keyword queries, 3-6 words each; vary ' +
+            'entity names, synonyms, and angles. Never write sentences.',
         ),
     }),
-    execute: async ({ queries }, { abortSignal }) => ({
-      results: await searchParallel(config, queries, fetcher, abortSignal),
+    execute: async ({ objective, queries }, { abortSignal }) => ({
+      results: await searchParallel(
+        config,
+        objective,
+        queries,
+        fetcher,
+        abortSignal,
+      ),
     }),
   });
 }
 
 async function searchParallel(
   config: WebSearchConfig,
+  objective: string,
   queries: string[],
   fetcher: typeof fetch,
   signal?: AbortSignal,
@@ -169,6 +188,7 @@ async function searchParallel(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
+      objective,
       search_queries: queries,
       mode: 'basic',
       max_chars_total: 12_000,
