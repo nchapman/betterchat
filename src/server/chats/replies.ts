@@ -153,10 +153,13 @@ export class ReplyService {
     const result = streamText({
       model,
       instructions: context.system,
-      messages: await convertToModelMessages(context.messages, {
-        tools: run.tools,
-        ignoreIncompleteToolCalls: true,
-      }),
+      messages: await convertToModelMessages(
+        repairFailedToolCalls(context.messages),
+        {
+          tools: run.tools,
+          ignoreIncompleteToolCalls: true,
+        },
+      ),
       tools: run.tools,
       stopWhen: stepCountIs(MAX_STEPS),
       abortSignal: run.signal,
@@ -260,11 +263,44 @@ export class ReplyService {
 function settleParts(message: ChatMessage): ChatMessage {
   return {
     ...message,
-    parts: message.parts.map((part) =>
-      (part.type === 'text' || part.type === 'reasoning') &&
-      part.state === 'streaming'
-        ? { ...part, state: 'done' }
-        : part,
-    ),
+    parts: message.parts.map((part) => {
+      if (
+        (part.type === 'text' || part.type === 'reasoning') &&
+        part.state === 'streaming'
+      )
+        return { ...part, state: 'done' };
+      // A tool call cut off before its input finished would otherwise stay
+      // `input-streaming` forever and never be sent back to the model.
+      if (isToolUIPart(part) && part.state === 'input-streaming')
+        return {
+          ...part,
+          state: 'output-error',
+          input: {},
+          errorText: 'The tool call was stopped before it finished.',
+        };
+      return part;
+    }),
   };
+}
+
+/**
+ * Replaces the input of tool calls the model never got to parse with an
+ * empty object. The SDK already does this for retries within a run, but a
+ * saved reply keeps the raw text, which it would send back as a JSON string
+ * instead of an object. Servers reject a history like that, which turns one
+ * bad tool call into a chat that can no longer continue.
+ */
+function repairFailedToolCalls(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    parts: message.parts.map((part) => {
+      if (
+        isToolUIPart(part) &&
+        part.state === 'output-error' &&
+        typeof part.input === 'string'
+      )
+        return { ...part, input: {} };
+      return part;
+    }),
+  }));
 }

@@ -12,6 +12,12 @@ import { streamSSE } from 'hono/streaming';
  * - `[think-hold]`: streams reasoning, then holds so the client shows a live
  *   "Thinking" indicator until `release()` is called
  * - `[tool:name {"json":"args"}]`: calls the tool once, then reports its result
+ * - `[tool-bad-json]`: calls `web_search` with malformed JSON arguments on
+ *   every step (like a model that cannot recover), and, like llama-swap,
+ *   rejects any later request whose history still carries those arguments
+ *   with HTTP 400
+ * - `[tool-hold]`: with a `[tool:…]` call, streams the call's arguments partway
+ *   and then holds (to abort a call mid-input)
  * - `[hold]`: waits until `release()` is called or the request is aborted
  *   (with a tool marker: after the tool has run)
  * - `[error]`: answers with HTTP 400
@@ -100,8 +106,32 @@ export function createFakeOpenAI() {
     const lastUser = body.messages.findLast(
       (message) => message.role === 'user',
     );
-    const prompt = textOf(lastUser?.content);
+    let prompt = textOf(lastUser?.content);
     const last = body.messages.at(-1);
+
+    // A malformed tool call in the history poisons the conversation: the
+    // server refuses the whole request instead of letting the model recover.
+    // Arguments must parse to a JSON object; a double-encoded string does
+    // not count.
+    const poisoned = body.messages.some((message) =>
+      message.tool_calls?.some((call) => {
+        try {
+          return typeof JSON.parse(call.function.arguments) !== 'object';
+        } catch {
+          return true;
+        }
+      }),
+    );
+    if (poisoned)
+      return c.json(
+        {
+          error: {
+            message: 'invalid assistant tool_calls: expected `,` or `}`',
+            type: 'invalid_request_error',
+          },
+        },
+        400,
+      );
 
     if (prompt.includes('[error]'))
       return c.json({ error: { message: 'The fake model failed.' } }, 400);
@@ -109,7 +139,18 @@ export function createFakeOpenAI() {
     const toolMatch = prompt.match(/\[tool:(\S+?)(?:\s+(\{.*?\}))?\]/);
     let toolCall: { name: string; arguments: string } | undefined;
     let text = `Echo: ${prompt}`;
-    if (toolMatch && last?.role !== 'tool') {
+    const holdTool = prompt.includes('[tool-hold]');
+    if (holdTool) prompt = prompt.replace('[tool-hold]', '');
+    const badJsonSteps = (prompt.match(/\[tool-bad-json\]/g) ?? []).length;
+    // Each `[tool-bad-json]` is one malformed step; the model then gives up
+    // and answers, so the loop ends before the step limit.
+    const badSoFar = body.messages.filter((m) => m.role === 'tool').length;
+    if (badSoFar < badJsonSteps) {
+      toolCall = {
+        name: 'web_search',
+        arguments: '{"objective":"Find the answer".',
+      };
+    } else if (toolMatch && last?.role !== 'tool') {
       toolCall = { name: toolMatch[1]!, arguments: toolMatch[2] ?? '{}' };
     } else if (last?.role === 'tool') {
       text = `Tool said: ${textOf(last.content)}`;
@@ -168,6 +209,28 @@ export function createFakeOpenAI() {
           if (stream.aborted) return;
         }
         if (toolCall) {
+          if (holdTool) {
+            await send({
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_fake',
+                  type: 'function',
+                  function: { name: toolCall.name, arguments: '' },
+                },
+              ],
+            });
+            await send({
+              tool_calls: [
+                {
+                  index: 0,
+                  function: { arguments: '{"objective":"Still thinking' },
+                },
+              ],
+            });
+            await hold();
+            if (stream.aborted) return;
+          }
           await send({
             tool_calls: [
               {

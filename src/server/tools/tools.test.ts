@@ -208,6 +208,29 @@ describe('MCP tools', () => {
   });
 });
 
+/** Reads a streaming response until its text contains `marker`. */
+async function readUntil(response: Response, marker: string) {
+  const reader = response
+    .body!.pipeThrough(new TextDecoderStream())
+    .getReader();
+  let text = '';
+  while (!text.includes(marker)) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    text += value;
+  }
+  void reader.cancel();
+  return text;
+}
+
+async function waitForResumableStream(chatId: string) {
+  for (;;) {
+    const response = await server.owner.request(`/api/chats/${chatId}/stream`);
+    if (response.status === 200) return response;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 describe('web search', () => {
   beforeEach(async () => {
     await server.owner.json('/api/settings/web-search', {
@@ -296,6 +319,61 @@ describe('web search', () => {
     expect(
       server.fake.requests.at(-1)!.tools?.map((tool) => tool.function.name),
     ).toEqual(expect.arrayContaining(['web_search', 'read_url']));
+  });
+
+  it('keeps a chat usable after a tool call with malformed arguments', async () => {
+    // Two malformed steps, then the model gives up: the reply is saved with
+    // the failed calls still in it. The fake server, like llama-swap, then
+    // rejects any request whose history still carries those arguments.
+    const id = randomUUID();
+    await readEvents(
+      await send(id, userMessage('[tool-bad-json] [tool-bad-json]'), null),
+    );
+    const broken = (await server.owner.json<Chat>(`/api/chats/${id}`))
+      .messages[1]!;
+    expect(broken.parts).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-web_search',
+        state: 'output-error',
+      }),
+    );
+
+    const events = await readEvents(
+      await send(id, userMessage('Try again now'), broken.id),
+    );
+
+    expect(events.some((event) => event.type === 'error')).toBe(false);
+    expect(streamedText(events)).toBe('Echo: Try again now');
+    const chat = await server.owner.json<Chat>(`/api/chats/${id}`);
+    expect(chat.messages).toHaveLength(4);
+    expect(chat.messages[3]!.metadata?.error).toBeUndefined();
+  });
+
+  it('marks a tool call cut off by stop as an error instead of leaving it streaming', async () => {
+    const id = randomUUID();
+    const original = send(
+      id,
+      userMessage('[tool-hold] [tool:web_search {"objective":"x"}]'),
+      null,
+    ).then(readEvents);
+    const resumed = await waitForResumableStream(id);
+    await readUntil(resumed, 'tool-input-start');
+    await server.owner.request(`/api/chats/${id}/stop`, { method: 'POST' });
+    await original;
+
+    const reply = (await server.owner.json<Chat>(`/api/chats/${id}`))
+      .messages[1]!;
+    expect(reply.parts).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-web_search',
+        state: 'output-error',
+      }),
+    );
+    expect(
+      reply.parts.some(
+        (part) => 'state' in part && part.state === 'input-streaming',
+      ),
+    ).toBe(false);
   });
 
   it.each([{ provider: null }, { provider: 'brave', apiKey: '' }])(
