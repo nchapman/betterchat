@@ -1,6 +1,7 @@
 import {
   ActionBarPrimitive,
   AttachmentPrimitive,
+  AuiIf,
   ComposerPrimitive,
   ErrorPrimitive,
   MessagePrimitive,
@@ -93,37 +94,43 @@ function Composer({
   tools: ReactNode;
 }) {
   return (
-    <ComposerPrimitive.Root className="composer">
+    // `compact` opts into the root's single-line detection: while the text
+    // fits on one line (and nothing is attached) it renders `data-compact`,
+    // which the styles use to lay the composer out in one row. Once the
+    // text wraps it expands, and stays so until the input is cleared.
+    <ComposerPrimitive.Root className="composer" compact>
       <ComposerPrimitive.AttachmentDropzone className="composer-dropzone">
         <div className="composer-attachments">
           <ComposerPrimitive.Attachments
             components={{ Attachment: ComposerAttachment }}
           />
         </div>
-        <div className="composer-row">
+        <div className="composer-attach">
           <AttachmentMenu />
-          <ComposerPrimitive.Input
-            className="composer-input"
-            placeholder="Ask BetterChat"
-            aria-label="Message"
-            rows={1}
-            autoFocus
-          />
+        </div>
+        <ComposerPrimitive.Input
+          className="composer-input"
+          placeholder="Ask BetterChat"
+          aria-label="Message"
+          rows={1}
+          autoFocus
+        />
+        <div className="composer-controls">
           {tools}
-          <ThreadPrimitive.If running={false}>
+          <AuiIf condition={(s) => !s.thread.isRunning}>
             <Button asChild size="icon">
               <ComposerPrimitive.Send aria-label="Send">
                 <ArrowUp size={18} />
               </ComposerPrimitive.Send>
             </Button>
-          </ThreadPrimitive.If>
-          <ThreadPrimitive.If running>
+          </AuiIf>
+          <AuiIf condition={(s) => s.thread.isRunning}>
             <Button asChild size="icon">
               <ComposerPrimitive.Cancel aria-label="Stop">
                 <Square size={14} fill="currentColor" />
               </ComposerPrimitive.Cancel>
             </Button>
-          </ThreadPrimitive.If>
+          </AuiIf>
         </div>
       </ComposerPrimitive.AttachmentDropzone>
       <DraftSync draftKey={draftKey} restoredText={restoredText} />

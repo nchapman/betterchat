@@ -411,31 +411,72 @@
   resize: none;
   font-size: 16px;
 }
-.composer-row {
+/* One grid, two arrangements, switched by the `data-compact` attribute that
+   ComposerPrimitive.Root manages through its `compact` prop:
+
+   stacked (the text has wrapped, or something is attached):
+     [ text ------------------------------------------------------ ]
+     [ + ]                                   [ model v ] [ send/stop ]
+   compact (a single line, nothing attached):
+     [ + ] [ text -------------------------- ] [ model v ] [ send/stop ]
+
+   Either way the text spans to the composer's edge before it wraps, so it
+   never wraps beside the controls, and the controls never overlap it. */
+.composer-dropzone {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    'input input input'
+    'attach spacer controls';
+  column-gap: 0.2rem;
+  row-gap: 0.35rem;
+}
+.composer-dropzone > .composer-attachments {
+  grid-column: 1 / -1;
+}
+.composer-input {
+  grid-area: input;
+  min-width: 0;
+  padding-inline: 0.8rem;
+}
+.composer-attach {
+  grid-area: attach;
+}
+.composer-controls {
+  grid-area: controls;
   display: flex;
   align-items: center;
   gap: 0.2rem;
+  justify-self: end;
 }
-.composer-row > .composer-input {
-  flex: 1;
-  min-width: 0;
+/* The controls keep their natural width; only the text flexes. */
+.composer-controls > * {
+  flex: none;
+}
+.composer-controls .model-picker {
+  /* Keep the chevron from being squeezed and give the name room to the
+     send button. */
+  gap: 0.3rem;
+  margin-right: 0.25rem;
+}
+.composer-controls .model-picker svg {
+  flex: none;
+}
+.composer[data-compact] .composer-dropzone {
+  grid-template-areas: 'attach input controls';
+  row-gap: 0;
+}
+.composer[data-compact] .composer-input {
   padding-inline: 0.2rem;
-}
-.composer-row > button {
-  flex: none;
-}
-.composer-row .model-picker.popover-trigger {
-  max-width: min(28%, 12rem);
-}
-.composer-row .model-picker svg {
-  flex: none;
 }
 /* Model picker ----------------------------------------------------------- */
 
 .model-picker.popover-trigger {
-  color: var(--muted);
+  color: var(--text);
   font-size: 0.88rem;
   max-width: 16rem;
+  opacity: 0.8;
 }
 .model-picker.popover-trigger span {
   overflow: hidden;
