@@ -376,6 +376,77 @@ describe('web search', () => {
     ).toBe(false);
   });
 
+  it('continues a chat whose last reply was cut off mid tool call by a crash', async () => {
+    // If the server dies mid-stream no onEnd runs, so nothing settles the
+    // reply; the client then posts back an assistant message whose tool call
+    // is still mid-flight. It must not poison the history.
+    const id = randomUUID();
+    await readEvents(await send(id, userMessage('First turn'), null));
+    const saved = await server.owner.json<Chat>(`/api/chats/${id}`);
+    const stuck: ChatMessage = {
+      id: randomUUID(),
+      role: 'assistant',
+      parts: [
+        { type: 'step-start' },
+        {
+          type: 'tool-web_search',
+          toolCallId: 'call_stuck',
+          state: 'input-streaming',
+        },
+      ],
+    };
+    const accepted = await send(id, stuck, saved.messages.at(-1)!.id);
+    expect(accepted.status).toBe(200);
+    await readEvents(accepted);
+
+    const events = await readEvents(
+      await send(id, userMessage('Are you still there?'), stuck.id),
+    );
+
+    expect(events.some((event) => event.type === 'error')).toBe(false);
+    expect(streamedText(events)).toBe('Echo: Are you still there?');
+  });
+
+  it.each(['output-error', 'output-available'] as const)(
+    'replaces tool call input that is raw text (%s) before sending history',
+    async (state) => {
+      const id = randomUUID();
+      await readEvents(await send(id, userMessage('First turn'), null));
+      const saved = await server.owner.json<Chat>(`/api/chats/${id}`);
+      // A saved part the SDK would not produce, to prove the invariant holds
+      // whatever state a tool call is left in.
+      const rawPart = {
+        type: 'tool-web_search',
+        toolCallId: 'call_raw',
+        state,
+        input: '{"objective":"never closed".',
+        ...(state === 'output-error'
+          ? { errorText: 'Invalid input: parse error' }
+          : { output: { results: [] } }),
+      } as ChatMessage['parts'][number];
+      const raw: ChatMessage = {
+        id: randomUUID(),
+        role: 'assistant',
+        parts: [{ type: 'step-start' }, rawPart],
+      };
+      const accepted = await send(id, raw, saved.messages.at(-1)!.id);
+      expect(accepted.status).toBe(200);
+      await readEvents(accepted);
+      server.fake.requests.length = 0;
+
+      await readEvents(await send(id, userMessage('Continue'), raw.id));
+
+      // Every tool call sent back carries an object, which the fake server
+      // (like llama-swap) requires of a history.
+      const args = server.fake.requests
+        .flatMap((request) => request.messages)
+        .flatMap((message) => message.tool_calls ?? [])
+        .map((call) => call.function.arguments);
+      expect(args.length).toBeGreaterThan(0);
+      for (const arg of args) expect(typeof JSON.parse(arg)).toBe('object');
+    },
+  );
+
   it.each([{ provider: null }, { provider: 'brave', apiKey: '' }])(
     'omits web tools for incomplete search settings: %o',
     async (json) => {

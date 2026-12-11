@@ -284,23 +284,28 @@ function settleParts(message: ChatMessage): ChatMessage {
 }
 
 /**
- * Replaces the input of tool calls the model never got to parse with an
- * empty object. The SDK already does this for retries within a run, but a
- * saved reply keeps the raw text, which it would send back as a JSON string
- * instead of an object. Servers reject a history like that, which turns one
- * bad tool call into a chat that can no longer continue.
+ * Replaces the input of any saved tool call that is not a JSON object with
+ * an empty object, so what is sent back to the model always parses.
+ *
+ * The model's raw argument text stays on a tool call whose arguments failed
+ * to parse; the SDK would send that text back as a JSON string instead of an
+ * object, and servers reject a history like that, which turns one bad tool
+ * call into a chat that can no longer continue. This covers every part
+ * state rather than only the known one, so no interruption (stop, crash, or
+ * error) can leave a tool call that poisons the next request.
  */
 function repairFailedToolCalls(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((message) => ({
     ...message,
     parts: message.parts.map((part) => {
-      if (
-        isToolUIPart(part) &&
-        part.state === 'output-error' &&
-        typeof part.input === 'string'
-      )
-        return { ...part, input: {} };
-      return part;
+      if (!isToolUIPart(part) || isJsonObject(part.input)) return part;
+      // Incomplete calls are dropped from history anyway; only one that is
+      // sent back needs a usable input.
+      return { ...part, input: {} };
     }),
   }));
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
