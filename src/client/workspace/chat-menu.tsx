@@ -1,13 +1,14 @@
 import {
   Archive,
   Download,
+  Folder,
   MoreHorizontal,
   Pencil,
   Pin,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
-import { useMatch, useNavigate } from 'react-router';
+import { Link, useMatch, useNavigate } from 'react-router';
 import type { ChatSummary } from '../../shared/api';
 import { useDeleteChat, useProjects, useUpdateChat } from '../api/queries';
 import { forgetChat } from '../chat/chat-store';
@@ -33,6 +34,7 @@ export function ChatMenu({
   const update = useUpdateChat();
   const remove = useDeleteChat();
   const projects = useProjects().data ?? [];
+  const project = projects.find((p) => p.id === chat.projectId);
   const navigate = useNavigate();
   const isOpen = useMatch(`/c/${chat.id}`);
   const [open, setOpen] = useState(false);
@@ -75,6 +77,13 @@ export function ChatMenu({
           >
             <Archive size={15} /> {chat.archived ? 'Unarchive' : 'Archive'}
           </MenuItem>
+          {project && (
+            <MenuItem asChild>
+              <Link to={`/p/${project.id}`}>
+                <Folder size={15} aria-hidden="true" /> Open project
+              </Link>
+            </MenuItem>
+          )}
           {projects.length > 0 && <MenuLabel>Move to project</MenuLabel>}
           {projects.map((project) => (
             <MenuItem

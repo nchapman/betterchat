@@ -8,8 +8,12 @@ import { useSession } from './api/queries';
 import { checkForUpdate } from './api/updater';
 import { ServerPicker } from './auth/server-picker';
 import { SignIn } from './auth/sign-in';
-import { ChatPage, NewChatPage } from './chat/chat-page';
-import { ProjectPage } from './projects/project-page';
+import { ChatPage, NewChatPage, NewProjectChatPage } from './chat/chat-page';
+import {
+  ProjectOverview,
+  ProjectRoute,
+  ProjectSettings,
+} from './projects/project-page';
 import { Workspace } from './workspace/workspace';
 import { WindowTitlebar } from './window-titlebar';
 
@@ -19,8 +23,15 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <NewChatPage /> },
       { path: 'c/:chatId', element: <ChatPage /> },
-      { path: 'p/:projectId', element: <NewChatPage /> },
-      { path: 'p/:projectId/settings', element: <ProjectPage /> },
+      {
+        path: 'p/:projectId',
+        element: <ProjectRoute />,
+        children: [
+          { index: true, element: <ProjectOverview /> },
+          { path: 'new', element: <NewProjectChatPage /> },
+          { path: 'settings', element: <ProjectSettings /> },
+        ],
+      },
       {
         path: 'settings/:section?',
         lazy: async () => {

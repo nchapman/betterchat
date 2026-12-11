@@ -14,7 +14,13 @@ import { Link, NavLink, useNavigate } from 'react-router';
 import type { Project } from '../../shared/api';
 import { api } from '../api/client';
 import { windowChrome } from '../lib/window-chrome';
-import { useApiMutation, useChats, useProjects, useUser } from '../api/queries';
+import {
+  keys,
+  useApiMutation,
+  useChats,
+  useProjects,
+  useUser,
+} from '../api/queries';
 import { Button } from '../ui/button';
 import { Menu, MenuItem, MenuContent, MenuTrigger } from '../ui/menu';
 import { PromptDialog } from '../ui/prompt-dialog';
@@ -104,14 +110,17 @@ function ProjectList() {
   const create = useApiMutation(
     (name: string) =>
       api<Project>('/projects', { method: 'POST', json: { name } }),
-    [['projects']],
+    [keys.projects],
   );
   const [naming, setNaming] = useState(false);
 
-  async function createProject(name: string) {
-    const project = await create.mutateAsync(name);
-    setNaming(false);
-    void navigate(`/p/${project.id}/settings`);
+  function createProject(name: string) {
+    create.mutate(name, {
+      onSuccess: (project) => {
+        setNaming(false);
+        void navigate(`/p/${project.id}`);
+      },
+    });
   }
 
   return (
@@ -122,7 +131,10 @@ function ProjectList() {
           variant="ghost"
           size="icon-sm"
           aria-label="New project"
-          onClick={() => setNaming(true)}
+          onClick={() => {
+            create.reset();
+            setNaming(true);
+          }}
         >
           <FolderPlus size={14} />
         </Button>
@@ -138,12 +150,16 @@ function ProjectList() {
       ))}
       <PromptDialog
         open={naming}
-        onClose={() => setNaming(false)}
-        onSubmit={(name) => void createProject(name)}
+        onClose={() => {
+          if (!create.isPending) setNaming(false);
+        }}
+        onSubmit={createProject}
         title="New project"
         label="Project name"
-        confirmLabel="Create"
+        maxLength={80}
+        confirmLabel={create.isPending ? 'Creating…' : 'Create'}
         busy={create.isPending}
+        error={create.error}
       />
     </section>
   );

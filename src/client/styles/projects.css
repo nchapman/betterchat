@@ -1,0 +1,125 @@
+.project-page {
+  padding-inline: max(1rem, calc((100% - 48rem) / 2));
+}
+.project-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.project-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+  flex: 1 1 15rem;
+}
+.project-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--tint);
+}
+.project-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-kicker {
+  margin: 0 0 0.15rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.project-heading h1 {
+  margin: 0;
+  font-size: clamp(1.55rem, 3vw, 1.9rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+.project-actions,
+.project-panel-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.project-panel-heading {
+  justify-content: space-between;
+}
+.project-panel-heading > div > p {
+  margin-top: 0.2rem;
+}
+.project-panels {
+  display: grid;
+  gap: 1rem;
+}
+.project-panel {
+  display: grid;
+  min-width: 0;
+  gap: 0.85rem;
+  padding: clamp(1rem, 3vw, 1.4rem);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+.project-panel h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+.project-panel p,
+.project-empty {
+  margin: 0;
+  font-size: 0.93rem;
+}
+.project-empty {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.65rem;
+  background: var(--tint);
+}
+.project-chats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.project-chats li + li {
+  border-top: 1px solid var(--border);
+}
+.project-chats a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.5rem;
+  border-radius: 0.55rem;
+  text-decoration: none;
+}
+.project-chats a:is(:hover, :focus-visible) {
+  background: var(--tint);
+}
+.project-chat-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.project-chats time,
+.project-chats svg {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.project-panel .item-list .truncate {
+  min-width: 0;
+}
+.project-panel .item-list svg {
+  flex: none;
+}

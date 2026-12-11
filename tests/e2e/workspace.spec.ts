@@ -106,6 +106,55 @@ test('project prompt cancel creates nothing', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+test('an existing project has a settings round trip without the sidebar', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const open = page.getByRole('button', { name: 'Open sidebar' });
+  await open.click();
+  await sidebar(page).getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Website refresh');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/[\w-]+$/);
+  const projectPath = new URL(page.url()).pathname;
+  await expect(
+    page.getByRole('heading', { name: 'Website refresh' }),
+  ).toBeVisible();
+  await expect(page.getByText('No chats yet.')).toBeVisible();
+
+  await open.click();
+  await sidebar(page).getByRole('link', { name: 'New chat' }).click();
+  await open.click();
+  await sidebar(page).getByRole('link', { name: 'Website refresh' }).click();
+  await expect(sidebar(page)).toBeHidden();
+  await page
+    .getByRole('link', { name: 'Project settings', exact: true })
+    .click();
+  await expect(page).toHaveURL(`${projectPath}/settings`);
+  await expect(
+    page.getByRole('heading', { name: 'Project settings' }),
+  ).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).fill('Launch planning');
+  await page.getByLabel('Instructions').fill('Keep updates concise.');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('status')).toHaveText('Changes saved.');
+  await page.getByRole('link', { name: 'Back to project' }).click();
+  await expect(page).toHaveURL(projectPath);
+  await expect(
+    page.getByRole('heading', { name: 'Launch planning' }),
+  ).toBeVisible();
+  await page
+    .getByRole('link', { name: 'Project settings', exact: true })
+    .click();
+  await expect(page.getByLabel('Instructions')).toHaveValue(
+    'Keep updates concise.',
+  );
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
+    'Launch planning',
+  );
+});
+
 test('project files are used in project chats', async ({ page }) => {
   await page.goto('/');
   await sidebar(page).getByRole('button', { name: 'New project' }).click();
@@ -122,9 +171,13 @@ test('project files are used in project chats', async ({ page }) => {
     mimeType: 'text/markdown',
     buffer: Buffer.from('The launch code is 4321.'),
   });
-  await expect(page.locator('.item-list')).toContainText('facts.md');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('link', { name: 'facts.md' })).toBeVisible();
 
-  await sidebar(page).getByRole('link', { name: 'Research' }).click();
+  await main.getByRole('link', { name: 'New chat', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'New chat in Research' }),
+  ).toBeVisible();
   await page
     .getByLabel('Message', { exact: true })
     .fill('Launch code? [system]');
@@ -133,10 +186,38 @@ test('project files are used in project chats', async ({ page }) => {
     'The launch code is 4321.',
   );
 
-  await sidebar(page).getByRole('link', { name: 'Research' }).click();
-  await expect(page.locator('.project-chats')).toContainText(
-    'Launch code? [system]',
+  await page.getByRole('button', { name: 'Conversation actions' }).click();
+  await page.getByRole('menuitem', { name: 'Open project' }).click();
+  const projectChat = main.getByRole('link', { name: 'Launch code? [system]' });
+  await expect(projectChat).toBeVisible();
+  await projectChat.click();
+  await expect(page.locator('.message.assistant')).toContainText(
+    'The launch code is 4321.',
   );
+});
+
+test('deleting a project returns to a new chat', async ({ page }) => {
+  const response = await page.request.post('/api/projects', {
+    headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { name: 'Temporary project' },
+  });
+  expect(response.ok()).toBe(true);
+  const { id } = await response.json();
+  await page.goto(`/p/${id}/settings`);
+  await page
+    .getByRole('button', { name: 'Delete project', exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  await expect(page).toHaveURL('/');
+  await expect(
+    page.getByRole('textbox', { name: 'Message', exact: true }),
+  ).toBeVisible();
+  await expect(
+    sidebar(page).getByRole('link', { name: 'Temporary project' }),
+  ).toHaveCount(0);
 });
 
 test('the chat menu is navigable with the keyboard', async ({ page }) => {

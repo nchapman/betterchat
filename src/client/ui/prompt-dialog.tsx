@@ -6,7 +6,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from './dialog';
-import { Input } from './form';
+import { Field, FormStatus } from './form';
 
 /** Single-value input dialog, replacing native window.prompt. */
 export function PromptDialog({
@@ -22,6 +22,8 @@ export function PromptDialog({
   type?: 'text' | 'password';
   confirmLabel?: string;
   busy?: boolean;
+  error?: unknown;
+  maxLength?: number;
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -41,6 +43,8 @@ function PromptForm({
   type = 'text',
   confirmLabel = 'Save',
   busy = false,
+  error,
+  maxLength,
 }: {
   onClose: () => void;
   onSubmit: (value: string) => void;
@@ -49,6 +53,8 @@ function PromptForm({
   type?: 'text' | 'password';
   confirmLabel?: string;
   busy?: boolean;
+  error?: unknown;
+  maxLength?: number;
 }) {
   const [value, setValue] = useState('');
   // Names are trimmed; passwords must reach the server exactly as typed.
@@ -56,7 +62,7 @@ function PromptForm({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (prepared) onSubmit(prepared);
+    if (!busy && prepared) onSubmit(prepared);
   }
 
   return (
@@ -64,13 +70,15 @@ function PromptForm({
       <DialogTitle>{title}</DialogTitle>
       <DialogDescription className="sr-only">{label}</DialogDescription>
       <form onSubmit={submit} className="mt-4 grid gap-4">
-        <Input
+        <Field
           autoFocus
           type={type}
-          aria-label={label}
+          label={label}
+          maxLength={maxLength}
           value={value}
           onChange={(event) => setValue(event.target.value)}
         />
+        <FormStatus error={error} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             Cancel

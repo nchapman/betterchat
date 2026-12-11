@@ -34,7 +34,7 @@
 .conversation-header + .thread .messages {
   padding-top: calc(var(--chat-header-fade-height) + 0.5rem);
 }
-/* Center a short greeting and composer together; let long project intros scroll. */
+/* Center the greeting and composer together. */
 .thread-viewport:has(.thread-empty) {
   flex: 0 1 auto;
   margin-top: auto;
@@ -56,28 +56,11 @@
   font-weight: 500;
   text-align: center;
 }
-.project-intro {
+.project-chat-intro {
   display: grid;
   justify-items: center;
-  gap: 0.4rem;
-}
-.project-chats {
-  list-style: none;
-  margin: 1rem 0 0;
-  padding: 0;
-  width: 100%;
-  max-height: 40dvh;
-  overflow-y: auto;
-  border-top: 1px solid var(--border);
-}
-.project-chats a {
-  display: block;
-  padding: 0.6rem 0.25rem;
-  border-bottom: 1px solid var(--border);
-  text-decoration: none;
-}
-.project-chats a:hover {
-  background: var(--tint);
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
 }
 .thread-footer {
   flex: none;

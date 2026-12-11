@@ -2,12 +2,18 @@ import { AssistantRuntimeProvider } from '@assistant-ui/react';
 import { useAISDKRuntime } from '@assistant-ui/ai-sdk';
 import { useChat } from '@ai-sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router';
 import type { ModelRef, Project } from '../../shared/api';
 import { ApiError, errorMessage } from '../api/client';
 import { fetchChat, keys, useModels, useProjects } from '../api/queries';
-import { ProjectIntro } from '../projects/project-page';
 import { recordRecentModel } from '../lib/storage';
 import { Button } from '../ui/button';
 import { attachmentAdapter } from './attachments';
@@ -22,17 +28,21 @@ import { ModelPicker } from './model-picker';
 import { defaultModel, findModel } from './models';
 import { Thread } from './thread';
 
-/** `/` and `/p/:projectId`: a fresh chat each time the route is visited. */
 export function NewChatPage() {
-  const { projectId = null } = useParams();
   const { key } = useLocation();
-  return <NewChat key={`${key}:${projectId}`} projectId={projectId} />;
+  return <NewChat key={key} />;
 }
 
-function NewChat({ projectId }: { projectId: string | null }) {
+export function NewProjectChatPage() {
+  const { key } = useLocation();
+  const project = useOutletContext<Project>();
+  return <NewChat key={`${key}:${project.id}`} project={project} />;
+}
+
+function NewChat({ project }: { project?: Project }) {
   const navigate = useNavigate();
   const client = useQueryClient();
-  const project = useProjects().data?.find((p) => p.id === projectId);
+  const projectId = project?.id ?? null;
   const [entry] = useState(() => createNewChat({ model: null, projectId }));
   // Move to the chat's address once it exists, unless the user has moved on.
   useEffect(
@@ -50,7 +60,14 @@ function NewChat({ projectId }: { projectId: string | null }) {
       draftKey={`new:${projectId ?? ''}`}
       empty={
         project ? (
-          <ProjectIntro project={project} />
+          <div className="project-chat-intro">
+            <Button asChild variant="ghost" size="sm">
+              <Link to={`/p/${project.id}`}>
+                <ArrowLeft size={15} aria-hidden="true" /> Back to project
+              </Link>
+            </Button>
+            <h1 className="greeting">New chat in {project.name}</h1>
+          </div>
         ) : (
           <h1 className="greeting">What’s on the agenda today?</h1>
         )
@@ -150,6 +167,7 @@ function ChatView({
         </div>
       )}
       <Thread
+        canSend={!!findModel(models, model)}
         draftKey={draftKey}
         restoredText={chat.error ? entry.rejected : undefined}
         empty={empty}

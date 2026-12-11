@@ -8,6 +8,7 @@
 @import './chat.css' layer(components);
 @import './markdown.css' layer(components);
 @import './settings.css' layer(components);
+@import './projects.css' layer(components);
 
 /* The shared base components (tacet's kit) speak these token names; map them
    onto BetterChat's light-dark palette so both themes work. */

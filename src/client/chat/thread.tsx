@@ -36,11 +36,13 @@ import { FilePart, Reasoning, ReasoningGroup, ToolCall } from './message-parts';
 
 /** The message list and composer for the chat in the surrounding runtime. */
 export function Thread({
+  canSend,
   draftKey,
   restoredText,
   composerTools,
   empty,
 }: {
+  canSend: boolean;
   draftKey: string;
   /** Text to put back in the composer (a message the server rejected). */
   restoredText?: { text: string };
@@ -75,6 +77,7 @@ export function Thread({
       </ThreadPrimitive.Viewport>
       <div className="thread-footer">
         <Composer
+          canSend={canSend}
           draftKey={draftKey}
           restoredText={restoredText}
           tools={composerTools}
@@ -85,16 +88,24 @@ export function Thread({
 }
 
 function Composer({
+  canSend,
   draftKey,
   restoredText,
   tools,
 }: {
+  canSend: boolean;
   draftKey: string;
   restoredText?: { text: string };
   tools: ReactNode;
 }) {
   return (
-    <ComposerPrimitive.Root className="composer">
+    <ComposerPrimitive.Root
+      className="composer"
+      onSubmit={(event) => {
+        // Enter submits the form directly, independently of the send button.
+        if (!canSend) event.preventDefault();
+      }}
+    >
       <ComposerPrimitive.AttachmentDropzone className="composer-dropzone">
         <div className="composer-attachments">
           <ComposerPrimitive.Attachments
@@ -115,7 +126,7 @@ function Composer({
           {tools}
           <AuiIf condition={(s) => !s.thread.isRunning}>
             <Button asChild size="icon">
-              <ComposerPrimitive.Send aria-label="Send">
+              <ComposerPrimitive.Send aria-label="Send" disabled={!canSend}>
                 <ArrowUp size={18} />
               </ComposerPrimitive.Send>
             </Button>

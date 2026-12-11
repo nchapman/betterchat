@@ -21,6 +21,26 @@ test('theme selection changes the rendered colors and survives reload', async ({
   );
 });
 
+test('an owner can keep a draft and reach provider setup without a model', async ({
+  page,
+}) => {
+  await page.route('**/api/models', (route) =>
+    route.fulfill({ json: { models: [], errors: [], defaultModel: null } }),
+  );
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Message', exact: true });
+  await input.fill('Keep this draft');
+  await input.press('Enter');
+  await expect(input).toHaveValue('Keep this draft');
+  await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Choose model' }).click();
+  await page.getByRole('link', { name: 'Open model settings' }).click();
+  await expect(page).toHaveURL('/settings/models');
+  await expect(
+    page.getByRole('button', { name: 'Add provider' }),
+  ).toBeVisible();
+});
+
 test('the owner default is used by a fresh chat without recent models', async ({
   page,
 }) => {

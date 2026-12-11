@@ -1,7 +1,8 @@
 import { ChevronDown, Eye, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import type { Model, ModelRef } from '../../shared/api';
-import { useModels } from '../api/queries';
+import { useModels, useUser } from '../api/queries';
 import { modelKey, readModelPreferences, toggleFavorite } from '../lib/storage';
 import { Button } from '../ui/button';
 import { Input } from '../ui/form';
@@ -37,8 +38,10 @@ export function ModelPicker({
   value: ModelRef | null;
   onChange: (model: ModelRef) => void;
 }) {
-  const models = useModels().data?.models ?? [];
+  const query = useModels();
+  const models = query.data?.models ?? [];
   const selected = findModel(models, value);
+  const owner = useUser().role === 'owner';
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -55,14 +58,47 @@ export function ModelPicker({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" side="top" className="w-[min(22rem,80vw)]">
-        <ModelList
-          models={models}
-          value={value}
-          onSelect={(model) => {
-            onChange(model);
-            setOpen(false);
-          }}
-        />
+        {query.isPending ? (
+          <p className="muted empty" role="status">
+            Loading models…
+          </p>
+        ) : models.length ? (
+          <ModelList
+            models={models}
+            value={value}
+            onSelect={(model) => {
+              onChange(model);
+              setOpen(false);
+            }}
+          />
+        ) : (
+          <div className="grid justify-items-start gap-3">
+            <p className="muted text-sm">
+              {query.isError
+                ? 'Could not load models.'
+                : owner
+                  ? 'No models available. Add or check a provider in model settings.'
+                  : 'No models available. Ask the workspace owner to configure a provider.'}
+            </p>
+            {query.isError && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void query.refetch()}
+                disabled={query.isFetching}
+              >
+                Try again
+              </Button>
+            )}
+            {owner && (
+              <Button asChild variant="secondary" size="sm">
+                <Link to="/settings/models" onClick={() => setOpen(false)}>
+                  Open model settings
+                </Link>
+              </Button>
+            )}
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -133,8 +169,10 @@ function ModelList({
           toggle, and a listbox option may not contain interactive content.
           Arrow keys step through the buttons. */}
       <div className="model-list-scroll">
-        {models.length === 0 && (
-          <p className="muted empty">No models. Add a provider in Settings.</p>
+        {sections.length === 0 && (
+          <p className="muted empty" role="status">
+            No matching models.
+          </p>
         )}
         {sections.map(([title, list]) => (
           <section key={title}>
