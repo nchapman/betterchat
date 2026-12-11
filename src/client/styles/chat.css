@@ -24,7 +24,8 @@
 .messages {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  /* The gap plus each message's margin leaves room for its controls. */
+  gap: 0.5rem;
   padding-block: 2.5rem clamp(2rem, 4vw, 3rem);
 }
 .conversation-header + .thread .thread-viewport {
@@ -121,12 +122,17 @@
 
 /* Messages --------------------------------------------------------------- */
 
+/* Controls float in the space below a message rather than joining the
+   layout when they appear, so hovering never pushes later messages down. */
 .message {
   font-size: 16px;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
   min-width: 0;
+  position: relative;
+  /* Room for the action bar, which sits just below the content. */
+  margin-bottom: 1.75rem;
 }
 .message.user {
   align-items: flex-end;
@@ -188,10 +194,19 @@
   font-size: 0.85rem;
 }
 .action-bar {
+  position: absolute;
+  left: 0;
+  /* Below the message, in the reserved margin. */
+  bottom: -1.75rem;
   display: flex;
   align-items: center;
   gap: 0.1rem;
   min-height: 28px;
+}
+/* User controls line up under the right-aligned bubble. */
+.message.user .action-bar {
+  left: auto;
+  right: 0;
 }
 .message-model {
   margin-left: 0.4rem;
