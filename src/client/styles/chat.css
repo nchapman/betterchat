@@ -411,17 +411,8 @@
   resize: none;
   font-size: 16px;
 }
-/* One grid, two arrangements, switched by the `data-compact` attribute that
-   ComposerPrimitive.Root manages through its `compact` prop:
-
-   stacked (the text has wrapped, or something is attached):
-     [ text ------------------------------------------------------ ]
-     [ + ]                                   [ model v ] [ send/stop ]
-   compact (a single line, nothing attached):
-     [ + ] [ text -------------------------- ] [ model v ] [ send/stop ]
-
-   Either way the text spans to the composer's edge before it wraps, so it
-   never wraps beside the controls, and the controls never overlap it. */
+/* Keep the controls below the textarea so it wraps at the same width for
+   both short and long drafts. */
 .composer-dropzone {
   display: grid;
   align-items: center;
@@ -450,7 +441,6 @@
   gap: 0.2rem;
   justify-self: end;
 }
-/* The controls keep their natural width; only the text flexes. */
 .composer-controls > * {
   flex: none;
 }
@@ -462,13 +452,6 @@
 }
 .composer-controls .model-picker svg {
   flex: none;
-}
-.composer[data-compact] .composer-dropzone {
-  grid-template-areas: 'attach input controls';
-  row-gap: 0;
-}
-.composer[data-compact] .composer-input {
-  padding-inline: 0.2rem;
 }
 /* Model picker ----------------------------------------------------------- */
 

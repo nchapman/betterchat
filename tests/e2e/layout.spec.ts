@@ -97,6 +97,78 @@ test('only messages scroll and the last reply clears the anchored composer', asy
   expect((await page.locator('.composer').boundingBox())!.y).toBe(composer!.y);
 });
 
+for (const { width, short, long } of [
+  { width: 1280, short: 65, long: 90 },
+  { width: 390, short: 35, long: 55 },
+]) {
+  test(`composer wraps at full width and shrinks again at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    const input = page.getByLabel('Message', { exact: true });
+    const attach = page.getByRole('button', { name: 'Attach files' });
+    const picker = page.getByRole('button', { name: 'Choose model' });
+    const send = page.getByRole('button', { name: 'Send' });
+    await expect(picker).toBeVisible();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    const checkLayout = async (lines: number) => {
+      await expect
+        .poll(() =>
+          input.evaluate((el) => {
+            const style = getComputedStyle(el);
+            const padding =
+              parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+            return {
+              lines: Math.round(
+                (el.clientHeight - padding) / parseFloat(style.lineHeight),
+              ),
+              clipped: el.scrollHeight > el.clientHeight + 1,
+            };
+          }),
+        )
+        .toEqual({ lines, clipped: false });
+      const [text, add, model, submit] = await Promise.all([
+        input.boundingBox(),
+        attach.boundingBox(),
+        picker.boundingBox(),
+        send.boundingBox(),
+      ]);
+      if (!text || !add || !model || !submit) {
+        throw new Error('The composer input and controls must all be visible');
+      }
+      expect(text.x).toBeLessThanOrEqual(add.x);
+      expect(text.x + text.width).toBeGreaterThanOrEqual(
+        submit.x + submit.width,
+      );
+      expect(model.x).toBeGreaterThanOrEqual(add.x + add.width);
+      expect(submit.x).toBeGreaterThanOrEqual(model.x + model.width);
+      for (const button of [add, model, submit]) {
+        expect(button.y).toBeGreaterThanOrEqual(text.y + text.height);
+        expect(
+          Math.abs(button.y + button.height / 2 - (add.y + add.height / 2)),
+        ).toBeLessThan(2);
+      }
+    };
+
+    await checkLayout(1);
+    // This draft fits at full width, but not beside the buttons.
+    await input.fill('x'.repeat(short));
+    await checkLayout(1);
+    await input.pressSequentially('x'.repeat(long - short));
+    await checkLayout(2);
+    await input.fill('x'.repeat(short));
+    await checkLayout(1);
+    await input.fill('Hello\nsecond line\nthird line');
+    await checkLayout(3);
+    await input.clear();
+    await checkLayout(1);
+  });
+}
+
 for (const width of [1280, 390]) {
   test(`new chat centers the greeting and composer at ${width}px`, async ({
     page,
@@ -117,26 +189,6 @@ for (const width of [1280, 390]) {
     expect(composer!.x + composer!.width).toBeLessThanOrEqual(width);
 
     const input = page.getByLabel('Message', { exact: true });
-    const controls = [
-      page.getByRole('button', { name: 'Attach files' }),
-      input,
-      page.getByRole('button', { name: 'Choose model' }),
-      page.getByRole('button', { name: 'Send' }),
-    ];
-    let right = composer!.x;
-    for (const control of controls) {
-      const box = (await control.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(right);
-      expect(
-        Math.abs(box.y + box.height / 2 - (composer!.y + composer!.height / 2)),
-      ).toBeLessThan(2);
-      right = box.x + box.width;
-    }
-    expect(right).toBeLessThanOrEqual(composer!.x + composer!.width);
-    await input.fill('Hello\nsecond line\nthird line');
-    expect((await input.boundingBox())!.height).toBeGreaterThan(
-      composer!.height,
-    );
     await input.fill('Hello');
     await page.getByRole('button', { name: 'Send' }).click();
     await expect(page.locator('.message.assistant')).toContainText(

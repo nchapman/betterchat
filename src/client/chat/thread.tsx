@@ -94,19 +94,12 @@ function Composer({
   tools: ReactNode;
 }) {
   return (
-    // `compact` opts into the root's single-line detection: while the text
-    // fits on one line (and nothing is attached) it renders `data-compact`,
-    // which the styles use to lay the composer out in one row. Once the
-    // text wraps it expands, and stays so until the input is cleared.
-    <ComposerPrimitive.Root className="composer" compact>
+    <ComposerPrimitive.Root className="composer">
       <ComposerPrimitive.AttachmentDropzone className="composer-dropzone">
         <div className="composer-attachments">
           <ComposerPrimitive.Attachments
             components={{ Attachment: ComposerAttachment }}
           />
-        </div>
-        <div className="composer-attach">
-          <AttachmentMenu />
         </div>
         <ComposerPrimitive.Input
           className="composer-input"
@@ -115,6 +108,9 @@ function Composer({
           rows={1}
           autoFocus
         />
+        <div className="composer-attach">
+          <AttachmentMenu />
+        </div>
         <div className="composer-controls">
           {tools}
           <AuiIf condition={(s) => !s.thread.isRunning}>
