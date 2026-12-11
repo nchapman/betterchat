@@ -147,13 +147,41 @@ the app.
 
 ## Docker
 
+Run the published image:
+
 ```sh
-docker compose up --build -d
+docker run -d --name betterchat --platform linux/amd64 \
+  -p 127.0.0.1:3000:3000 \
+  -v betterchat-data:/data \
+  ghcr.io/nchapman/betterchat:latest
 ```
 
-The app listens on <http://localhost:3000>, bound to localhost. To expose it,
-put a TLS reverse proxy (Caddy, nginx, Traefik) in front and set
-`COOKIE_SECURE=true`.
+### Docker Compose
+
+Or save this as `compose.yaml` in an empty directory:
+
+```yaml
+services:
+  betterchat:
+    image: ghcr.io/nchapman/betterchat:latest
+    platform: linux/amd64
+    ports:
+      - '127.0.0.1:3000:3000'
+    volumes:
+      - betterchat-data:/data
+
+volumes:
+  betterchat-data:
+```
+
+Start it with `docker compose up -d`. The published image is `linux/amd64`.
+To build for your machine instead, run `docker compose up --build -d` from
+this repo with the included [`compose.yaml`](compose.yaml).
+
+Open <http://localhost:3000>, create the owner account, and add a provider
+under **Settings → Models**. Both examples bind to localhost. To expose the
+app, put a TLS reverse proxy in front and set `COOKIE_SECURE=true` in the
+container.
 
 All state lives in the `/data` volume:
 
@@ -169,7 +197,8 @@ projects. `docker compose down --volumes` deletes the data.
 
 Inside the container, `localhost` is the container itself. To reach a model
 server on the host, use `host.docker.internal`. On Linux, add
-`extra_hosts: ['host.docker.internal:host-gateway']`.
+`--add-host=host.docker.internal:host-gateway` to `docker run`, or
+`extra_hosts: ['host.docker.internal:host-gateway']` to the Compose service.
 
 ### Continuous integration and images
 
