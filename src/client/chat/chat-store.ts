@@ -10,6 +10,7 @@ import type {
   SendMessageBody,
 } from '../../shared/api';
 import { apiFetch, errorFromResponse } from '../api/client';
+import { newId } from '../lib/uuid';
 
 /** Per-chat choices that are sent along with every message. */
 export interface ChatSendOptions {
@@ -61,7 +62,7 @@ export function getActiveChat(id: string): ChatEntry | undefined {
 
 /** Starts an empty chat that does not exist on the server yet. */
 export function createNewChat(options: ChatSendOptions): ChatEntry {
-  return createEntry(crypto.randomUUID(), [], options);
+  return createEntry(newId(), [], options);
 }
 
 /**

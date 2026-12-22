@@ -5,6 +5,7 @@ import type {
 } from '@assistant-ui/react';
 import type { FileInfo } from '../../shared/api';
 import { api } from '../api/client';
+import { newId } from '../lib/uuid';
 
 type Uploaded = PendingAttachment & { fileInfo?: FileInfo };
 
@@ -16,7 +17,7 @@ export const attachmentAdapter: AttachmentAdapter = {
 
   async *add({ file }) {
     const pending: Uploaded = {
-      id: crypto.randomUUID(),
+      id: newId(),
       type: file.type.startsWith('image/') ? 'image' : 'document',
       name: file.name,
       contentType: file.type,
