@@ -141,16 +141,16 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("unable to build BetterChat Desktop")
-        .run(|app, event| {
+        .run(|_app, _event| {
             // Clicking the Dock icon re-shows the hidden window on macOS.
             // Reopen is only emitted on macOS.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows: false,
                 ..
-            } = event
+            } = _event
             {
-                if let Some(window) = app.get_webview_window("main") {
+                if let Some(window) = _app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
