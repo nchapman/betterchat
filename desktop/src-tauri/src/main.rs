@@ -143,6 +143,8 @@ fn main() {
         .expect("unable to build BetterChat Desktop")
         .run(|app, event| {
             // Clicking the Dock icon re-shows the hidden window on macOS.
+            // Reopen is only emitted on macOS.
+            #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows: false,
                 ..
