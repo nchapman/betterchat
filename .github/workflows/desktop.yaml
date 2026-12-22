@@ -148,6 +148,6 @@ jobs:
           releaseBody: 'See the release assets below to install BetterChat Desktop, or update automatically from inside the app.'
           releaseDraft: false
           prerelease: false
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
