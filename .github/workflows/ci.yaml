@@ -5,16 +5,19 @@ on:
     branches: [main]
     tags: ['v*.*.*']
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 permissions:
   contents: read
 
 jobs:
   check:
+    name: Check & Test
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -38,6 +41,18 @@ jobs:
           name: playwright-results
           path: test-results/
           retention-days: 7
+
+  docker:
+    name: Build & Smoke Test Docker Image
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Set image name
         id: image
         run: echo "name=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
@@ -73,6 +88,7 @@ jobs:
           load: true
           tags: ${{ steps.tags.outputs.value }}
       - name: Check image health
+        id: health
         run: |
           docker run -d --name betterchat-health -p 127.0.0.1:3000:3000 \
             "${{ steps.image.outputs.name }}:ci-${{ github.sha }}"
@@ -85,16 +101,16 @@ jobs:
           done
           exit 1
       - name: Capture image diagnostics
-        if: failure()
+        if: failure() && steps.health.outcome == 'failure'
         run: |
           docker logs betterchat-health > betterchat-health.log 2>&1 || true
           printf '\n' >> betterchat-health.log
           docker inspect betterchat-health >> betterchat-health.log 2>&1 || true
       - name: Stop test container
-        if: always()
-        run: docker rm --force betterchat-health
+        if: always() && steps.health.outcome != 'skipped'
+        run: docker rm --force --volumes betterchat-health || true
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: failure() && steps.health.outcome == 'failure'
         with:
           name: docker-health-results
           path: betterchat-health.log

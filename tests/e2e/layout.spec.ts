@@ -117,10 +117,7 @@ test('only messages scroll and the last reply clears the anchored composer', asy
   expect((await page.locator('.composer').boundingBox())!.y).toBe(composer!.y);
 });
 
-for (const { width, short, long } of [
-  { width: 1280, short: 65, long: 90 },
-  { width: 390, short: 35, long: 55 },
-]) {
+for (const width of [1280, 390]) {
   test(`composer wraps at full width and shrinks again at ${width}px`, async ({
     page,
   }) => {
@@ -175,7 +172,30 @@ for (const { width, short, long } of [
     };
 
     await checkLayout(1);
-    // This draft fits at full width, but not beside the buttons.
+    // Use the rendered font's metrics instead of assuming how many characters
+    // fit at each width. System fonts differ across browser runners.
+    const { short, long } = await input.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const width =
+        el.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight);
+      const probe = document.createElement('span');
+      probe.style.cssText =
+        'position: fixed; visibility: hidden; white-space: pre';
+      probe.style.fontFamily = style.fontFamily;
+      probe.style.fontSize = style.fontSize;
+      probe.style.fontWeight = style.fontWeight;
+      probe.textContent = 'x'.repeat(20);
+      document.body.append(probe);
+      const glyphWidth = probe.getBoundingClientRect().width / 20;
+      probe.remove();
+      const capacity = width / glyphWidth;
+      return {
+        short: Math.floor(capacity * 0.85),
+        long: Math.ceil(capacity * 1.2),
+      };
+    });
     await input.fill('x'.repeat(short));
     await checkLayout(1);
     await input.pressSequentially('x'.repeat(long - short));

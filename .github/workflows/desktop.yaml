@@ -2,10 +2,20 @@ name: Desktop
 
 on:
   pull_request:
-    paths:
+    paths: &desktop-paths
       - 'desktop/**'
+      - 'src/client/**'
+      - 'src/shared/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig*.json'
+      - 'package.json'
+      - 'pnpm-*.yaml'
       - '.github/workflows/desktop.yaml'
   push:
+    branches: [main]
+    paths: *desktop-paths
     tags: ['v*.*.*']
   workflow_dispatch:
 
@@ -61,6 +71,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@v5
         with:
           install: false
@@ -105,7 +117,7 @@ jobs:
           cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
 
-      - name: Build desktop bundle (PR / manual verification)
+      - name: Build desktop bundle (verification)
         if: "!startsWith(github.ref, 'refs/tags/v')"
         working-directory: desktop
         shell: bash
@@ -120,6 +132,7 @@ jobs:
           name: betterchat-desktop-${{ runner.os }}
           path: ${{ matrix.artifact }}
           if-no-files-found: error
+          retention-days: 7
 
       - name: Build, sign, and publish GitHub Release + latest.json
         if: startsWith(github.ref, 'refs/tags/v')

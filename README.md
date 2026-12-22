@@ -122,10 +122,13 @@ pnpm desktop:build  # bundle a release build
 
 The app checks for updates on launch and can install them from **Settings →
 About**. Releases are signed with a Tauri minisign key: the public key is
-committed in `desktop/src-tauri/tauri.conf.json`, and the private key is stored
-as the `TAURI_SIGNING_PRIVATE_KEY` CI secret. Pushing a `vX.Y.Z` tag builds the
-macOS, Windows, and Linux apps and publishes them to GitHub Releases together
-with the updater manifest. See `.github/workflows/desktop.yaml`.
+committed in `desktop/src-tauri/tauri.conf.json`. To publish releases, set the
+matching `TAURI_SIGNING_PRIVATE_KEY` repository secret before pushing a
+`vX.Y.Z` tag. The desktop workflow publishes the macOS, Windows, and Linux
+installers to GitHub Releases with the updater manifest. On pull requests and
+pushes to `main` that affect the desktop app, the workflow uploads installers
+to the Actions run instead. It can also be run manually. See
+[the desktop workflow](.github/workflows/desktop.yaml).
 
 ## Configuration
 
@@ -202,9 +205,9 @@ server on the host, use `host.docker.internal`. On Linux, add
 
 ### Continuous integration and images
 
-CI runs on pushes to `main`, version tags, and pull requests. It runs the same
-checks as `pnpm check`, all three browser suites, and a Docker build. CI then
-starts the image and waits for its health check to become healthy. Test failure
+CI runs on pushes to `main`, version tags, and pull requests, or manually from
+Actions. After `pnpm check` and all three browser suites pass, a separate job
+builds the Docker image and starts it to verify its health check. Test failure
 artifacts are retained for seven days.
 
 Every main build and version tag is published to the GitHub Container Registry

@@ -10,3 +10,6 @@ playwright-report
 test-results
 .pi
 .playwright-mcp
+desktop/dist
+desktop/src-tauri/target
+desktop/src-tauri/signing.key
