@@ -49,6 +49,15 @@
           ]
         },
         {
+          "identifier": "updater-progress",
+          "description": "Let the app show download progress from the updater.",
+          "windows": ["main"],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+          ]
+        },
+        {
           "identifier": "titlebar-buttons",
           "description": "Custom minimize/maximize/close buttons on Windows and Linux.",
           "windows": ["main"],
